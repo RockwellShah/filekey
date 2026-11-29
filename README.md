@@ -69,9 +69,11 @@ FileKey needs a passkey provider that supports the WebAuthn **PRF extension**: a
 
 ### 🛠️ How the Encryption Works
 
-FileKey derives your encryption identity from a passkey. When you create your FileKey, a passkey is registered against the app's domain (`filekey.app`) as the relying party. Authenticating runs the passkey's PRF extension over a fixed input, producing a deterministic secret that never leaves your device. That secret is run through HKDF-SHA-256 to derive your long-term identity key pair, so the same passkey always reproduces the same identity, and nothing has to be stored beyond the passkey itself.
+FileKey derives your encryption identity from a passkey. When you create your FileKey, a passkey is registered against the app's domain (`filekey.app`) as the relying party. Authenticating runs the passkey's PRF extension over a fixed input, producing a deterministic secret that never leaves your device. That secret is run through HKDF-SHA-256 to derive a master key, and from it your long-term identity key pair, so the same passkey always reproduces the same keys, and nothing has to be stored beyond the passkey itself.
 
-Files are encrypted with HPKE (Hybrid Public Key Encryption, [RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html)) in Auth mode, using the DHKEM-P256 + HKDF-SHA-256 suite. HPKE derives fresh per-file keys, and the file body is sealed with AES-256-GCM in a streaming, chunked construction so files of any size encrypt and decrypt without being held entirely in memory. Encrypting to yourself uses your own public key; sharing uses the recipient's. Every operation runs entirely on your device through audited crypto libraries.
+Files you lock for yourself use symmetric encryption only: each file gets a random 32-byte salt, and its keys are derived from your master key with HKDF-SHA-256, so every file has its own keys and no public key is involved. (Files you locked before mid-June 2026 were encrypted to your own public key with HPKE, and FileKey still opens them.)
+
+Shared files are encrypted to the recipient's public key with HPKE (Hybrid Public Key Encryption, [RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html)) in Auth mode, using the DHKEM-P256 + HKDF-SHA-256 suite, which derives fresh per-file keys. Either way, the file body is sealed with AES-256-GCM in a streaming, chunked construction so files of any size encrypt and decrypt without being held entirely in memory. Every operation runs entirely on your device through audited crypto libraries.
 
 > 🛡️ Your passkey is the only credential. There's nothing else to store, and nothing ever leaves your device.
 
