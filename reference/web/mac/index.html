@@ -161,15 +161,17 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 .cmd{margin:10px 0 0;padding:12px 14px;border-radius:10px;background:var(--surface);overflow-x:auto;font:13.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);}
 .cmd code{padding:0;background:none;font-size:inherit;}
 
-/* ---- Footer ---- */
+/* ---- Footer: the same as the homepage's. ---- */
+.soon{flex:none;padding:3px 8px;border-radius:999px;background:var(--surface);color:var(--muted);font-size:11.5px;font-weight:600;font-style:normal;line-height:1.2;}
 .ft{margin-top:clamp(96px,16vh,168px);border-top:1px solid var(--border);}
-.ft-in{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr));gap:32px;padding-top:52px;padding-bottom:44px;}
-.ft-brand p{margin:12px 0 0;max-width:19em;font-size:14px;line-height:1.55;color:var(--text);}
+.ft-in{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(4,minmax(0,1fr));gap:32px;padding-top:52px;padding-bottom:44px;}
 .ft h2{margin:3px 0 12px;font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--link);}
 .ft nav a{display:block;width:max-content;max-width:100%;padding:4px 0;font-size:14px;color:var(--text);transition:color .12s ease;}
 .ft nav a:hover{color:var(--ink);}
-.ft-base{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px;padding-top:18px;padding-bottom:30px;border-top:1px solid var(--border);font-size:13px;color:var(--text);}
-.ft-base p{margin:0;}
+.ft-soon{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:14px;color:var(--muted);}
+/* The copyright shares the brand's cell, pinned to its foot so it sits level with the last row of links. */
+.ft-brand{grid-column:1;grid-row:1;align-self:start;}
+.ft-copy{grid-column:1;grid-row:1;align-self:end;margin:0;padding:4px 0;font-size:13px;color:var(--muted);}
 
 /* ---- Motion: a quiet rise on load, off under reduced motion. It animates from hidden, so if it never runs,
         nothing is left invisible. ---- */
@@ -187,8 +189,9 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 	.split{grid-template-columns:minmax(0,1fr);gap:24px;}
 	.split h2{position:static;}
 	.ft-in{grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 24px;}
-	.ft nav a{padding:8px 0;}
+	.ft nav a,.ft-soon{padding:8px 0;}
 	.ft-brand{grid-column:1 / -1;}
+	.ft-copy{grid-column:1 / -1;grid-row:auto;}
 }
 @media (max-width:640px){
 	.wrap{padding-left:20px;padding-right:20px;}
@@ -221,7 +224,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 <header class="hd"><div class="wrap hd-in">
 	<a class="brand" href="/" aria-label="FileKey home"><svg width="19" height="23" aria-hidden="true"><use href="#i-mark"/></svg><span class="wm">FileKey</span></a>
 	<nav class="nav" aria-label="Primary">
-		<a class="nl" href="/blog/">Blog<svg aria-hidden="true"><use href="#i-out"/></svg></a>
+		<a class="nl" href="https://filekey.substack.com" target="_blank" rel="noopener noreferrer">Blog<svg aria-hidden="true"><use href="#i-out"/></svg></a>
 		<button class="theme-btn" type="button" id="themeBtn" aria-label="Switch theme"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg></button>
 		<a class="pill" href="/mac/FileKey.dmg" download>Download</a>
 	</nav>
@@ -314,16 +317,22 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 	<div class="wrap ft-in">
 		<div class="ft-brand">
 			<a class="brand" href="/" aria-label="FileKey home"><svg width="17" height="21" aria-hidden="true"><use href="#i-mark"/></svg><span class="wm">FileKey</span></a>
-			<p>Encrypt files with passkeys.</p>
 		</div>
 		<nav aria-labelledby="ft-apps">
 			<h2 id="ft-apps">Apps</h2>
 			<a href="/mac/" aria-current="page">Mac</a>
+			<span class="ft-soon">Windows<em class="soon">Coming soon</em></span>
+			<span class="ft-soon">Linux<em class="soon">Coming soon</em></span>
 			<a href="/web/">Web &amp; Mobile</a>
+		</nav>
+		<nav aria-labelledby="ft-source">
+			<h2 id="ft-source">Open source</h2>
+			<a href="https://github.com/RockwellShah/filekey" target="_blank" rel="noopener noreferrer">GitHub</a>
+			<a href="/source.txt">Read the source</a>
 		</nav>
 		<nav aria-labelledby="ft-follow">
 			<h2 id="ft-follow">Follow</h2>
-			<a href="/blog/">Blog</a>
+			<a href="https://filekey.substack.com" target="_blank" rel="noopener noreferrer">Blog</a>
 			<a href="https://signal.group/#CjQKIDpdakX0nr1V00ciNv3dsWCFZgUwm_NylulFJz4VOUJ_EhBtY-bq759RNExzcCWMUGIB" target="_blank" rel="noopener noreferrer">Signal group</a>
 			<a href="mailto:contact@filekey.app">Contact</a>
 		</nav>
@@ -333,11 +342,8 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 			<a href="/privacy/">Privacy</a>
 			<a href="/license/">License</a>
 		</nav>
+		<p class="ft-copy">&copy; 2026 FileKey</p>
 	</div>
-	<div class="wrap"><div class="ft-base">
-		<p>No trackers, no cookies, no analytics.</p>
-		<p>&copy; 2026 FileKey</p>
-	</div></div>
 </footer>
 </body>
 </html>

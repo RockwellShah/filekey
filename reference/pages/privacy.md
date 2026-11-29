@@ -14,9 +14,9 @@ Nothing. FileKey has no accounts, no analytics, no cookies, and no trackers. We 
 
 All encryption and decryption happen in your browser, on your device. Your files and your keys never leave your device and are never uploaded to us. We could not read them if we tried, because we never receive them.
 
-## This blog
+## This website
 
-The blog sets no cookies and runs no analytics. The only script on a blog page is the light and dark theme switch, and your theme preference is stored locally in your browser, not sent anywhere.
+The website sets no cookies and runs no analytics. Your light or dark theme preference is stored locally in your browser, not sent anywhere.
 
 ## Hosting
 

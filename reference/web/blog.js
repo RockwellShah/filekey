@@ -1,4 +1,4 @@
-// FileKey site theme switch: the one script on the static pages (home, blog, legal, product pages).
+// FileKey site theme switch: the one script on the static pages (home, legal, product pages).
 // Loaded synchronously in <head> so a saved choice applies before first paint (no flash).
 // No tracking, no network, no cookies. The preference lives in localStorage under the SAME key the
 // app uses ("filekey-theme": "light" | "dark" | "auto"), so a choice made in the app or on any page

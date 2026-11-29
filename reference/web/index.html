@@ -23,7 +23,7 @@
 <meta name="twitter:image" content="https://filekey.app/og.png">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <!-- The site CSP allows no inline scripts. /blog.js is the shared light/dark theme switch used by every
-     static document on the site (blog, legal, product pages); it applies a saved choice before first paint
+     static document on the site (legal and product pages); it applies a saved choice before first paint
      and shares the app's "filekey-theme" preference. -->
 <script src="/blog.js"></script>
 <script src="/home.js"></script>
@@ -80,7 +80,7 @@ a{color:var(--link);text-decoration:none;}
 .skip{position:absolute;left:16px;top:-48px;z-index:10;padding:9px 14px;border-radius:8px;background:var(--accent);color:#fff;font-size:14px;font-weight:600;transition:top .15s ease;}
 .skip:focus{top:12px;}
 
-/* ---- Header: the same chrome as the blog (mark + wordmark, theme switch, get-started pill), stuck to the
+/* ---- Header: mark + wordmark, theme switch and get-started pill, stuck to the
         top as a translucent bar so the way in is always one tap away. ---- */
 .hd{position:sticky;top:0;z-index:50;background:var(--glass);-webkit-backdrop-filter:saturate(1.4) blur(12px);backdrop-filter:saturate(1.4) blur(12px);border-bottom:1px solid var(--border);}
 .hd-in{display:flex;align-items:center;height:72px;}
@@ -297,7 +297,7 @@ a.dl-opt:hover{background:var(--surface);}
 <header class="hd"><div class="wrap hd-in">
 	<a class="brand" href="/" aria-label="FileKey home"><svg width="19" height="23" viewBox="0 0 22 27" aria-hidden="true"><path fill="currentColor" d="M21.9873 8.81596C21.9827 8.75523 21.9678 8.69679 21.9506 8.63607C21.9334 8.57648 21.9174 8.51919 21.8899 8.46419C21.8807 8.44471 21.8796 8.42409 21.8693 8.40461C19.9924 5.27768 17.349 2.63298 14.2221 0.757408C14.2037 0.74595 14.182 0.74595 14.1625 0.735638C14.1086 0.708138 14.0525 0.692095 13.9929 0.674909C13.931 0.657721 13.8715 0.64168 13.8084 0.638242C13.7878 0.638242 13.7706 0.62793 13.75 0.62793H5.5C2.46693 0.62793 0 3.09492 0 6.12793V20.7946C0 23.8277 2.46699 26.2946 5.5 26.2946H16.5C19.5331 26.2946 22 23.8276 22 20.7946V8.87793C22 8.85616 21.9896 8.83773 21.9873 8.81596ZM19.3748 7.96116H18.3332C16.312 7.96116 14.6666 6.31573 14.6666 4.29449V3.25292C16.4793 4.55459 18.073 6.14839 19.3748 7.96116ZM16.4999 24.4612H5.49992C3.47867 24.4612 1.83325 22.8157 1.83325 20.7945V6.12783C1.83325 4.10658 3.47867 2.46116 5.49992 2.46116H12.8332V4.29449C12.8332 7.32756 15.3002 9.79449 18.3332 9.79449H20.1666V20.7945C20.1666 22.8157 18.5212 24.4612 16.4999 24.4612ZM14.6666 14.5462V12.5444C14.6666 10.5232 13.0212 8.87777 10.9999 8.87777C8.97867 8.87777 7.33325 10.5232 7.33325 12.5444V14.5462C6.26877 14.9266 5.49992 15.9338 5.49992 17.1278V19.8778C5.49992 21.3937 6.73397 22.6278 8.24992 22.6278H13.7499C15.2659 22.6278 16.4999 21.3937 16.4999 19.8778V17.1278C16.4999 15.9338 15.7311 14.9266 14.6666 14.5462ZM9.16658 12.5444C9.16658 11.5338 9.98929 10.7111 10.9999 10.7111C12.0105 10.7111 12.8332 11.5338 12.8332 12.5444V14.3778H9.16658V12.5444ZM14.6666 19.8778C14.6666 20.3831 14.2552 20.7944 13.7499 20.7944H8.24992C7.74459 20.7944 7.33325 20.3831 7.33325 19.8778V17.1278C7.33325 16.6224 7.74459 16.2111 8.24992 16.2111H13.7499C14.2552 16.2111 14.6666 16.6224 14.6666 17.1278V19.8778Z"/></svg><span class="wm">FileKey</span></a>
 	<nav class="nav" aria-label="Primary">
-		<a class="nl" href="/blog/">Blog<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
+		<a class="nl" href="https://filekey.substack.com" target="_blank" rel="noopener noreferrer">Blog<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
 		<a class="nl" href="https://signal.group/#CjQKIDpdakX0nr1V00ciNv3dsWCFZgUwm_NylulFJz4VOUJ_EhBtY-bq759RNExzcCWMUGIB" target="_blank" rel="noopener noreferrer">Signal<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
 		<!-- Vercel's build fills in the star count (web/build-stars.ts), so visitors never contact GitHub. The number here shows only if GitHub can't be reached during a build. -->
 		<a class="gh" href="https://github.com/RockwellShah/filekey" target="_blank" rel="noopener noreferrer" aria-label="FileKey on GitHub, 483 stars"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg><span class="gh-sep" aria-hidden="true"></span><svg class="gh-star" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.7.8-4.9 4.6 1.3 6.6L12 17.3l-6 3.3 1.3-6.6-4.9-4.6 6.7-.8z"/></svg><span class="gh-n">483</span></a>
@@ -476,12 +476,10 @@ a.dl-opt:hover{background:var(--surface);}
 			<h2 id="ft-source">Open source</h2>
 			<a href="https://github.com/RockwellShah/filekey" target="_blank" rel="noopener noreferrer">GitHub</a>
 			<a href="/source.txt">Read the source</a>
-			<a href="/blog/updates/">Changelog</a>
 		</nav>
 		<nav aria-labelledby="ft-follow">
 			<h2 id="ft-follow">Follow</h2>
-			<a href="/blog/">Blog</a>
-			<a href="https://filekey.substack.com" target="_blank" rel="noopener noreferrer">Substack</a>
+			<a href="https://filekey.substack.com" target="_blank" rel="noopener noreferrer">Blog</a>
 			<a href="https://signal.group/#CjQKIDpdakX0nr1V00ciNv3dsWCFZgUwm_NylulFJz4VOUJ_EhBtY-bq759RNExzcCWMUGIB" target="_blank" rel="noopener noreferrer">Signal group</a>
 			<a href="mailto:contact@filekey.app">Contact</a>
 		</nav>

@@ -51,7 +51,7 @@ self.addEventListener("fetch", (event) => {
         caches.match(req).then((cached) => {
           if (cached) return cached;
           // Offline and uncached (say, the address had a query string): the app's address gets the app,
-          // the homepage's gets the homepage. The blog, policy and Mac pages are their own documents, so
+          // the homepage's gets the homepage. The policy and Mac pages are their own documents, so
           // don't pass another page off as them; a missed sub-resource gets a real 504, not the wrong page.
           const path = url.pathname;
           if (req.mode === "navigate" && /^\/web(\/|$)/.test(path)) return caches.match("/web/");

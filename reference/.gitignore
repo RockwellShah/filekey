@@ -2,12 +2,13 @@ node_modules/
 web/dist/
 web/source.txt
 web/recover.html
-web/blog/
 web/sitemap.xml
-web/feed.xml
 web/privacy/
 web/terms/
 web/license/
+# Output of the old blog build (the blog was removed in Nov 2026), ignored so a stale local copy is never committed.
+web/blog/
+web/feed.xml
 *.log
 .DS_Store
 .gstack/

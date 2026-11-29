@@ -1,5 +1,5 @@
 // Renders og-card.html into web/og.png (2000×1050), the social share card the
-// whole site serves at /og.png (homepage, blog posts, legal pages all point at it).
+// whole site serves at /og.png (the homepage, the Mac page and the legal pages all point at it).
 // The card self-fits (it scales the logo row to the tagline width after fonts load),
 // so we wait for its data-fitted signal and refuse to render if Inter didn't load —
 // a fallback-font wordmark is exactly the bug this script exists to prevent.
