@@ -31,7 +31,7 @@
 /* ===========================================================================
    FileKey homepage (filekey.app/): the home of every FileKey app. It says what FileKey does, then offers
    the Mac download and the web app (filekey.app/web/), the same buttons for every visitor, and every way in below.
-   Tokens mirror DESIGN.md + blog.css: Inter, one accent (#1377F9), white surface,
+   Tokens mirror DESIGN.md: Inter, one accent (#1377F9), white surface,
    hairline borders, calm single column. Zero third-party requests, no inline JS.
    Theme: light by default, dark via the OS preference (no JS) or an explicit
    [data-theme] set by /blog.js.
@@ -238,7 +238,7 @@ a.dl-opt:hover{background:var(--surface);}
 
 /* ---- Footer ---- */
 .ft{margin-top:clamp(96px,16vh,168px);border-top:1px solid var(--border);}
-.ft-in{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(4,minmax(0,1fr));gap:32px;padding-top:52px;padding-bottom:44px;}
+.ft-in{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr));gap:32px;padding-top:52px;padding-bottom:44px;}
 .ft h2{margin:3px 0 12px;font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--link);}
 .ft nav a{display:block;width:max-content;max-width:100%;padding:4px 0;font-size:14px;color:var(--text);transition:color .12s ease;}
 .ft nav a:hover{color:var(--ink);}
@@ -472,13 +472,9 @@ a.dl-opt:hover{background:var(--surface);}
 			<span class="ft-soon">Linux<em class="soon">Coming soon</em></span>
 			<a href="/web/">Web &amp; Mobile</a>
 		</nav>
-		<nav aria-labelledby="ft-source">
-			<h2 id="ft-source">Open source</h2>
-			<a href="https://github.com/RockwellShah/filekey" target="_blank" rel="noopener noreferrer">GitHub</a>
-			<a href="/source.txt">Read the source</a>
-		</nav>
 		<nav aria-labelledby="ft-follow">
 			<h2 id="ft-follow">Follow</h2>
+			<a href="https://github.com/RockwellShah/filekey" target="_blank" rel="noopener noreferrer">GitHub</a>
 			<a href="https://filekey.substack.com" target="_blank" rel="noopener noreferrer">Blog</a>
 			<a href="https://signal.group/#CjQKIDpdakX0nr1V00ciNv3dsWCFZgUwm_NylulFJz4VOUJ_EhBtY-bq759RNExzcCWMUGIB" target="_blank" rel="noopener noreferrer">Signal group</a>
 			<a href="mailto:contact@filekey.app">Contact</a>

@@ -11,8 +11,6 @@ const webDir = dirname(fileURLToPath(import.meta.url));
 const pagesSrc = join(webDir, "..", "pages");
 const SITE = "https://filekey.app";
 
-const MARK = '<path fill="currentColor" d="M21.9873 8.81596C21.9827 8.75523 21.9678 8.69679 21.9506 8.63607C21.9334 8.57648 21.9174 8.51919 21.8899 8.46419C21.8807 8.44471 21.8796 8.42409 21.8693 8.40461C19.9924 5.27768 17.349 2.63298 14.2221 0.757408C14.2037 0.74595 14.182 0.74595 14.1625 0.735638C14.1086 0.708138 14.0525 0.692095 13.9929 0.674909C13.931 0.657721 13.8715 0.64168 13.8084 0.638242C13.7878 0.638242 13.7706 0.62793 13.75 0.62793H5.5C2.46693 0.62793 0 3.09492 0 6.12793V20.7946C0 23.8277 2.46699 26.2946 5.5 26.2946H16.5C19.5331 26.2946 22 23.8276 22 20.7946V8.87793C22 8.85616 21.9896 8.83773 21.9873 8.81596ZM19.3748 7.96116H18.3332C16.312 7.96116 14.6666 6.31573 14.6666 4.29449V3.25292C16.4793 4.55459 18.073 6.14839 19.3748 7.96116ZM16.4999 24.4612H5.49992C3.47867 24.4612 1.83325 22.8157 1.83325 20.7945V6.12783C1.83325 4.10658 3.47867 2.46116 5.49992 2.46116H12.8332V4.29449C12.8332 7.32756 15.3002 9.79449 18.3332 9.79449H20.1666V20.7945C20.1666 22.8157 18.5212 24.4612 16.4999 24.4612ZM14.6666 14.5462V12.5444C14.6666 10.5232 13.0212 8.87777 10.9999 8.87777C8.97867 8.87777 7.33325 10.5232 7.33325 12.5444V14.5462C6.26877 14.9266 5.49992 15.9338 5.49992 17.1278V19.8778C5.49992 21.3937 6.73397 22.6278 8.24992 22.6278H13.7499C15.2659 22.6278 16.4999 21.3937 16.4999 19.8778V17.1278C16.4999 15.9338 15.7311 14.9266 14.6666 14.5462ZM9.16658 12.5444C9.16658 11.5338 9.98929 10.7111 10.9999 10.7111C12.0105 10.7111 12.8332 11.5338 12.8332 12.5444V14.3778H9.16658V12.5444ZM14.6666 19.8778C14.6666 20.3831 14.2552 20.7944 13.7499 20.7944H8.24992C7.74459 20.7944 7.33325 20.3831 7.33325 19.8778V17.1278C7.33325 16.6224 7.74459 16.2111 8.24992 16.2111H13.7499C14.2552 16.2111 14.6666 16.6224 14.6666 17.1278V19.8778Z"/>';
-const SUN = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>';
 const INFO = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M12 11v5"/></svg>';
 
 function esc(s: string): string {
@@ -102,14 +100,56 @@ function slugify(s: string): string { return s.toLowerCase().replace(/[^a-z0-9]+
 
 type Page = { title: string; description: string; path: string; html: string };
 
-function header(): string {
-  return '<header class="hd"><div class="wrap hd-in"><a class="brand" href="/" aria-label="FileKey home"><svg class="mk" width="17" height="21" viewBox="0 0 22 27" aria-hidden="true">' + MARK + '</svg><span class="wm">FileKey</span></a><div class="hd-right"><button class="theme-btn" type="button" id="themeBtn" aria-label="Switch theme">' + SUN + '</button><a class="btn" href="/web/">Open FileKey</a></div></div></header>';
+// ---- The site's look, taken from the homepage on every build ----
+// The pages wear the homepage's styles, header and footer, read from web/index.html each time they're built,
+// so they can't drift from the rest of the site. On Vercel, build-stars.ts runs first, so the header's GitHub
+// star count matches the homepage's.
+const home = readFileSync(join(webDir, "index.html"), "utf8");
+function fromHome(start: string, end: string, what: string): string {
+  const i = home.indexOf(start), j = home.indexOf(end, i);
+  if (i < 0 || j < 0) { console.error("build-pages: can't find the homepage's " + what + " in web/index.html"); process.exit(1); }
+  return home.slice(i, j + end.length);
 }
-function footer(): string {
-  return '<footer class="ft"><div class="wrap ft-in"><nav class="ft-links"><a href="/">Home</a><a href="/terms/">Terms</a><a href="/privacy/">Privacy</a><a href="/license/">License</a><a href="mailto:contact@filekey.app">Contact</a></nav><p class="ft-note">No trackers, no cookies, no analytics.</p><p class="ft-copy">&copy; 2026 FileKey</p></div></footer>';
-}
+const HOME_CSS = fromHome("<style>", "</style>", "styles").slice("<style>".length, -"</style>".length);
+// The skip link and header. Links to a spot on the homepage (the Get Started pill's #get) get the homepage's
+// address in front, and the comments go.
+const HEADER = fromHome('<a class="skip"', "</header>", "header")
+  .replace(/[ \t]*<!--[\s\S]*?-->\n?/g, "")
+  .replace(/href="#(?!main")/g, 'href="/#');
+const FOOTER = fromHome('<footer class="ft">', "</footer>", "footer");
 
-function layout(o: { title: string; description: string; canonical: string; main: string }): string {
+// What the pages add to the homepage's styles: the title on the left, held in view, and the text on the right,
+// laid out like the homepage's FAQ, with its text styles.
+const PAGE_CSS = `
+/* ---- Terms, Privacy, License (web/build-pages.ts) ---- */
+.legal{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(32px,7vw,104px);align-items:start;padding-top:clamp(56px,10vh,112px);}
+.legal h1{position:sticky;top:104px;margin:0;font-size:clamp(1.8rem,1.25rem + 2.1vw,2.85rem);line-height:1.08;letter-spacing:-.035em;font-weight:600;text-wrap:balance;}
+.md-body{max-width:40em;font-size:15.5px;line-height:1.6;color:var(--text);}
+.md-body p{margin:0 0 18px;text-wrap:pretty;}
+.md-body h2{margin:36px 0 10px;font-size:19px;font-weight:600;line-height:1.3;letter-spacing:-.01em;color:var(--ink);}
+.md-body h3{margin:28px 0 8px;font-size:16.5px;font-weight:600;line-height:1.35;color:var(--ink);}
+.md-body ul,.md-body ol{margin:0 0 18px;padding-left:22px;}
+.md-body li{margin-bottom:8px;}
+.md-body strong{font-weight:600;color:var(--ink);}
+.md-body hr{margin:28px 0;border:none;border-top:1px solid var(--border);}
+.md-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;background:var(--surface);padding:1px 6px;border-radius:5px;color:var(--ink);}
+.md-pre{margin:0 0 18px;padding:12px 14px;border-radius:10px;background:var(--surface);overflow-x:auto;font:13.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);}
+.md-pre code{font:inherit;}
+.md-table-wrap{margin:6px 0 18px;overflow-x:auto;}
+.md-table{width:100%;border:1px solid var(--border);border-radius:10px;border-spacing:0;font-size:14px;}
+.md-table th{padding:9px 14px;border-bottom:1px solid var(--border);background:var(--surface);text-align:left;font-size:12.5px;font-weight:600;color:var(--muted);}
+.md-table td{padding:10px 14px;border-bottom:1px solid var(--border);vertical-align:top;}
+.md-table tr:last-child td{border-bottom:none;}
+.md-note{display:flex;gap:11px;margin:0 0 20px;padding:14px 16px;border-left:3px solid var(--accent);background:var(--surface);}
+.md-note-ic{flex:none;display:inline-flex;margin-top:1px;color:var(--accent);}
+.md-note p:last-child{margin-bottom:0;}
+@media (max-width:880px){
+	.legal{grid-template-columns:minmax(0,1fr);gap:24px;}
+	.legal h1{position:static;}
+}
+`;
+
+function layout(o: { title: string; description: string; canonical: string; path: string; main: string }): string {
   return '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
     "<title>" + esc(o.title) + "</title>\n" +
     '<meta name="description" content="' + esc(o.description) + '">\n' +
@@ -129,9 +169,11 @@ function layout(o: { title: string; description: string; canonical: string; main
     '<meta name="twitter:title" content="' + esc(o.title) + '">\n' +
     '<meta name="twitter:description" content="' + esc(o.description) + '">\n' +
     '<meta name="twitter:image" content="' + SITE + '/og.png">\n' +
+    '<link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>\n' +
     '<script src="/blog.js"></script>\n' +
-    '<link rel="stylesheet" href="/blog.css">\n' +
-    "</head>\n<body>\n" + header() + '\n<main class="wrap">\n' + o.main + "\n</main>\n" + footer() + "\n</body>\n</html>\n";
+    "<style>" + HOME_CSS + PAGE_CSS + "</style>\n" +
+    "</head>\n<body>\n" + HEADER + '\n\n<main id="main" class="legal wrap">\n' + o.main + "\n</main>\n\n" +
+    FOOTER.replace('<a href="' + o.path + '/">', '<a href="' + o.path + '/" aria-current="page">') + "\n</body>\n</html>\n";
 }
 
 function write(path: string, html: string) { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, html); }
@@ -163,8 +205,8 @@ for (const f of readdirSync(pagesSrc).filter((f) => f.endsWith(".md")).sort()) {
   pages.push({ title: meta.title || "", description: meta.description || "", path: safePath, html: mdToHtml(body) });
 }
 for (const pg of pages) {
-  const main = '<article class="art page"><h1>' + esc(pg.title) + '</h1><div class="md-body">' + pg.html + "</div></article>";
-  write(join(webDir, pg.path.replace(/^\//, ""), "index.html"), layout({ title: pg.title + " \u00b7 FileKey", description: pg.description, canonical: SITE + pg.path + "/", main }));
+  const main = "<h1>" + esc(pg.title) + '</h1>\n<div class="md-body">\n' + pg.html + "\n</div>";
+  write(join(webDir, pg.path.replace(/^\//, ""), "index.html"), layout({ title: pg.title + " \u00b7 FileKey", description: pg.description, canonical: SITE + pg.path + "/", path: pg.path, main }));
 }
 
 // ---- sitemap.xml ----
