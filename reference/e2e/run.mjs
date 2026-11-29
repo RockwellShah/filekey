@@ -108,6 +108,24 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       record("site layout: homepage at /, app at /web/, Mac download + update file at /mac/", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
+    // The homepage's GitHub star count is baked in by Vercel's build (web/build-stars.ts). The number
+    // committed in web/index.html only shows when that step couldn't reach GitHub, so staging showing it
+    // while GitHub's count differs means the step didn't run. Not critical: the badge is cosmetic.
+    try {
+      const starsIn = (html) => Number(((html.match(/aria-label="FileKey on GitHub, ([\d,]+) stars?"/) || [])[1] || "").replace(/,/g, ""));
+      const served = starsIn(await (await fetch(STAGING + "/", { signal: AbortSignal.timeout(30000) })).text());
+      const fallback = starsIn(readFileSync(new URL("../web/index.html", import.meta.url), "utf8"));
+      let live = null;
+      try {
+        const gh = await fetch("https://api.github.com/repos/RockwellShah/filekey", { headers: { "user-agent": "filekey-e2e" }, signal: AbortSignal.timeout(10000) });
+        if (gh.ok) live = (await gh.json()).stargazers_count;
+      } catch {}
+      const filled = served > 0 && (served !== fallback || live === null || live === fallback);
+      record("homepage star count filled in by the build", false, filled, `shows ${served || "none"}, GitHub ${live ?? "unreachable"}, committed fallback ${fallback}`);
+    } catch (e) {
+      record("homepage star count filled in by the build", false, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
+    }
+
     console.log("== STAGING self-encryption (suite 0x02), Alice ==");
     const A = await newSession(browser);
     A.page.on("worker", () => workers++); // count Web Workers (large files route to web/worker.ts)

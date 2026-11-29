@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "bun run build:web",
+  "buildCommand": "bun run build:vercel",
   "outputDirectory": "web",
   "framework": null,
   "redirects": [

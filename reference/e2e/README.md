@@ -45,6 +45,9 @@ Override with `FILEKEY_E2E_CHROME=/path/to/chromium`. If you don't have one cach
   worker precaches `/web/` and `/home.js`), and `/mac/` with an update file whose build and
   a `FileKey.dmg` whose SHA-256 match what the page prints. The suite finds the app on any
   site with `appUrl()`, so it runs against `/web/` or a site that still serves the app at `/`.
+- Homepage star count (not critical): Vercel's build fills it in (`web/build-stars.ts`), so
+  staging showing the fallback number committed in `web/index.html` while GitHub's count
+  differs means that step didn't run.
 - Staging self round-trips (suite 0x02): small, empty, unicode/long filename, 65 MiB (worker path), folder bundle.
 - Same passkey == same identity on both sites (shared RP-ID `filekey.app`).
 - Prod emits the EXPECTED suite (default 0x02; a prod that emits 0x01 reads as a
