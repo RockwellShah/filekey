@@ -1,15 +1,18 @@
-// Fills in the GitHub star count on the homepage (web/index.html) when the site is built, so the badge
-// stays current while visitors never contact GitHub: the number is part of the page itself.
+// Fills in the GitHub star count in the header of the homepage (web/index.html) and the Mac page
+// (web/mac/index.html) when the site is built, so the badge stays current while visitors never contact
+// GitHub: the number is part of the page itself. The Terms, Privacy and License pages copy the homepage's
+// header when web/build-pages.ts runs after this, so they show the same number.
 // Vercel runs this first (vercel.json: `bun run build:vercel`). A plain `bun run build:web` leaves the
-// page alone, so local builds never change a tracked file. Run it by hand (bun run web/build-stars.ts)
-// to refresh the number committed in index.html, which is what the page shows when GitHub can't be
+// pages alone, so local builds never change a tracked file. Run it by hand (bun run web/build-stars.ts)
+// to refresh the numbers committed in the pages, which is what they show when GitHub can't be
 // reached during a build. It never fails the build: any trouble keeps the number already there.
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const REPO = "RockwellShah/filekey";
-const PAGE = join(dirname(fileURLToPath(import.meta.url)), "index.html");
+const WEB = dirname(fileURLToPath(import.meta.url));
+export const PAGES = ["index.html", "mac/index.html"]; // under web/
 
 // GitHub's short form (488, 1.2k, 12k), rounded down so it never shows more stars than there are.
 export function shortCount(n: number): string {
@@ -29,7 +32,6 @@ export function fillStars(html: string, n: number): string | null {
 }
 
 async function main() {
-  const html = readFileSync(PAGE, "utf8");
   let n: unknown;
   try {
     const res = await fetch(`https://api.github.com/repos/${REPO}`, {
@@ -39,20 +41,30 @@ async function main() {
     if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
     n = ((await res.json()) as { stargazers_count?: unknown }).stargazers_count;
   } catch (e) {
-    console.warn(`stars: ${e instanceof Error ? e.message : e}; kept the number already in web/index.html`);
+    console.warn(`stars: ${e instanceof Error ? e.message : e}; kept the numbers already in the pages`);
     return;
   }
   if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) {
-    console.warn(`stars: GitHub sent an odd count (${JSON.stringify(n)}); kept the number already in web/index.html`);
+    console.warn(`stars: GitHub sent an odd count (${JSON.stringify(n)}); kept the numbers already in the pages`);
     return;
   }
-  const out = fillStars(html, n);
-  if (out === null) {
-    console.warn("stars: the badge markup in web/index.html changed, so nothing was filled in (update web/build-stars.ts)");
-    return;
+  const count = n;
+  // Each page on its own, so trouble with one still fills the other.
+  for (const page of PAGES) {
+    try {
+      const path = join(WEB, page);
+      const html = readFileSync(path, "utf8");
+      const out = fillStars(html, count);
+      if (out === null) {
+        console.warn(`stars: the badge markup in web/${page} changed, so nothing was filled in there (update web/build-stars.ts)`);
+        continue;
+      }
+      if (out !== html) writeFileSync(path, out);
+      console.log(`stars: ${count} on web/${page} (${shortCount(count)})`);
+    } catch (e) {
+      console.warn(`stars: skipped web/${page},`, e instanceof Error ? e.message : e);
+    }
   }
-  if (out !== html) writeFileSync(PAGE, out);
-  console.log(`stars: ${n} on the homepage (${shortCount(n)})`);
 }
 
 if (import.meta.main) {
