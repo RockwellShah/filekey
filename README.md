@@ -163,7 +163,7 @@ FileKey 1.1 uses a new, standards-based format and cannot open files made by the
 
 ### 🔗 Links
 
-> 🔒 **[filekey.app](https://filekey.app)** – the app
+> 🔒 **[filekey.app/web](https://filekey.app/web/)** – the web app
 >
 > 📜 **[Substack](https://filekey.substack.com/)** – our blog
 >

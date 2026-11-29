@@ -3,6 +3,9 @@
   "buildCommand": "bun run build:web",
   "outputDirectory": "web",
   "framework": null,
+  "redirects": [
+    { "source": "/web", "destination": "/web/", "permanent": true }
+  ],
   "headers": [
     {
       "source": "/(.*)",

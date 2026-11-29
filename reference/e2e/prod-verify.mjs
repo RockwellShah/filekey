@@ -7,7 +7,7 @@
 //      cross-session/large-file coverage lives in run.mjs);
 //   4. optional copy gate for wording deploys:
 //      EXPECT_COPY="must appear" FORBID_COPY="must be gone" node e2e/prod-verify.mjs
-import { launch, newSession, dropAndSave, sha, suiteByte, PROD } from "./lib.mjs";
+import { launch, newSession, dropAndSave, sha, suiteByte, appUrl, PROD } from "./lib.mjs";
 import { mkdtempSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -59,7 +59,7 @@ async function attempt() {
 
 async function checkApp(browser, dir, pt, p) {
     const { page } = await newSession(browser);
-    await page.goto(PROD, { waitUntil: "domcontentloaded", timeout: 60000 });
+    await page.goto(await appUrl(PROD), { waitUntil: "domcontentloaded", timeout: 60000 });
     await page.waitForSelector('button:has-text("Unlock"), button:has-text("Create")', { timeout: 60000 });
     const body = norm(await page.locator("body").innerText());
     const copyOk = (!EXPECT_COPY || body.includes(norm(EXPECT_COPY))) && (!FORBID_COPY || !body.includes(norm(FORBID_COPY)));

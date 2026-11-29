@@ -75,6 +75,39 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       record("static assets served (icons + og card)", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
+    // Site layout: the homepage at /, the app at /web/ (installed copies start and stay there), the Mac
+    // download and its update file at /mac/. The page's printed build and SHA-256 must match what's served.
+    console.log("== Site layout (staging) ==");
+    try {
+      const get = (p, o = {}) => fetch(STAGING + p, { signal: AbortSignal.timeout(30000), ...o });
+      const fails = [];
+      const home = await (await get("/")).text();
+      if (!home.includes('src="/home.js"') || home.includes('rel="manifest"')) fails.push("/ is not the homepage (or links install settings)");
+      const app = await get("/web/");
+      const appHtml = await app.text();
+      if (!app.ok || !appHtml.includes('rel="manifest"') || !appHtml.includes("/dist/app.js")) fails.push(`/web/ is not the app (${app.status})`);
+      const redir = await get("/web", { redirect: "manual" });
+      if (![301, 308].includes(redir.status) || !(redir.headers.get("location") || "").endsWith("/web/")) fails.push(`/web does not redirect to /web/ (${redir.status})`);
+      const m = await (await get("/manifest.json")).json();
+      if (m.id !== "/" || m.start_url !== "/web/" || m.scope !== "/web/") fails.push("manifest " + JSON.stringify({ id: m.id, start_url: m.start_url, scope: m.scope }));
+      const sw = await (await get("/sw.js")).text();
+      if (!sw.includes('"/web/"') || !sw.includes('"/home.js"')) fails.push("sw.js does not precache /web/ and /home.js");
+      const homeJs = await get("/home.js");
+      if (!homeJs.ok || !(await homeJs.text()).includes('"/web/"')) fails.push("home.js missing or not forwarding to /web/");
+      const latest = await (await get("/mac/latest.json")).json();
+      const macPage = await (await get("/mac/")).text();
+      const shaOnPage = (macPage.match(/<code class="sha">([0-9a-f]{64})<\/code>/) || [])[1];
+      const buildOnPage = (macPage.match(/<dd>[0-9.]+ \((\d{8}\.\d{4})\)<\/dd>/) || [])[1];
+      const urlOk = (() => { try { const u = new URL(latest.url); return u.protocol === "https:" && (u.hostname === "filekey.app" || u.hostname.endsWith(".filekey.app")); } catch { return false; } })();
+      if (!latest.version || !/^\d{8}\.\d{4}$/.test(latest.build || "") || !urlOk) fails.push("latest.json " + JSON.stringify(latest));
+      if (buildOnPage !== latest.build) fails.push(`/mac/ shows build ${buildOnPage}, latest.json says ${latest.build}`);
+      const dmg = Buffer.from(await (await get("/mac/FileKey.dmg")).arrayBuffer());
+      if (dmg.length < 1e6 || sha(dmg) !== shaOnPage) fails.push(`FileKey.dmg (${dmg.length} bytes, sha ${sha(dmg).slice(0, 12)}) does not match the SHA-256 on /mac/ (${(shaOnPage || "none").slice(0, 12)})`);
+      record("site layout: homepage at /, app at /web/, Mac download + update file at /mac/", true, fails.length === 0, fails.join("; ") || `build ${latest.build}, dmg ${dmg.length} bytes`);
+    } catch (e) {
+      record("site layout: homepage at /, app at /web/, Mac download + update file at /mac/", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
+    }
+
     console.log("== STAGING self-encryption (suite 0x02), Alice ==");
     const A = await newSession(browser);
     A.page.on("worker", () => workers++); // count Web Workers (large files route to web/worker.ts)

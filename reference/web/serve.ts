@@ -28,6 +28,8 @@ const server = Bun.serve({
   async fetch(req) {
     const url = new URL(req.url);
     let pathname = decodeURIComponent(url.pathname);
+    // Same as vercel.json: the app is at /web/, with the slash (that is its install scope and offline copy).
+    if (pathname === "/web") return Response.redirect(url.origin + "/web/" + url.search, 308);
     if (pathname === "/") pathname = "/index.html";
     else if (pathname.endsWith("/")) pathname += "index.html";
     // Prevent path traversal.

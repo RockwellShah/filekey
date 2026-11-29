@@ -131,10 +131,10 @@ function chips(activeKey: string, cats: typeof CATEGORIES): string {
   return '<nav class="chips">' + all + rest + "</nav>";
 }
 function ctaCard(): string {
-  return '<aside class="cta"><div><h4>Share files the safe way</h4><p>Free, open source, end-to-end encrypted. No account needed.</p></div><a class="btn" href="/">Open FileKey</a></aside>';
+  return '<aside class="cta"><div><h4>Share files the safe way</h4><p>Free, open source, end-to-end encrypted. No account needed.</p></div><a class="btn" href="/web/">Open FileKey</a></aside>';
 }
 function header(): string {
-  return '<header class="hd"><div class="wrap hd-in"><a class="brand" href="/blog/"><svg class="mk" width="17" height="21" viewBox="0 0 22 27" aria-hidden="true">' + MARK + '</svg><span class="wm">FileKey</span><span class="badge">Blog</span></a><div class="hd-right"><button class="theme-btn" type="button" id="themeBtn" aria-label="Switch theme">' + SUN + '</button><a class="btn" href="/">Open FileKey</a></div></div></header>';
+  return '<header class="hd"><div class="wrap hd-in"><a class="brand" href="/blog/"><svg class="mk" width="17" height="21" viewBox="0 0 22 27" aria-hidden="true">' + MARK + '</svg><span class="wm">FileKey</span><span class="badge">Blog</span></a><div class="hd-right"><button class="theme-btn" type="button" id="themeBtn" aria-label="Switch theme">' + SUN + '</button><a class="btn" href="/web/">Open FileKey</a></div></div></header>';
 }
 function footer(): string {
   return '<footer class="ft"><div class="wrap ft-in"><nav class="ft-links"><a href="/">Home</a><a href="/terms/">Terms</a><a href="/privacy/">Privacy</a><a href="/license/">License</a><a href="mailto:contact@filekey.app">Contact</a></nav><p class="ft-note">No trackers, no cookies, no analytics.</p><p class="ft-copy">&copy; 2026 FileKey</p></div></footer>';
@@ -279,7 +279,7 @@ for (const pg of pages) {
 
 // sitemap.xml (app + blog)
 const urlEntries: { loc: string; lastmod?: string }[] = [
-  { loc: SITE + "/" }, { loc: SITE + "/blog/" },
+  { loc: SITE + "/" }, { loc: SITE + "/web/" }, { loc: SITE + "/mac/" }, { loc: SITE + "/blog/" },
   ...usedCats.map((c) => ({ loc: SITE + "/blog/" + c.key + "/" })),
   ...posts.map((p) => ({ loc: SITE + p.url, lastmod: p.date })),
   ...pages.map((pg) => ({ loc: SITE + pg.path + "/" })),
