@@ -30,8 +30,9 @@ fail() { echo "release: $*" >&2; exit 1; }
 xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" > /dev/null 2>&1 ||
   fail "the notarytool profile '$NOTARY_PROFILE' doesn't work (README, Making a release)"
 COMMIT=$(git rev-parse --short HEAD)
-if ! git diff --quiet || ! git diff --cached --quiet || [ -n "$(git ls-files --others --exclude-standard)" ]; then
-  echo "release: warning: the working tree has changes that aren't committed; this build isn't $COMMIT alone" >&2
+# Only mac/ counts: the app is built from this folder alone, so changes elsewhere in the repo don't change the build.
+if ! git diff --quiet -- . || ! git diff --cached --quiet -- . || [ -n "$(git ls-files --others --exclude-standard -- .)" ]; then
+  echo "release: warning: mac/ has changes that aren't committed; this build isn't $COMMIT alone" >&2
   COMMIT="$COMMIT (with uncommitted changes)"
 fi
 

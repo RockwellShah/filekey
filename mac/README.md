@@ -170,7 +170,7 @@ It builds the app with `RELEASE=1`: the Developer ID certificate and profile, a 
 3. Checks the `.dmg`, and the app inside it as shipped, the way Gatekeeper checks a download (`source=Notarized Developer ID`). Those checks register the app on the mounted `.dmg` with Launch Services, even with the volume mounted `-nobrowse`, so it unregisters that copy before ejecting.
 4. Unregisters and removes the loose app, so this Mac doesn't register it next to the development one, and writes the `.dmg`'s SHA-256 and `release-info.txt` (version, build, commit, notarization IDs).
 
-Signing uses the Developer ID key twice (the app, then the `.dmg`), and macOS may ask each time with a Keychain box. Notarizing usually takes a few minutes each time; Apple's results and logs stay next to the `.dmg`. It warns when the working tree has changes that aren't committed, and `release-info.txt` says so too.
+Signing uses the Developer ID key twice (the app, then the `.dmg`), and macOS may ask each time with a Keychain box. Notarizing usually takes a few minutes each time; Apple's results and logs stay next to the `.dmg`. It warns when `mac/` has changes that aren't committed, and `release-info.txt` says so too.
 
 Don't open the release app on the Mac that made it: it has the development app's bundle ID, so Launch Services would take it for FileKey. Try it on another Mac or a new user account. To check a `.dmg` by hand, mount it with `-nobrowse` and run `lsregister -u` on the app inside before ejecting it, for the reason in step 3.
 
