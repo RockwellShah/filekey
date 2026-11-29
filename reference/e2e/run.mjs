@@ -251,6 +251,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
   // (harnessError) or a cell that never executed counts as FAIL, never a silent green.
   const EXPECTED_CRITICAL = [
     "static assets served (icons + og card)",
+    "site layout: homepage at /, app at /web/, Mac download + update file at /mac/",
     "staging self round-trip: small",
     "staging self round-trip: empty file",
     "staging self round-trip: unicode/long filename",
