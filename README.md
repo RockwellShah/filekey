@@ -48,6 +48,14 @@ FileKey is an offline web app that lets you quickly encrypt and share files usin
 
 ---
 
+### 🖥️ FileKey for Mac
+
+Lock and unlock files from Finder's right-click menu: choose Lock with FileKey or Unlock with FileKey, and use your passkey. It's the same passkey as the web app's, so files go both ways between them. Sharing is in the web app for now.
+
+Download it at **[filekey.app/mac](https://filekey.app/mac/)** (macOS 15 or later). The source is in [`mac/`](mac).
+
+---
+
 ### 💾 Supported Systems
 
 FileKey needs a passkey provider that supports the WebAuthn **PRF extension**: a compatible password manager (Apple Passwords, Google Password Manager, 1Password, etc.) or a FIDO2 hardware security key (YubiKey 5 / Bio Series). Your browser and OS must also support WebAuthn + PRF. A non-exhaustive compatibility table:
@@ -139,7 +147,14 @@ Because FileKey is a static site with no backend, you can also self-host it (see
 
 ### 🛠️ Build & Self-Host
 
-FileKey is a static site built with [Bun](https://bun.sh):
+This repository holds both apps:
+
+| Folder | What |
+|--------|------|
+| [`reference/`](reference) | The web app: the crypto core (`src/`), the site (`web/`) and their tests |
+| [`mac/`](mac) | FileKey for Mac, in Swift, tested against the core in `reference/` |
+
+The web app is a static site built with [Bun](https://bun.sh):
 
 ```bash
 cd reference
@@ -153,6 +168,8 @@ The build output is plain static files. Host them on any static host or your own
 
 > **Self-hosting note:** the passkey relying-party ID is derived as the registrable domain (the last two labels of the host). Host FileKey on your own apex or subdomain (e.g. `files.example.com` → RP-ID `example.com`). A host whose registrable domain is a public suffix (e.g. `you.github.io`, where browsers reject an RP-ID of `github.io`) won't work; use a custom domain instead.
 
+FileKey for Mac builds with Apple's Command Line Tools, with no Xcode project: see [`mac/README.md`](mac/README.md).
+
 ---
 
 ### 📦 Older Files
@@ -163,11 +180,13 @@ FileKey 1.1 uses a new, standards-based format and cannot open files made by the
 
 ### 🔗 Links
 
-> 🔒 **[filekey.app/web](https://filekey.app/web/)** – the web app
+> 🔒 **[filekey.app/web](https://filekey.app/web/)**: the web app
 >
-> 📜 **[Substack](https://filekey.substack.com/)** – our blog
+> 🖥️ **[filekey.app/mac](https://filekey.app/mac/)**: FileKey for Mac
 >
-> 💬 **[Signal Group](https://signal.group/#CjQKIDpdakX0nr1V00ciNv3dsWCFZgUwm_NylulFJz4VOUJ_EhBtY-bq759RNExzcCWMUGIB)** – chat with us
+> 📜 **[Substack](https://filekey.substack.com/)**: our blog
+>
+> 💬 **[Signal Group](https://signal.group/#CjQKIDpdakX0nr1V00ciNv3dsWCFZgUwm_NylulFJz4VOUJ_EhBtY-bq759RNExzcCWMUGIB)**: chat with us
 
 ---
 

@@ -1,0 +1,493 @@
+// Unit tests of the app's own logic, without its windows: what the progress window, the report and the Logs window
+// say (Wording.swift), and how Check for Updates reads filekey.app's answer (Updates.swift). Each check names the
+// user story it's for (STORIES.md).
+import AppKit
+import AuthenticationServices
+import CryptoKit
+import Foundation
+
+@MainActor
+func appTests() {
+    requestLineTests()
+    reasonTests()
+    refusalTests()
+    progressRowTests()
+    keyFailureTests()
+    stopLineTests()
+    updateTests()
+    updatePageTests()
+    recoveryHintTests()
+    recoveryDotsTests()
+    recoveryClipboardTests()
+    sheetLineTests()
+    reportCapTests()
+    passkeyNameTests()
+    prfInputTests()
+    passkeyRequestTests()
+    recoveryBoxTests()
+    statusIconTests()
+    placementTests()
+    logsCopyTests()
+    progressKeyTests()
+    progressFitTests()
+    loginItemTests()
+}
+
+private func url(_ name: String) -> URL { URL(fileURLWithPath: "/tmp/fk-unit").appendingPathComponent(name) }
+
+// MARK: Wording
+
+private func requestLineTests() {
+    let five = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"].map(url)
+    expect("AP-35", "a request's line in the Logs window names its files, up to three, then how many more",
+           Wording.names([url("a.txt")]) == "“a.txt”" && Wording.names(Array(five.prefix(3))) == "“a.txt”, “b.txt”, “c.txt”"
+               && Wording.names(five) == "“a.txt”, “b.txt”, “c.txt” and 2 more")
+    expect("AP-35", "...and the way it was asked: the FileKey menu, Finder's right-click menu, or opening the file",
+           Origin.menu.label == "Menu" && Origin.finder.label == "Finder" && Origin.openEvent.label == "Opened"
+               && Origin.finder.route == "through the right-click menu" && Origin.openEvent.route == "by opening the file")
+    expect("AP-67", "...a name is shown without bidi or control characters",
+           Wording.names([url("x\u{202E}fdp.exe")]) == "“xfdp.exe”")
+}
+
+private func reasonTests() {
+    func why(_ code: String, _ message: String = "", via: KeySource = .passkey) -> String {
+        Wording.message(FileKeyError(code, message), via: via)
+    }
+    expect("UL-18 AP-72", "a file another passkey locked (or that was changed) says so",
+           why("auth_failed") == "it was locked with a different passkey, or it has been changed" && why("hpke_setup_failed") == why("auth_failed"))
+    expect("UL-18", "...with a recovery code, it says the code is for a different passkey",
+           why("auth_failed", via: .recoveryCode) == "this recovery code is for a different passkey, or the file has been changed")
+    expect("UL-15", "a file locked for another FileKey site says so",
+           why("wrong_namespace") == "it was locked for a different FileKey site")
+    let incomplete = ["truncated", "no_chunks", "incomplete_chunk", "size_mismatch", "size_overrun", "empty_final_mismatch"]
+    expect("UL-19", "a file cut short says it's incomplete or damaged, with the reason's code",
+           incomplete.allSatisfy { why($0, "the format's own words") == "the file is incomplete or damaged (\($0))" })
+    // Every code reading a locked file's header and metadata can give (FileKeyCore.swift's decoders).
+    let damaged = ["bad_magic", "header_length", "format_version", "suite_id", "flags_nonzero", "reserved_nonzero", "rpid_length",
+                   "pk_length", "pk_prefix", "pk_invalid", "self_salt_length", "aad_length", "metadata_ct_bounds", "metadata_too_large",
+                   "metadata_version", "metadata_trailing", "filename_length", "filename_control", "filename_separator", "filename_space",
+                   "filename_utf8", "filename_dotdot", "mime_length", "mime_utf8", "extras_count", "extras_key_length", "extras_key_utf8",
+                   "extras_value_length", "extras_duplicate", "size_too_large", "created_too_large", "empty_nonfinal_chunk"]
+    expect("UL-14", "a damaged header, or a format this version doesn't know, says it may need a newer FileKey",
+           damaged.allSatisfy { why($0, "the format's own words") == "it's damaged, or needs a newer version of FileKey" }
+               && Set(damaged) == Wording.damagedCodes)
+    expect("AP-21 AP-67", "anything else gives its own message, with bidi and control characters taken out, or its code",
+           why("open_failed", "can't open “a\u{202E}b”\n") == "can't open “ab”" && why("odd_code") == "odd_code")
+}
+
+private func refusalTests() {
+    let file = url("Report.pdf.filekey")
+    expect("LK-03 UL-16 AP-73", "a file refused before the passkey is named once: a message that names it is used as it is",
+           Wording.refusal(FileKeyError("already_locked", "Report.pdf.filekey is already locked"), file) == "Report.pdf.filekey is already locked")
+    expect("LK-03 UL-16 AP-73", "...and any other gets the name in front",
+           Wording.refusal(FileKeyError("wrong_namespace", "x"), file) == "Report.pdf.filekey: it was locked for a different FileKey site")
+    expect("AP-21", "a line of the report ends with a full stop, never two",
+           Wording.sentence("Locked “a”") == "Locked “a”." && Wording.sentence("Done.") == "Done." && Wording.sentence("Really?") == "Really?"
+               && Wording.sentence("") == "")
+}
+
+private func progressRowTests() {
+    func row(_ stage: FileOps.Progress.Stage?, _ done: UInt64, _ total: UInt64, mode: Mode = .lock, index: Int = 1, count: Int = 1,
+             name: String = "Video.mov") -> ProgressWindow.Row {
+        Wording.progressRow(WorkProgress.Snapshot(name: name, index: index, count: count, stage: stage, done: done, total: total), mode: mode)
+    }
+    let gb = row(.working, 1_200_000_000, 4_000_000_000, index: 2, count: 3)
+    expect("AP-19 LK-61", "a lock's row names the file, which of the request's files it is, and how far it has got",
+           gb.text.hasPrefix("Locking “Video.mov” (2 of 3): ") && gb.text.contains("GB of ") && abs((gb.fraction ?? 0) - 0.3) < 1e-9)
+    expect("AP-19 UL-42", "...a request of one file doesn't say \"1 of 1\", and an unlock says Unlocking",
+           row(.working, 5, 10, mode: .unlock).text.hasPrefix("Unlocking “Video.mov”: "))
+    expect("AP-19 LK-59", "...before the work reports, the row says what it's doing, with no bar to go by",
+           row(nil, 0, 0).text == "Locking “Video.mov”…" && row(nil, 0, 0).fraction == nil)
+    expect("AP-19 LK-60", "a folder first says it's being prepared, then how much of it is zipped",
+           row(.zipping, 0, 0, name: "Photos").text == "Preparing “Photos” to lock…" && row(.zipping, 0, 0).fraction == nil
+               && row(.zipping, 50, 100, name: "Photos").text.hasPrefix("Preparing “Photos” to lock: ") && row(.zipping, 50, 100).fraction == 0.5)
+    expect("AP-19 LK-61", "once every byte is through, the row says Saving, with a full bar",
+           row(.working, 10, 10).text == "Saving “Video.mov”…" && row(.working, 10, 10).fraction == 1
+               && row(.unpacking, 7, 7).text == "Saving “Video.mov”…" && row(.copying, 3, 3).fraction == 1)
+    expect("AP-19 LK-61 UL-42", "a copy to another disk, and a folder being unpacked, each say so",
+           row(.copying, 1, 4).text.hasPrefix("Copying “Video.mov” to its folder: ") && row(.unpacking, 1, 4, mode: .unlock, name: "Photos").text.hasPrefix("Unpacking “Photos”: "))
+}
+
+@MainActor
+private func keyFailureTests() {
+    let what = "Didn't lock “a.txt”"
+    func failure(_ error: Error, limit: TimeInterval = 60) -> String { Wording.keyFailure(error, what, limit: limit) }
+    let cancelled = NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.canceled.rawValue)
+    expect("PK-07", "a passkey prompt cancelled (Cancel or Escape) says so",
+           failure(cancelled) == "Didn't lock “a.txt” because the passkey prompt was cancelled."
+               && failure(FileKeyError("cancelled", "Stopped")) == "Didn't lock “a.txt” because the passkey prompt was cancelled.")
+    expect("PK-08", "a prompt left for a minute says it closed with no answer",
+           failure(FileKeyError("timeout", "No answer in time")) == "Didn't lock “a.txt” because the passkey prompt closed after a minute with no answer.")
+    expect("PK-13", "...Continue not clicked in time, or FileKey never getting to the front, each say so",
+           failure(FileKeyError("timeout", Wording.continueNotClicked)) == "Didn't lock “a.txt” because the Continue button wasn't clicked within a minute."
+               && failure(FileKeyError("timeout", Wording.neverInFront)) == "Didn't lock “a.txt” because the passkey prompt couldn't open within a minute.")
+    expect("PK-08", "...a time limit other than a minute (test builds) is given in seconds",
+           failure(FileKeyError("timeout", "No answer in time"), limit: 2.5) == "Didn't lock “a.txt” because the passkey prompt closed after 2.5 seconds with no answer.")
+    expect("PK-26", "passkey setup cancelled says so",
+           failure(FileKeyError("cancelled", Wording.setupCancelled)) == "Didn't lock “a.txt” because passkey setup was cancelled.")
+    let unlinked = NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.failed.rawValue,
+                           userInfo: [NSLocalizedDescriptionKey: "Application is not associated with domain"])
+    expect("PK-36", "a copy of FileKey not linked to filekey.app says so, with the error's number",
+           failure(unlinked) == "Didn't lock “a.txt”. This copy of FileKey isn't linked to filekey.app yet (error \(unlinked.code)).")
+    let failed = NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.failed.rawValue)
+    expect("PK-36", "...any other error from Apple's sheet says the prompt couldn't finish, with its number, and to try again",
+           failure(failed) == "Didn't lock “a.txt”. The passkey prompt couldn't finish (error 1004). Try again."
+               && failure(NSError(domain: "x", code: 7)) == "Didn't lock “a.txt”. The passkey prompt couldn't finish (error 7). Try again.")
+    expect("PK-36", "...an answer FileKey can't use says so, as a sentence of its own",
+           failure(PasskeyClient.unexpectedAnswer) == "Didn't lock “a.txt”. The passkey prompt gave an answer FileKey can't use. Try again.")
+    expect("PK-35", "a passkey that can't give FileKey its key (no PRF) says so, and where to keep one that can",
+           failure(PasskeyClient.noPRF) == "Didn't lock “a.txt”. This passkey doesn't work with FileKey. Try one saved in Apple's Passwords app.")
+}
+
+private func stopLineTests() {
+    expect("PK-21 AP-53", "Stop says what it stopped",
+           Wording.stopLine(.stop, inProgress: 1, waiting: 0, waitingForCode: 0) == "Stopped 1 job in progress."
+               && Wording.stopLine(.quit, inProgress: 0, waiting: 0, waitingForCode: 1) == "Stopped 1 job waiting for a recovery code.")
+    expect("AP-57 AP-58", "a screen lock or sleep says that's why, the counts sharing one noun",
+           Wording.stopLine(.screen, inProgress: 1, waiting: 2, waitingForCode: 0) == "The screen locked, so FileKey stopped 1 job in progress and 2 waiting for your passkey."
+               && Wording.stopLine(.sleep, inProgress: 0, waiting: 1, waitingForCode: 0) == "The Mac went to sleep, so FileKey stopped 1 job waiting for your passkey.")
+    expect("PK-21 AP-53", "...three kinds read as a list",
+           Wording.stopLine(.stop, inProgress: 2, waiting: 1, waitingForCode: 1) == "Stopped 2 jobs in progress, 1 waiting for your passkey and 1 waiting for a recovery code.")
+}
+
+// MARK: Check for Updates
+
+private func json(_ text: String) -> Data { Data(text.utf8) }
+
+private func updateTests() {
+    let here = "20261126.1346"
+    let file = json(#"{"version": "0.2.0", "build": "20261201.0900", "url": "https://filekey.app/mac/"}"#)
+    expect("AP-48", "a newer build on filekey.app is offered, with its version and its page",
+           UpdateCheck.judge(file, currentBuild: here)
+               == .newer(LatestVersion(version: "0.2.0", build: "20261201.0900", page: URL(string: "https://filekey.app/mac/")!, pageGiven: true)))
+    expect("AP-49", "...the same build, or an older one, is up to date",
+           UpdateCheck.judge(json(#"{"version": "0.1.0", "build": "20261126.1346"}"#), currentBuild: here) == .current
+               && UpdateCheck.judge(json(#"{"version": "0.0.9", "build": "20251231.2359"}"#), currentBuild: here) == .current)
+    func offered(_ build: String) -> Bool {
+        UpdateCheck.judge(json(#"{"version": "0.1.1", "build": ""# + build + #""}"#), currentBuild: here)
+            == .newer(LatestVersion(version: "0.1.1", build: build, page: UpdateCheck.defaultPage, pageGiven: false))
+    }
+    func upToDate(_ build: String) -> Bool {
+        UpdateCheck.judge(json(#"{"version": "0.1.1", "build": ""# + build + #""}"#), currentBuild: here) == .current
+    }
+    expect("AP-48 AP-49", "...builds compare by day, then time",
+           offered("20261126.1347") && offered("20261127.0000") && upToDate("20261126.1345") && upToDate("20261125.2359")
+               && UpdateCheck.buildNumber("20261126.1346").map { $0 == (20261126, 1346) } == true)
+    let unreadable = UpdateResult.failed("unreadable")
+    expect("AP-50", "a file that isn't what it should be is unreadable, not an update: bad JSON, a build in another form, no version",
+           [#"not json"#, #"{"version": "1.0", "build": "2026120.0900"}"#, #"{"version": "1.0", "build": "20261201-0900"}"#,
+            #"{"version": "1.0", "build": "20261201.09001"}"#, #"{"build": "20261201.0900"}"#, #"{"version": "1.0", "build": 20261201}"#,
+            #"["20261201.0900"]"#].allSatisfy { UpdateCheck.judge(json($0), currentBuild: here) == unreadable })
+    expect("AP-50", "...and so is a version that could mislead: look-alike or direction-changing characters, or too long",
+           !UpdateCheck.isShowable("1.0\u{202E}") && !UpdateCheck.isShowable("１.0") && !UpdateCheck.isShowable(String(repeating: "1", count: 33))
+               && !UpdateCheck.isShowable("") && UpdateCheck.isShowable("0.2.0 beta-1")
+               && UpdateCheck.judge(json(#"{"version": "1.0‮", "build": "20261201.0900"}"#), currentBuild: here) == unreadable)
+}
+
+private func updatePageTests() {
+    func page(_ link: String) -> URL? {
+        let text = #"{"version": "0.2.0", "build": "20261201.0900", "url": ""# + link + #""}"#
+        guard case .newer(let v) = UpdateCheck.judge(json(text), currentBuild: "20261126.1346") else { return nil }
+        return v.pageGiven ? v.page : nil
+    }
+    expect("AP-48", "the download page is used only when it's on filekey.app (or a subdomain), over HTTPS",
+           page("https://filekey.app/mac/") != nil && page("https://beta.filekey.app/mac") != nil)
+    expect("AP-48", "...anywhere else, the default page (filekey.app/mac/) is offered instead",
+           ["http://filekey.app/mac/", "https://evilfilekey.app/", "https://filekey.app.example.com/", "https://user@filekey.app/",
+            "https://example.com/?filekey.app", "javascript:alert(1)", "file:///Applications"].allSatisfy { page($0) == nil }
+               && { if case .newer(let v) = UpdateCheck.judge(json(#"{"version": "0.2.0", "build": "20261201.0900", "url": "https://example.com/"}"#), currentBuild: "20261126.1346") { return v.page == UpdateCheck.defaultPage } else { return false } }())
+}
+
+// MARK: Recovery codes
+
+@MainActor
+private func recoveryHintTests() {
+    let say = RecoveryEntryWindow.describe
+    expect("RC-13", "the line under the recovery code box counts words, and a code's characters, as they're typed",
+           say(.empty) == "" && say(.words(5)) == "5 of 24 words." && say(.codeLength(30)) == "30 of 74 characters.")
+    expect("RC-13", "...names a word not in the list by its place, and says what to check",
+           say(.unknownWord(2)) == "Word 2 isn't a recovery code word. Check its spelling.")
+    expect("RC-13", "...says when there are too many words, or 24 that don't fit together (and that a last word may still be on its way)",
+           say(.tooMany(25)) == "That's 25 words. A recovery code has 24."
+               && say(.checksum) == "These 24 words don't match a recovery code. Check each word and the order."
+               && say(.checksumTyping).hasSuffix("If you're still typing the last one, keep going."))
+    expect("RC-13", "...and says a code is mistyped, for another site, or from a newer FileKey",
+           say(.codeInvalid) == "This code doesn't check out. A character may be mistyped."
+               && say(.wrongSite) == "This recovery code isn't for filekey.app."
+               && say(.newerVersion) == "This code needs a newer FileKey. Update FileKey and try again." && say(.valid) == "")
+}
+
+@MainActor
+private func recoveryDotsTests() {
+    let code = "abandon ability é 🎉"
+    expect("RC-07", "an app reading the recovery windows through Accessibility gets a dot for each character of the code, not the code",
+           RecoveryAccess.dots(code).allSatisfy { $0 == "•" } && !RecoveryAccess.dots(code).contains("abandon"))
+    expect("RC-07", "...one dot per UTF-16 unit, so lengths and ranges still line up",
+           (RecoveryAccess.dots(code) as NSString).length == (code as NSString).length
+               && RecoveryAccess.dots(code, NSRange(location: 2, length: 3)) == "•••")
+    expect("RC-07", "...and a range outside the text gives nothing",
+           RecoveryAccess.dots(code, NSRange(location: 50, length: 1)) == nil && RecoveryAccess.dots(code, NSRange(location: NSNotFound, length: 0)) == nil
+               && RecoveryAccess.part("•••", NSRange(location: 1, length: 5)) == nil && RecoveryAccess.part("•••", NSRange(location: 1, length: 2)) == "••")
+}
+
+@MainActor
+private func recoveryClipboardTests() {
+    // A clipboard of the test's own, never the real one.
+    let pb = NSPasteboard(name: NSPasteboard.Name("app.filekey.mac.unit.\(UUID().uuidString)"))
+    defer { pb.releaseGlobally() }
+    let clipboard = RecoveryClipboard(pasteboard: pb)
+    var ended: [String] = []
+    clipboard.ended = { ended.append($0) }
+    let copied = clipboard.copy("dummy words for the test", for: 30)
+    let items = pb.pasteboardItems ?? []
+    expect("RC-04", "Copy puts the recovery code on the clipboard as one item holding the text and the marker that tells clipboard managers it's a secret",
+           copied && pb.string(forType: .string) == "dummy words for the test" && items.count == 1
+               && items.first.map { $0.types.contains(.string) && $0.types.contains(RecoveryClipboard.concealed) } == true)
+    clipboard.clear(because: "test")
+    expect("RC-04", "...and takes it off again (as when its time is up, or the window closes): the clipboard is empty",
+           pb.string(forType: .string) == nil && ended == ["cleared by=test"])
+    clipboard.copy("dummy words for the test", for: 30)
+    pb.clearContents()
+    pb.setString("something the person copied", forType: .string)
+    clipboard.clear(because: "timeout")
+    expect("RC-04", "...but leaves what the person copied since in place",
+           pb.string(forType: .string) == "something the person copied" && ended.last == "left by=timeout")
+    clipboard.clear(because: "again")
+    expect("RC-04", "...and with no copy of its own there, does nothing", ended.count == 2)
+}
+
+// MARK: The sheet's bottom line, the report's length, the passkey name box, the PRF input, the recovery code box
+
+private func sheetLineTests() {
+    let what = "locking “a.txt”, started \(Origin.finder.route)"
+    expect("PK-20 AP-20", "the progress window's bottom line says what the passkey prompt is for, and how it was asked",
+           Wording.requestLine(what, waiting: 0, needsContinue: false) == "This passkey prompt is for locking “a.txt”, started through the right-click menu.")
+    expect("PK-20 AP-20", "...and how many requests wait behind it",
+           Wording.requestLine(what, waiting: 1, needsContinue: false).hasSuffix("right-click menu. Another one is waiting.")
+               && Wording.requestLine(what, waiting: 3, needsContinue: false).hasSuffix("right-click menu. 3 others are waiting."))
+    expect("PK-12 AP-25", "...and while Continue waits, it says to click Continue to open the prompt",
+           Wording.requestLine("showing your recovery code", waiting: 0, needsContinue: true) == "Click Continue to open the passkey prompt for showing your recovery code.")
+}
+
+private func reportCapTests() {
+    let lines = (1...8).map { "Not locked: f\($0).txt is already locked." }
+    let shown = Wording.reportShown(lines)
+    expect("AP-23", "the report shows at most six lines, then how many more there are and where to see them all",
+           shown.count == 7 && Array(shown.prefix(6)) == Array(lines.prefix(6))
+               && shown.last == "…and 2 more. See Logs in the FileKey menu for all of them.")
+    expect("AP-23", "...and six or fewer as they are",
+           Wording.reportShown(Array(lines.prefix(6))) == Array(lines.prefix(6)) && Wording.reportShown([]).isEmpty)
+}
+
+@MainActor
+private func passkeyNameTests() {
+    let long = String(repeating: "n", count: 50)
+    expect("PK-30", "the passkey name box keeps a name on one line: line breaks, tabs and other control characters become spaces",
+           PasskeySetupWindow.cleanName("Work\nMac\u{7}\tkey\r\n") == "Work Mac  key ") // CR LF is one character
+    expect("PK-30", "...and at most 40 characters, counting an emoji or an accented letter as one",
+           PasskeySetupWindow.cleanName(long) == String(repeating: "n", count: 40)
+               && PasskeySetupWindow.cleanName(String(repeating: "é👍", count: 25)).count == 40)
+}
+
+private func prfInputTests() {
+    expect("PK-33", "the passkey is asked for FileKey's key with filekey.app's own input: SHA-256 of \"FILEKEY-v1/prf-input/identity\"",
+           FK.prfInputSalt == Data(SHA256.hash(data: Data("FILEKEY-v1/prf-input/identity".utf8))))
+}
+
+/// What the sheet is asked for, read back from the requests FileKey hands macOS (the app passes filekey.app's rpId).
+@MainActor
+private func passkeyRequestTests() {
+    let rp = FK.defaultRpId
+    let any = (try? PasskeyClient.assertionRequests(rpId: rp, salt1: FK.prfInputSalt)) ?? []
+    let platform = any.first as? ASAuthorizationPlatformPublicKeyCredentialAssertionRequest
+    expect("PK-01 PK-33", "a sign-in asks for a passkey of filekey.app's, user verification required, for its PRF of filekey.app's input as it is (no second input)",
+           rp == "filekey.app" && platform?.relyingPartyIdentifier == rp && platform?.userVerificationPreference == .required
+               && platform?.prf?.inputValues?.saltInput1 == FK.prfInputSalt && platform?.prf?.inputValues.map { $0.saltInput2 == nil } == true
+               && platform?.allowedCredentials.isEmpty == true)
+    if #available(macOS 26.4, *) {
+        let key = any.count == 2 ? any[1] as? ASAuthorizationSecurityKeyPublicKeyCredentialAssertionRequest : nil
+        expect("PK-01", "...offers any of the site's passkeys, and a security key too, asked the same way",
+               key?.relyingPartyIdentifier == rp && key?.userVerificationPreference == .required
+                   && key?.prf?.inputValues?.saltInput1 == FK.prfInputSalt && key?.allowedCredentials.isEmpty == true)
+    }
+    let made = Data([7, 7, 7, 7, 1])
+    let only = (try? PasskeyClient.assertionRequests(rpId: rp, salt1: FK.prfInputSalt, only: made)) ?? []
+    let alone = only.first as? ASAuthorizationPlatformPublicKeyCredentialAssertionRequest
+    expect("PK-24", "the sign-in for a passkey just saved offers that passkey alone, and no security key",
+           only.count == 1 && alone?.allowedCredentials.map(\.credentialID) == [made] && alone?.userVerificationPreference == .required
+               && alone?.prf?.inputValues?.saltInput1 == FK.prfInputSalt)
+    let a = try? PasskeyClient.registrationRequest(rpId: rp, name: "FileKey · Test")
+    let b = try? PasskeyClient.registrationRequest(rpId: rp, name: "FileKey · Test")
+    expect("PK-24 PK-31", "a new passkey is saved for filekey.app under the name given, with user verification and a check that it can make a PRF key",
+           a?.relyingPartyIdentifier == rp && a?.name == "FileKey · Test" && a?.displayName == "FileKey · Test"
+               && a?.userVerificationPreference == .required && a?.prf?.shouldCheckForSupport == true)
+    expect("PK-24 PK-31", "...each under a new random account id, so it never replaces a passkey already there",
+           a?.userID.count == 16 && b?.userID.count == 16 && a?.userID != b?.userID)
+}
+
+@MainActor
+private func recoveryBoxTests() {
+    // The box in Unlock with Recovery Code…'s own window, as that window sets it up.
+    let entry = RecoveryEntryWindow()
+    let box = entry.textView
+    expect("RC-21", "the recovery code box takes plain text with no help from spelling, grammar, completion, text replacement, data detection, inline predictions or Writing Tools, and keeps no undo",
+           !box.isRichText && !box.importsGraphics && !box.allowsUndo && !box.usesFindBar && !box.isContinuousSpellCheckingEnabled
+               && !box.isGrammarCheckingEnabled && !box.isAutomaticSpellingCorrectionEnabled && !box.isAutomaticTextCompletionEnabled
+               && !box.isAutomaticTextReplacementEnabled && !box.isAutomaticQuoteSubstitutionEnabled && !box.isAutomaticDashSubstitutionEnabled
+               && !box.isAutomaticDataDetectionEnabled && !box.isAutomaticLinkDetectionEnabled && !box.smartInsertDeleteEnabled
+               && box.enabledTextCheckingTypes == 0 && box.inlinePredictionType == .no && box.writingToolsBehavior == .none)
+    expect("RC-07 RC-21", "...and its window asks to be left out of screenshots and screen sharing (sharingType none)",
+           entry.window.sharingType == .none)
+    box.string = "abandon ability"
+    box.setSelectedRange(NSRange(location: 0, length: 7))
+    let copy = NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    let cut = NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    expect("RC-21", "the recovery code box has no Copy or Cut, and gives nothing to drag or to the Services menu",
+           !box.validateUserInterfaceItem(copy) && !box.validateUserInterfaceItem(cut) && box.writablePasteboardTypes.isEmpty)
+    let click = NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                   context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+    expect("RC-21", "...and its right-click menu has only Paste and Select All",
+           click.flatMap { box.menu(for: $0) }?.items.map(\.title) == ["Paste", "Select All"])
+    let press = NSEvent.mouseEvent(with: .leftMouseDragged, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                   context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+    expect("RC-21", "...and a drag of what's selected in it doesn't start",
+           press.map { !box.dragSelection(with: $0, offset: .zero, slideBack: false) } == true)
+    entry.window.close()
+}
+
+private func statusIconTests() {
+    let waiting = Wording.statusIcon(waiting: true, busy: true)
+    expect("PK-17 AP-14", "while a request has its turn at the passkey, the menu bar icon is a fingerprint, labelled for Accessibility",
+           waiting.symbol == "touchid" && waiting.label == "FileKey, waiting for your passkey"
+               && Wording.statusIcon(waiting: true, busy: false) == waiting)
+    let working = Wording.statusIcon(waiting: false, busy: true), idle = Wording.statusIcon(waiting: false, busy: false)
+    expect("PK-17 AP-14", "...otherwise the lock: “FileKey, working” while work goes on, “FileKey” when idle",
+           working.symbol == "lock.fill" && working.label == "FileKey, working" && idle.symbol == "lock.fill" && idle.label == "FileKey"
+               && NSImage(systemSymbolName: waiting.symbol, accessibilityDescription: nil) != nil
+               && NSImage(systemSymbolName: idle.symbol, accessibilityDescription: nil) != nil)
+}
+
+@MainActor private func placementTests() {
+    let left = NSRect(x: 0, y: 0, width: 1000, height: 800), right = NSRect(x: 1000, y: -200, width: 2000, height: 1200)
+    // A sixth of the way across the free space on the screen it left, and a tenth of the way up.
+    let moved = ScreenInUse.moving(NSRect(x: 100, y: 50, width: 400, height: 300), from: left, to: right)
+    expect("AP-29", "a window moved to the screen in use keeps its place: as far across and up the new screen as it was on the old",
+           moved.size == NSSize(width: 400, height: 300) && abs(moved.minX - (1000 + 1600.0 / 6)) < 0.01 && abs(moved.minY - (-200 + 90)) < 0.01)
+    let lost = ScreenInUse.moving(NSRect(x: -5000, y: 0, width: 400, height: 300), from: nil, to: right)
+    expect("AP-29", "...one on no screen goes a little above the middle of it",
+           lost.minX == 1000 + 800 && lost.minY == -200 + 900 * 0.6)
+    let big = ScreenInUse.moving(NSRect(x: 0, y: 0, width: 2500, height: 1500), from: nil, to: right)
+    expect("AP-29", "...and one bigger than the screen is made to fit it",
+           big == right)
+}
+
+@MainActor private func logsCopyTests() {
+    let logs = LogsWindow()
+    let board = NSPasteboard(name: NSPasteboard.Name("app.filekey.mac.unit.\(getpid())"))
+    defer { board.releaseGlobally() }
+    logs.pasteboard = board
+    board.clearContents()
+    board.setString("something else", forType: .string)
+    logs.log("Finder: lock “a.txt”")
+    logs.log("Locked a.txt → a.txt.filekey (0.1s)")
+    logs.copyAll()
+    let text = board.string(forType: .string) ?? ""
+    let lines = text.split(separator: "\n").map(String.init)
+    expect("AP-39", "Copy All puts the whole log on the clipboard as plain text, in place of what was there: the day's heading and every line",
+           lines.count == 3 && lines[1].hasSuffix("  Finder: lock “a.txt”") && lines[2].hasSuffix("  Locked a.txt → a.txt.filekey (0.1s)")
+               && (board.types ?? []).contains(.string) && (board.types ?? []).allSatisfy { [.string, .init("NSStringPboardType")].contains($0) }
+               && !text.contains("something else"))
+}
+
+@MainActor private func progressKeyTests() {
+    let progress = ProgressWindow()
+    progress.showReport(["Didn't lock “a.txt” because the passkey prompt was cancelled."])
+    progress.setButtons(stop: false, ok: true)
+    func views(_ v: NSView?) -> [NSView] { guard let v else { return [] }; return [v] + v.subviews.flatMap(views) }
+    let all = views(progress.window.contentView)
+    let shown = all.compactMap { $0 as? NSButton }.filter { !$0.isHiddenOrHasHiddenAncestor }
+    let stop = all.compactMap { $0 as? NSButton }.first { $0.title == "Stop" }
+    expect("AP-28", "with a report up, OK is the one button showing and Return presses it; Stop has no key of its own",
+           shown.map(\.title) == ["OK"] && shown.first?.keyEquivalent == "\r" && stop?.keyEquivalent == "")
+    expect("AP-28", "...and the window has nowhere to type: no text field takes the keyboard",
+           !all.contains { ($0 as? NSTextField)?.isEditable == true || ($0 as? NSTextView)?.isEditable == true }
+               && all.allSatisfy { !($0 is NSTextField) || !$0.acceptsFirstResponder })
+}
+
+@MainActor private func progressFitTests() {
+    let progress = ProgressWindow()
+    func views(_ v: NSView?) -> [NSView] { guard let v else { return [] }; return [v] + v.subviews.flatMap(views) }
+    /// Whether the button is all inside the window's content, where it can be seen.
+    func inView(_ title: String) -> Bool {
+        progress.window.contentView?.layoutSubtreeIfNeeded()
+        guard let content = progress.window.contentView,
+              let b = views(content).compactMap({ $0 as? NSButton }).first(where: { $0.title == title && !$0.isHiddenOrHasHiddenAncestor })
+        else { return false }
+        return content.bounds.contains(b.convert(b.bounds, to: content))
+    }
+    let long = String(repeating: "a long file name ", count: 12)
+    progress.showProgress((1...30).map { ProgressWindow.Row(text: "Locking “\(long)\($0)”: 1 MB of 4 MB", fraction: 0.25) })
+    progress.showReport((1...8).map { "Couldn't unlock “\(long)\($0)”, “\(long)b” and “\(long)c”: nobody answered the passkey sheet in time." })
+    progress.setButtons(stop: true, ok: false)
+    let crowded = progress.fitsScreen
+    expect("AP-11 AP-23", "with more progress rows and report lines than the screen holds, the window stays on the screen, they scroll, and Stop still shows",
+           crowded.onScreen && crowded.scrolls && inView("Stop"))
+    if let dir = ProcessInfo.processInfo.environment["FK_UNIT_SNAPSHOTS"] { snapshot(progress.window, to: "\(dir)/progress-crowded.png") }
+    progress.showProgress([])
+    progress.showReport(["Didn't lock “a.txt” because the passkey prompt was cancelled."])
+    progress.setButtons(stop: false, ok: true)
+    let calm = progress.fitsScreen
+    expect("AP-23", "...and with one line, nothing scrolls: the window is just tall enough for it and OK",
+           calm.onScreen && !calm.scrolls && inView("OK") && progress.window.frame.height < 200)
+    if let dir = ProcessInfo.processInfo.environment["FK_UNIT_SNAPSHOTS"] { snapshot(progress.window, to: "\(dir)/progress-calm.png") }
+}
+
+// MARK: Open at Login
+
+/// When a launch turns Open at Login on, and what a pick of it in the menu does. Only the decisions: the unit tests
+/// never call macOS's Login Items.
+private func loginItemTests() {
+    let apps = "/Applications/FileKey.app"
+    let translocated = "/private/var/folders/xy/abc123/T/AppTranslocation/5A3C1E2B-0D4F-4C6A-9E8B-7F1D2C3B4A5E/d/FileKey.app"
+    let image = "/Volumes/FileKey/FileKey.app"
+    expect("AP-74", "the first launch from a lasting place (Applications) turns Open at Login on",
+           LoginItem.launchDefault(alreadySet: false, bundlePath: apps, readOnlyVolume: false) == .turnOn)
+    expect("AP-74", "...once: not again after it's been turned on or the person has chosen",
+           LoginItem.launchDefault(alreadySet: true, bundlePath: apps, readOnlyVolume: false) == .leave("set"))
+    expect("AP-74", "...not from the temporary spot macOS runs a downloaded app from until it's moved",
+           LoginItem.launchDefault(alreadySet: false, bundlePath: translocated, readOnlyVolume: false) == .leave("translocated"))
+    expect("AP-74", "...nor from the disk image (a read-only volume)",
+           LoginItem.launchDefault(alreadySet: false, bundlePath: image, readOnlyVolume: true) == .leave("read-only"))
+    expect("AP-74", "...and once the person has chosen, that stands wherever FileKey runs from",
+           LoginItem.launchDefault(alreadySet: true, bundlePath: translocated, readOnlyVolume: false) == .leave("set")
+               && LoginItem.launchDefault(alreadySet: true, bundlePath: image, readOnlyVolume: true) == .leave("set"))
+    expect("AP-75", "picking Open at Login turns it off while it's on, and on while it's off or macOS reports no entry",
+           LoginItem.pick(from: .on) == .turnOff && LoginItem.pick(from: .off) == .turnOn && LoginItem.pick(from: .unavailable) == .turnOn)
+    expect("AP-75", "...and while it waits for the person to allow it, opens Login Items in System Settings",
+           LoginItem.pick(from: .needsApproval) == .openSettings)
+    func after(_ pick: LoginItem.Pick, _ failure: String?, _ state: LoginItemState) -> LoginItem.Outcome {
+        LoginItem.outcome(of: pick, failure: failure, after: state)
+    }
+    expect("AP-75", "after a pick: turned on or off as asked, nothing more; asked to wait for approval, Login Items in System Settings",
+           after(.turnOn, nil, .on) == .done && after(.turnOff, nil, .off) == .done
+               && after(.turnOn, nil, .needsApproval) == .openSettings && after(.openSettings, nil, .needsApproval) == .openSettings)
+    expect("AP-75", "...Login Items too when macOS answers with an error but leaves it waiting for approval (the person turned FileKey off there)",
+           after(.turnOn, "SMAppServiceErrorDomain#9", .needsApproval) == .openSettings)
+    expect("AP-75", "...and saying it didn't happen only when macOS answered with an error and the state isn't what was asked for",
+           after(.turnOn, "e#1", .off) == .couldNotTurnOn && after(.turnOn, "e#1", .unavailable) == .couldNotTurnOn
+               && after(.turnOff, "e#1", .on) == .couldNotTurnOff
+               && after(.turnOn, "e#1", .on) == .done && after(.turnOff, "e#1", .off) == .done && after(.turnOn, nil, .off) == .done)
+    expect("AP-74", "a launch's turning it on is settled once it worked, or it's on or waiting for approval whatever macOS answered; otherwise the next launch tries again",
+           LoginItem.settled(failure: nil, after: .on) && LoginItem.settled(failure: "e#1", after: .on)
+               && LoginItem.settled(failure: "e#9", after: .needsApproval) && LoginItem.settled(failure: nil, after: .needsApproval)
+               && !LoginItem.settled(failure: "e#1", after: .off) && !LoginItem.settled(failure: "e#1", after: .unavailable))
+}
+
+/// The window's content drawn into a PNG at `path`, the way it would show (FK_UNIT_SNAPSHOTS, to look at a layout).
+@MainActor private func snapshot(_ window: NSWindow, to path: String) {
+    guard let view = window.contentView else { return }
+    view.layoutSubtreeIfNeeded()
+    guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+    view.cacheDisplay(in: view.bounds, to: rep)
+    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+}
