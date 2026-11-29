@@ -1,6 +1,6 @@
 {
   "name": "filekey-ref",
-  "version": "1.12.1",
+  "version": "1.13.0",
   "type": "module",
   "description": "Reference implementation of FileKey: passkey + PRF end-to-end file encryption.",
   "license": "GPL-3.0-or-later",
