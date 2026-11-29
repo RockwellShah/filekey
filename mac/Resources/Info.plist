@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>__EXECUTABLE__</string>
+	<key>CFBundleIdentifier</key>
+	<string>__BUNDLE_ID__</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>__EXECUTABLE__</string>
+	<key>CFBundleDisplayName</key>
+	<string>__DISPLAY_NAME__</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleIconFile</key>
+	<string>FileKey</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>__BUILD__</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>15.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>FileKey. GPL-3.0-or-later.</string>
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>Lock with FileKey__SERVICE_SUFFIX__</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>lockItems</string>
+			<key>NSPortName</key>
+			<string>__EXECUTABLE__</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.item</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>Unlock with FileKey__SERVICE_SUFFIX__</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>unlockItems</string>
+			<key>NSPortName</key>
+			<string>__EXECUTABLE__</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>app.filekey.file</string>
+			</array>
+		</dict>
+	</array>
+	<key>__UTI_DECLARATION__</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>app.filekey.file</string>
+			<key>UTTypeDescription</key>
+			<string>FileKey locked file</string>
+			<key>UTTypeIconFile</key>
+			<string>FileKeyDocument</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>filekey</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>FileKey locked file</string>
+			<key>CFBundleTypeIconFile</key>
+			<string>FileKeyDocument</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>__HANDLER_RANK__</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>app.filekey.file</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>FileKey locks and unlocks the files you choose and saves copies next to them.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>FileKey locks and unlocks the files you choose and saves copies next to them.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>FileKey locks and unlocks the files you choose and saves copies next to them.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>FileKey locks and unlocks the files you choose and saves copies next to them.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>FileKey locks and unlocks the files you choose and saves copies next to them.</string>
+</dict>
+</plist>

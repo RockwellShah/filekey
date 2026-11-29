@@ -948,7 +948,7 @@ async function displayPublicKey() {
 // Wraps the owner's share key in a "#to=" link anyone can open to send them an encrypted file.
 async function showSendLink() {
   if (!(await ensureAuthed())) return;
-  const link = `${location.origin}/#to=${encodeShareKey(identity!.staticPkRaw, NS)}`;
+  const link = `${location.origin}/web/#to=${encodeShareKey(identity!.staticPkRaw, NS)}`;
   const msg = appShell();
   const intro = document.createElement("span"); msg.appendChild(intro);
   await typeInto(intro, "Share this link and anyone can send you an encrypted file, even if they don't have FileKey. Only you can open what they send:", 8);

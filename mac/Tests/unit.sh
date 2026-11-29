@@ -1,0 +1,14 @@
+#!/bin/bash
+# Unit tests: plain functions of the core and the app (Tests/Unit), compiled with them into one binary and run. Each
+# check names the user story it's for (STORIES.md). Quick; touches nothing outside its own temp folder, and shows
+# no windows. Ends with "unit: ALL PASS (<n> checks)".
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+MAC="$(dirname "$HERE")"
+W="$(mktemp -d "${TMPDIR:-/tmp}/fkunit.XXXXXX")"
+trap 'chmod -R u+rwx "$W" 2> /dev/null; rm -rf "$W"' EXIT
+app=()
+for f in "$MAC"/Sources/App/*.swift; do [ "$(basename "$f")" = main.swift ] || app+=("$f"); done
+swiftc -Onone -swift-version 5 -sdk "$(xcrun --sdk macosx --show-sdk-path)" -module-name FileKey \
+  "$MAC"/Sources/Core/*.swift "${app[@]}" "$HERE"/Unit/*.swift -o "$W/fkunit" || exit 1
+FK_UNIT_TMP="$W" "$W/fkunit"

@@ -11,7 +11,7 @@ const APP_VERSION = JSON.parse(readFileSync(join(webDir, "version.json"), "utf8"
 
 // Human-readable source, in reading order. The built bundle (web/dist) is omitted.
 const files = [
-  "web/index.html",
+  "web/web/index.html",
   "web/app.ts",
   "web/contacts.ts",
   "web/recover.ts",
@@ -21,6 +21,8 @@ const files = [
   "web/serve.ts",
   "web/sw.js",
   "web/manifest.json",
+  "web/index.html",
+  "web/home.js",
   "web/selftest.ts",
   "src/index.ts",
   "src/constants.ts",

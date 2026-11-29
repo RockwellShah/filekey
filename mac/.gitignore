@@ -1,0 +1,7 @@
+build/
+# Provisioning profiles list registered device IDs; keep them out of the repo.
+signing/
+*.provisionprofile
+build-test/
+.DS_Store
+build-release.noindex/

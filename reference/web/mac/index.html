@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FileKey for Mac</title>
+<meta name="description" content="Lock and unlock files right from Finder, with your passkey. Free, for macOS 15 or later.">
+<!-- The FileKey for Mac download page, in the new front end's look. Self-contained: its styles are its own, and it
+     shares only the font, the icons and /blog.js (the theme switch) with the rest of the site.
+     Each release: replace FileKey.dmg, set version and build in latest.json, and update the version, build, size
+     and SHA-256 on this page (each one is marked "release:" below). -->
+<link rel="canonical" href="https://filekey.app/mac/">
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c0c0e" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FileKey">
+<meta property="og:title" content="FileKey for Mac">
+<meta property="og:description" content="Lock and unlock files right from Finder, with your passkey. Free, for macOS 15 or later.">
+<meta property="og:url" content="https://filekey.app/mac/">
+<meta property="og:image" content="https://filekey.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="FileKey for Mac">
+<meta name="twitter:description" content="Lock and unlock files right from Finder, with your passkey. Free, for macOS 15 or later.">
+<meta name="twitter:image" content="https://filekey.app/og.png">
+<link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<!-- The site's CSP allows no inline scripts. /blog.js is the site's light/dark switch: it applies a saved choice
+     before first paint and wires up #themeBtn. -->
+<script src="/blog.js"></script>
+<style>
+/* Tokens: the new front end's (Inter, one accent, hairline borders). Light by default, dark through the OS
+   preference or an explicit [data-theme] from /blog.js. */
+:root{
+	color-scheme:light;
+	--bg:#ffffff; --ink:#0d0d0d; --text:#000000a8; --muted:#0000008a; --faint:#0000003a;
+	--accent:#1377F9; --accent-hover:#0e63d6; --link:#1377F9; --link-hover:#4d9bff;
+	--border:#0000001a; --border-strong:#0000001f; --surface:#f4f4f4; --card:#ffffff;
+	--ghost:#ffffff; --ghost-hover:#f4f4f4; --ghost-shadow:#00000012; --glass:#ffffffcc; --raise:#ffffff;
+	--pop:0 10px 28px #0000001c,0 1px 3px #00000012;
+	--tile:0 1px 2px #0000001a,0 12px 32px #00000017;
+}
+@media (prefers-color-scheme: dark){
+	:root:not([data-theme]){
+		color-scheme:dark;
+		--bg:#0c0c0e; --ink:#f2f2f5; --text:#ffffffa6; --muted:#ffffff73; --faint:#ffffff3a;
+		--link:#4d9bff; --link-hover:#7db4ff;
+		--border:#ffffff1f; --border-strong:#ffffff2b; --surface:#1f1f23; --card:#161618;
+		--ghost:#1f1f23; --ghost-hover:#26262a; --ghost-shadow:#00000066; --glass:#0c0c0ecc; --raise:#2a2a2f;
+		--pop:0 10px 28px #00000080,0 1px 3px #00000059;
+		--tile:0 1px 2px #00000080,0 12px 32px #00000066;
+	}
+}
+:root[data-theme="dark"]{
+	color-scheme:dark;
+	--bg:#0c0c0e; --ink:#f2f2f5; --text:#ffffffa6; --muted:#ffffff73; --faint:#ffffff3a;
+	--link:#4d9bff; --link-hover:#7db4ff;
+	--border:#ffffff1f; --border-strong:#ffffff2b; --surface:#1f1f23; --card:#161618;
+	--ghost:#1f1f23; --ghost-hover:#26262a; --ghost-shadow:#00000066; --glass:#0c0c0ecc; --raise:#2a2a2f;
+	--pop:0 10px 28px #00000080,0 1px 3px #00000059;
+	--tile:0 1px 2px #00000080,0 12px 32px #00000066;
+}
+
+@font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:swap;src:url('/fonts/inter.woff2') format('woff2');}
+
+*,*::before,*::after{box-sizing:border-box;}
+html{background:var(--bg);-webkit-text-size-adjust:100%;}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth;}}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'Inter',system-ui,sans-serif;line-height:1.5;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;}
+a{color:var(--link);text-decoration:none;}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px;}
+::selection{background:#1377f933;}
+.wrap{max-width:1080px;margin:0 auto;padding-left:24px;padding-right:24px;}
+.sprite{position:absolute;width:0;height:0;overflow:hidden;}
+.skip{position:absolute;left:16px;top:-48px;z-index:60;padding:9px 14px;border-radius:8px;background:var(--accent);color:#fff;font-size:14px;font-weight:600;transition:top .15s ease;}
+.skip:focus{top:12px;}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;background:var(--surface);padding:1px 6px;border-radius:5px;color:var(--ink);}
+
+/* ---- Header: the homepage's (mark and wordmark, Blog, Signal, GitHub stars, theme switch), with the download
+   in place of Get Started, stuck to the top. ---- */
+.hd{position:sticky;top:0;z-index:50;background:var(--glass);-webkit-backdrop-filter:saturate(1.4) blur(12px);backdrop-filter:saturate(1.4) blur(12px);border-bottom:1px solid var(--border);}
+.hd-in{display:flex;align-items:center;height:72px;}
+.brand{display:flex;align-items:center;gap:9px;color:var(--ink);}
+.brand svg{display:block;color:var(--accent);}
+.wm{font-size:19px;font-weight:600;letter-spacing:-.012em;}
+.nav{margin-left:auto;display:flex;align-items:center;gap:4px;}
+.nl{display:inline-flex;align-items:center;gap:3px;padding:8px 10px;border-radius:8px;font-size:14px;font-weight:500;color:var(--text);transition:color .12s ease;}
+.nl svg{width:13px;height:13px;flex:none;margin-top:1px;}
+.nl:hover{color:var(--ink);}
+.theme-btn{width:32px;height:32px;margin:0 8px 0 6px;padding:0;border-radius:50%;border:1px solid var(--border);background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer;transition:background .12s ease,color .12s ease;}
+.theme-btn:hover{background:var(--ghost-hover);color:var(--ink);}
+.gh{display:inline-flex;align-items:center;height:32px;margin-left:6px;padding:0 10px 0 9px;border:1px solid var(--border);border-radius:999px;color:var(--ink);font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;transition:background .12s ease;}
+.gh:hover{background:var(--ghost-hover);}
+.gh svg{width:16px;height:16px;flex:none;}
+.gh-sep{width:1px;height:14px;margin:0 9px;background:var(--border-strong);}
+.gh .gh-star{width:12px;height:12px;margin-right:4px;color:var(--muted);}
+.pill{padding:8px 16px;border-radius:999px;background:var(--accent);color:#fff;font-size:13px;font-weight:600;white-space:nowrap;transition:background .18s ease;}
+.pill:hover{background:var(--accent-hover);}
+
+/* ---- Buttons: solid blue primary and a hairline ghost, 10px radius, 1px lift on hover. ---- */
+.btn{display:inline-flex;align-items:center;gap:8px;padding:13px 20px;border:1px solid transparent;border-radius:10px;font-size:15px;line-height:1;font-weight:600;white-space:nowrap;transition:background .18s ease,transform .18s cubic-bezier(.4,0,.2,1),box-shadow .18s ease;}
+.btn svg{width:16px;height:16px;flex:none;}
+.btn-primary{background:var(--accent);color:#fff;}
+.btn-primary:hover{background:var(--accent-hover);transform:translateY(-1px);box-shadow:0 4px 14px #1377f940;}
+.btn-ghost{background:var(--ghost);color:var(--ink);border-color:var(--border-strong);font-weight:500;}
+.btn-ghost:hover{background:var(--ghost-hover);transform:translateY(-1px);box-shadow:0 4px 12px var(--ghost-shadow);}
+
+/* ---- Hero: the app's icon (the glyph on a white tile, as in the Dock), what it does, the download. ---- */
+.hero{padding-top:clamp(48px,8vh,96px);text-align:center;}
+.appicon{width:88px;height:88px;margin:0 auto 26px;border-radius:22.5%;background:#fff;box-shadow:var(--tile),inset 0 0 0 1px #0000000d;display:grid;place-items:center;color:#1377F9;}
+.appicon svg{width:36px;height:44px;display:block;}
+.hero h1{margin:0;font-size:clamp(2.5rem,1.4rem + 4.4vw,4.25rem);line-height:1.05;letter-spacing:-.04em;font-weight:600;text-wrap:balance;}
+.lede{margin:18px auto 0;max-width:30em;font-size:clamp(1.05rem,.95rem + .45vw,1.25rem);line-height:1.5;color:var(--text);text-wrap:balance;}
+.hero-btns{margin-top:30px;display:flex;flex-wrap:wrap;justify-content:center;gap:10px;}
+.meta{margin:16px 0 0;font-size:14px;color:var(--text);}
+.meta .dot{margin:0 3px;color:var(--faint);}
+
+/* ---- The picture: a file picked in Finder, its right-click menu, and the locked copy beside it. Decorative. ---- */
+.shot{max-width:760px;margin-top:clamp(48px,8vh,80px);}
+.vis{display:flex;align-items:center;justify-content:center;gap:clamp(16px,3.4vw,30px);height:clamp(208px,24vw,236px);padding:0 16px;border:1px solid var(--border);border-radius:18px;background:var(--surface);overflow:hidden;}
+.fi{display:flex;flex-direction:column;align-items:center;gap:8px;}
+.fi.src{transform:translateY(-22px);}
+.doc{width:44px;height:55px;display:block;filter:drop-shadow(0 1px 2px #0000001a);}
+.doc .pg{fill:var(--raise);stroke:var(--border-strong);}
+.doc .fold{fill:none;stroke:var(--border-strong);}
+.doc .tx{fill:none;stroke:var(--faint);stroke-width:2;stroke-linecap:round;}
+.doc .lk{color:var(--accent);}
+.fname{padding:2px 6px;border-radius:4px;font-size:11.5px;font-weight:500;line-height:1.3;color:var(--ink);white-space:nowrap;}
+.fname.sel{background:var(--accent);color:#fff;}
+.cm{list-style:none;margin:0;padding:5px;width:172px;border-radius:9px;background:var(--raise);box-shadow:var(--pop);font-size:12.5px;line-height:1.2;color:var(--ink);text-align:left;transform:translateY(20px);}
+.cm li{padding:5px 9px;border-radius:5px;white-space:nowrap;}
+.cm .sep{height:1px;margin:4px 8px;padding:0;border-radius:0;background:var(--border);}
+.cm .on{display:flex;align-items:center;gap:7px;background:var(--accent);color:#fff;font-weight:500;}
+.cm .on svg{width:10px;height:12px;flex:none;}
+.to{width:40px;height:14px;flex:none;color:var(--faint);}
+
+/* ---- Sections: heading on the left, held in view while its list scrolls by; the list on the right. ---- */
+.split{margin-top:clamp(88px,14vh,160px);display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(32px,7vw,104px);align-items:start;scroll-margin-top:88px;}
+.split h2{margin:0;position:sticky;top:104px;font-size:clamp(1.8rem,1.25rem + 2.1vw,2.85rem);line-height:1.08;letter-spacing:-.035em;font-weight:600;text-wrap:balance;}
+
+/* Steps: numbered rows. */
+.steps{list-style:none;margin:0;padding:0;counter-reset:step;}
+.steps li{display:grid;grid-template-columns:46px minmax(0,1fr);padding:26px 0;border-top:1px solid var(--border);}
+.steps li:last-child{border-bottom:1px solid var(--border);}
+.steps li::before{counter-increment:step;content:counter(step,decimal-leading-zero);padding-top:4px;font:500 12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);}
+.steps h3{margin:0;font-size:18px;line-height:1.35;font-weight:600;letter-spacing:-.015em;}
+.steps p{margin:7px 0 0;max-width:35em;font-size:15.5px;line-height:1.6;color:var(--text);text-wrap:pretty;}
+
+/* Questions: native details, so they open with no script; the plus turns into an X. */
+.qs{border-top:1px solid var(--border);}
+.q{border-bottom:1px solid var(--border);}
+.q summary{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:19px 0;cursor:pointer;list-style:none;font-size:17px;font-weight:600;letter-spacing:-.01em;line-height:1.35;}
+.q summary::-webkit-details-marker{display:none;}
+.q summary svg{flex:none;width:16px;height:16px;color:var(--muted);transition:transform .2s ease,color .2s ease;}
+.q[open] summary svg{transform:rotate(45deg);color:var(--ink);}
+.q summary:hover svg{color:var(--ink);}
+.q p{margin:0 0 20px;max-width:40em;font-size:15.5px;line-height:1.6;color:var(--text);text-wrap:pretty;}
+
+/* Details: the release, and how to check the file. */
+.facts{margin:0;border-top:1px solid var(--border);}
+.facts div{display:grid;grid-template-columns:112px minmax(0,1fr);gap:16px;padding:16px 0;border-bottom:1px solid var(--border);}
+.facts dt{font-size:14px;font-weight:500;line-height:1.6;color:var(--muted);}
+.facts dd{margin:0;font-size:15.5px;line-height:1.5;color:var(--ink);}
+.sha{display:block;padding:0;background:none;font-size:13.5px;line-height:1.6;word-break:break-all;}
+.note{margin:22px 0 0;max-width:40em;font-size:15.5px;line-height:1.6;color:var(--text);}
+.cmd{margin:10px 0 0;padding:12px 14px;border-radius:10px;background:var(--surface);overflow-x:auto;font:13.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);}
+.cmd code{padding:0;background:none;font-size:inherit;}
+
+/* ---- Footer: the same as the homepage's. ---- */
+.soon{flex:none;padding:3px 8px;border-radius:999px;background:var(--surface);color:var(--muted);font-size:11.5px;font-weight:600;font-style:normal;line-height:1.2;}
+.ft{margin-top:clamp(96px,16vh,168px);border-top:1px solid var(--border);}
+.ft-in{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr));gap:32px;padding-top:52px;padding-bottom:44px;}
+.ft h2{margin:3px 0 12px;font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--link);}
+.ft nav a{display:block;width:max-content;max-width:100%;padding:4px 0;font-size:14px;color:var(--text);transition:color .12s ease;}
+.ft nav a:hover{color:var(--ink);}
+.ft-soon{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:14px;color:var(--muted);}
+/* The copyright shares the brand's cell, pinned to its foot so it sits level with the last row of links. */
+.ft-brand{grid-column:1;grid-row:1;align-self:start;}
+.ft-copy{grid-column:1;grid-row:1;align-self:end;margin:0;padding:4px 0;font-size:13px;color:var(--muted);}
+
+/* ---- Motion: a quiet rise on load, off under reduced motion. It animates from hidden, so if it never runs,
+        nothing is left invisible. ---- */
+@media (prefers-reduced-motion:no-preference){
+	.rise{animation:rise .8s cubic-bezier(.2,.7,.2,1) backwards;animation-delay:calc(var(--i,0) * 80ms);}
+}
+@keyframes rise{from{opacity:0;transform:translateY(12px);}}
+@media (prefers-reduced-motion:reduce){
+	.btn,.skip,.q summary svg{transition:none;}
+	.btn:hover{transform:none;}
+}
+
+/* ---- Narrow ---- */
+@media (max-width:880px){
+	.split{grid-template-columns:minmax(0,1fr);gap:24px;}
+	.split h2{position:static;}
+	.ft-in{grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 24px;}
+	.ft nav a,.ft-soon{padding:8px 0;}
+	.ft-brand{grid-column:1 / -1;}
+	.ft-copy{grid-column:1 / -1;grid-row:auto;}
+}
+@media (max-width:640px){
+	.wrap{padding-left:20px;padding-right:20px;}
+	.hd-in{height:64px;}
+	.nl{display:none;}
+	.theme-btn{margin-left:0;}
+	.gh{width:32px;padding:0;justify-content:center;} /* phones: just the mark, the count needs the room */
+	.gh-sep,.gh-star,.gh-n{display:none;}
+	.appicon{width:76px;height:76px;margin-bottom:22px;}
+	.appicon svg{width:31px;height:38px;}
+	.steps li{grid-template-columns:38px minmax(0,1fr);padding:22px 0;}
+	.facts div{grid-template-columns:minmax(0,1fr);gap:2px;}
+}
+@media (max-width:600px){
+	.to,.fi.out{display:none;} /* the locked copy needs the room; the steps say where it goes */
+	.fi.src{transform:translateY(-16px);}
+	.cm{transform:translateY(10px);}
+}
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+	<symbol id="i-mark" viewBox="0 0 22 27"><path fill="currentColor" d="M21.9873 8.81596C21.9827 8.75523 21.9678 8.69679 21.9506 8.63607C21.9334 8.57648 21.9174 8.51919 21.8899 8.46419C21.8807 8.44471 21.8796 8.42409 21.8693 8.40461C19.9924 5.27768 17.349 2.63298 14.2221 0.757408C14.2037 0.74595 14.182 0.74595 14.1625 0.735638C14.1086 0.708138 14.0525 0.692095 13.9929 0.674909C13.931 0.657721 13.8715 0.64168 13.8084 0.638242C13.7878 0.638242 13.7706 0.62793 13.75 0.62793H5.5C2.46693 0.62793 0 3.09492 0 6.12793V20.7946C0 23.8277 2.46699 26.2946 5.5 26.2946H16.5C19.5331 26.2946 22 23.8276 22 20.7946V8.87793C22 8.85616 21.9896 8.83773 21.9873 8.81596ZM19.3748 7.96116H18.3332C16.312 7.96116 14.6666 6.31573 14.6666 4.29449V3.25292C16.4793 4.55459 18.073 6.14839 19.3748 7.96116ZM16.4999 24.4612H5.49992C3.47867 24.4612 1.83325 22.8157 1.83325 20.7945V6.12783C1.83325 4.10658 3.47867 2.46116 5.49992 2.46116H12.8332V4.29449C12.8332 7.32756 15.3002 9.79449 18.3332 9.79449H20.1666V20.7945C20.1666 22.8157 18.5212 24.4612 16.4999 24.4612ZM14.6666 14.5462V12.5444C14.6666 10.5232 13.0212 8.87777 10.9999 8.87777C8.97867 8.87777 7.33325 10.5232 7.33325 12.5444V14.5462C6.26877 14.9266 5.49992 15.9338 5.49992 17.1278V19.8778C5.49992 21.3937 6.73397 22.6278 8.24992 22.6278H13.7499C15.2659 22.6278 16.4999 21.3937 16.4999 19.8778V17.1278C16.4999 15.9338 15.7311 14.9266 14.6666 14.5462ZM9.16658 12.5444C9.16658 11.5338 9.98929 10.7111 10.9999 10.7111C12.0105 10.7111 12.8332 11.5338 12.8332 12.5444V14.3778H9.16658V12.5444ZM14.6666 19.8778C14.6666 20.3831 14.2552 20.7944 13.7499 20.7944H8.24992C7.74459 20.7944 7.33325 20.3831 7.33325 19.8778V17.1278C7.33325 16.6224 7.74459 16.2111 8.24992 16.2111H13.7499C14.2552 16.2111 14.6666 16.6224 14.6666 17.1278V19.8778Z"/></symbol>
+	<symbol id="i-lock" viewBox="0 0 13 16"><path fill="currentColor" d="M10.4867 6.88902V4.77531C10.4867 2.64104 8.7493 0.903607 6.61503 0.903607C4.48076 0.903607 2.74332 2.64104 2.74332 4.77531V6.88902C1.61932 7.29072 0.807471 8.35423 0.807471 9.61495V12.5187C0.807471 14.1194 2.11053 15.4225 3.71125 15.4225H9.51881C11.1195 15.4225 12.4226 14.1194 12.4226 12.5187V9.61495C12.4226 8.35423 11.6107 7.29072 10.4867 6.88902ZM4.67918 4.77531C4.67918 3.70818 5.5479 2.83946 6.61503 2.83946C7.68217 2.83946 8.55088 3.70818 8.55088 4.77531V6.71117H4.67918V4.77531ZM10.4867 12.5187C10.4867 13.0523 10.0524 13.4867 9.51881 13.4867H3.71125C3.17767 13.4867 2.74332 13.0523 2.74332 12.5187V9.61495C2.74332 9.08137 3.17767 8.64702 3.71125 8.64702H9.51881C10.0524 8.64702 10.4867 9.08137 10.4867 9.61495V12.5187Z"/></symbol>
+	<symbol id="i-down" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+	<symbol id="i-globe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></g></symbol>
+	<symbol id="i-out" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 17 17 7M8 7h9v9"/></symbol>
+	<symbol id="i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="hd"><div class="wrap hd-in">
+	<a class="brand" href="/" aria-label="FileKey home"><svg width="19" height="23" aria-hidden="true"><use href="#i-mark"/></svg><span class="wm">FileKey</span></a>
+	<nav class="nav" aria-label="Primary">
+		<a class="nl" href="https://filekey.substack.com" target="_blank" rel="noopener noreferrer">Blog<svg aria-hidden="true"><use href="#i-out"/></svg></a>
+		<a class="nl" href="https://signal.group/#CjQKIDpdakX0nr1V00ciNv3dsWCFZgUwm_NylulFJz4VOUJ_EhBtY-bq759RNExzcCWMUGIB" target="_blank" rel="noopener noreferrer">Signal<svg aria-hidden="true"><use href="#i-out"/></svg></a>
+		<!-- Vercel's build fills in the star count (web/build-stars.ts), as on the homepage. -->
+		<a class="gh" href="https://github.com/RockwellShah/filekey" target="_blank" rel="noopener noreferrer" aria-label="FileKey on GitHub, 483 stars"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg><span class="gh-sep" aria-hidden="true"></span><svg class="gh-star" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.7.8-4.9 4.6 1.3 6.6L12 17.3l-6 3.3 1.3-6.6-4.9-4.6 6.7-.8z"/></svg><span class="gh-n">483</span></a>
+		<button class="theme-btn" type="button" id="themeBtn" aria-label="Switch theme"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg></button>
+		<a class="pill" href="/mac/FileKey.dmg" download>Download</a>
+	</nav>
+</div></header>
+
+<main id="main">
+
+<section class="hero wrap" aria-labelledby="mac-h">
+	<div class="appicon rise" aria-hidden="true"><svg><use href="#i-mark"/></svg></div>
+	<h1 class="rise" style="--i:1" id="mac-h">FileKey for Mac</h1>
+	<p class="lede rise" style="--i:2">Lock and unlock files right from Finder, with your passkey.</p>
+	<div class="hero-btns rise" style="--i:3">
+		<a class="btn btn-primary" href="/mac/FileKey.dmg" download><svg aria-hidden="true"><use href="#i-down"/></svg>Download for Mac</a>
+		<a class="btn btn-ghost" href="/web/"><svg aria-hidden="true"><use href="#i-globe"/></svg>Use in Browser</a>
+	</div>
+	<!-- release: version -->
+	<p class="meta rise" style="--i:4">Free <span class="dot" aria-hidden="true">&middot;</span> Version 1.0 <span class="dot" aria-hidden="true">&middot;</span> macOS 15 or later</p>
+</section>
+
+<div class="shot wrap rise" style="--i:5" aria-hidden="true">
+	<div class="vis">
+		<div class="fi src">
+			<svg class="doc" viewBox="0 0 40 50"><path class="pg" d="M5 1h22l12 12v32a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4V5a4 4 0 0 1 4-4z"/><path class="fold" d="M27 1v8a4 4 0 0 0 4 4h8"/><path class="tx" d="M9 24h22M9 30h22M9 36h14"/></svg>
+			<span class="fname sel">lease.pdf</span>
+		</div>
+		<ul class="cm">
+			<li>Open</li><li>Get Info</li><li>Rename</li><li>Duplicate</li><li class="sep"></li>
+			<li class="on"><svg><use href="#i-lock"/></svg>Lock with FileKey</li>
+		</ul>
+		<svg class="to" viewBox="0 0 40 14"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M2 7h34M30 2l6 5-6 5"/></svg>
+		<div class="fi out">
+			<svg class="doc" viewBox="0 0 40 50"><path class="pg" d="M5 1h22l12 12v32a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4V5a4 4 0 0 1 4-4z"/><path class="fold" d="M27 1v8a4 4 0 0 0 4 4h8"/><use class="lk" href="#i-lock" x="13" y="21" width="14" height="17"/></svg>
+			<span class="fname">lease.pdf.filekey</span>
+		</div>
+	</div>
+</div>
+
+<section class="split wrap" id="start" aria-labelledby="start-h">
+	<h2 id="start-h">Get started</h2>
+	<ol class="steps" role="list">
+		<li><div>
+			<h3>Install</h3>
+			<p>Open FileKey.dmg and drag FileKey into Applications. Open it, and a lock appears in your menu bar.</p>
+		</div></li>
+		<li><div>
+			<h3>Lock</h3>
+			<p>Right-click a file or folder in Finder and choose Lock with FileKey. If you don't see it, look under Services. The first time, you'll set up a passkey.</p>
+		</div></li>
+		<li><div>
+			<h3>Unlock</h3>
+			<p>Locked copies end in .filekey and are saved next to the originals. Double-click one to unlock it. Every lock and unlock asks for your passkey.</p>
+		</div></li>
+	</ol>
+</section>
+
+<section class="split wrap" id="questions" aria-labelledby="questions-h">
+	<h2 id="questions-h">Questions</h2>
+	<div class="qs">
+		<details class="q"><summary>I already use filekey.app. Which passkey do I use?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+			<p>The same one. The first time you lock a file, choose Use Existing Passkey. Files you lock on your Mac then open on filekey.app, and the other way round.</p></details>
+		<details class="q"><summary>Can I lock a folder?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+			<p>Yes. A folder becomes one .filekey file, and unlocking it gives you the folder back. Apps and photo libraries can't be locked yet.</p></details>
+		<details class="q"><summary>What if I lose my passkey?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+			<p>Save your recovery code now. Click the lock in your menu bar and choose Recovery Codes, then Show Recovery Code. If you ever lose your passkey, choose Unlock with Recovery Code from the same menu.</p></details>
+		<details class="q"><summary>How do I update?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+			<p>Click the lock in your menu bar and choose Check for Updates. When there's a new version, quit FileKey, download the new one here, and drag it into Applications to replace the old one.</p></details>
+		<details class="q"><summary>Do my files leave my Mac?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+			<p>No. Files are locked and unlocked on your Mac, and nothing is uploaded. FileKey has no analytics, and it checks for updates only when you ask.</p></details>
+	</div>
+</section>
+
+<section class="split wrap" id="details" aria-labelledby="details-h">
+	<h2 id="details-h">Details</h2>
+	<div>
+		<!-- release: version and build, size, SHA-256 -->
+		<dl class="facts">
+			<div><dt>Version</dt><dd>1.0 (20261128.2123)</dd></div>
+			<div><dt>Requires</dt><dd>macOS 15 or later, on Apple silicon or Intel</dd></div>
+			<div><dt>File</dt><dd>FileKey.dmg, 1.8 MB</dd></div>
+			<div><dt>SHA-256</dt><dd><code class="sha">eba71ec392ce5b14b44515ba9eb792275366b6f86953aba5ab6f4b3522f58e90</code></dd></div>
+		</dl>
+		<p class="note">To check your copy, run this in Terminal and compare the result with the SHA-256 above. FileKey is notarized by Apple.</p>
+		<pre class="cmd"><code>shasum -a 256 ~/Downloads/FileKey.dmg</code></pre>
+	</div>
+</section>
+
+</main>
+
+<footer class="ft">
+	<div class="wrap ft-in">
+		<div class="ft-brand">
+			<a class="brand" href="/" aria-label="FileKey home"><svg width="17" height="21" aria-hidden="true"><use href="#i-mark"/></svg><span class="wm">FileKey</span></a>
+		</div>
+		<nav aria-labelledby="ft-apps">
+			<h2 id="ft-apps">Apps</h2>
+			<a href="/mac/" aria-current="page">Mac</a>
+			<span class="ft-soon">Windows<em class="soon">Coming soon</em></span>
+			<span class="ft-soon">Linux<em class="soon">Coming soon</em></span>
+			<a href="/web/">Web &amp; Mobile</a>
+		</nav>
+		<nav aria-labelledby="ft-follow">
+			<h2 id="ft-follow">Follow</h2>
+			<a href="https://github.com/RockwellShah/filekey" target="_blank" rel="noopener noreferrer">GitHub</a>
+			<a href="https://filekey.substack.com" target="_blank" rel="noopener noreferrer">Blog</a>
+			<a href="https://signal.group/#CjQKIDpdakX0nr1V00ciNv3dsWCFZgUwm_NylulFJz4VOUJ_EhBtY-bq759RNExzcCWMUGIB" target="_blank" rel="noopener noreferrer">Signal group</a>
+			<a href="mailto:contact@filekey.app">Contact</a>
+		</nav>
+		<nav aria-labelledby="ft-legal">
+			<h2 id="ft-legal">Legal</h2>
+			<a href="/terms/">Terms</a>
+			<a href="/privacy/">Privacy</a>
+			<a href="/license/">License</a>
+		</nav>
+		<p class="ft-copy">&copy; 2026 FileKey</p>
+	</div>
+</footer>
+</body>
+</html>

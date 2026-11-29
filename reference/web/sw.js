@@ -2,13 +2,15 @@
 // Precaches the app shell so FileKey installs as a PWA and runs fully offline
 // (the crypto is all client-side). Strategy: network-first, so an online reload
 // always gets fresh code, falling back to cache when offline.
-const CACHE = "filekey-ref-v7";
+const CACHE = "filekey-ref-v8";
+// The app lives at /web/; / is the homepage. The homepage and /home.js are precached too: a copy installed
+// before the app moved still starts at /, and home.js sends that launch on to /web/, so it must work offline.
 // /dist/worker.js is precached so large-file (>=64MB) encrypt/decrypt works offline on first run, not
 // only after a prior online large-file op network-cached it.
-const SHELL = ["/", "/index.html", "/dist/app.js", "/dist/worker.js", "/recover.html", "/manifest.json", "/icon.svg", "/logo.svg", "/fonts/inter.woff2"];
+const SHELL = ["/web/", "/dist/app.js", "/dist/worker.js", "/recover.html", "/manifest.json", "/icon.svg", "/logo.svg", "/fonts/inter.woff2", "/", "/home.js"];
 // The raster icons (~9 KB) are cosmetic offline, so they precache best-effort: a flaky
 // icon fetch must never abort the whole shell upgrade (addAll is all-or-nothing).
-const SHELL_OPTIONAL = ["/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon.ico"];
+const SHELL_OPTIONAL = ["/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon.ico", "/blog.js"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -29,8 +31,11 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
+  const url = new URL(req.url);
   // Let cross-origin requests (e.g. the web font) go straight to the network.
-  if (new URL(req.url).origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin) return;
+  // The Mac download (/mac/FileKey.dmg, about 2 MB) is never worth keeping offline: pass it straight through.
+  if (url.pathname.endsWith(".dmg")) return;
   event.respondWith(
     fetch(req)
       .then((resp) => {
@@ -45,12 +50,12 @@ self.addEventListener("fetch", (event) => {
       .catch(() =>
         caches.match(req).then((cached) => {
           if (cached) return cached;
-          // Offline and uncached: substitute the app shell only for an app navigation (the SPA entry point).
-          // The blog and policy pages are their own documents, not the app shell, so don't pass index.html
-          // off as them. For a missed sub-resource, return a real 504 rather than the wrong page.
-          const path = new URL(req.url).pathname;
-          const isAppRoute = !/^\/(blog|privacy|terms|license)(\/|$)/.test(path);
-          if (req.mode === "navigate" && isAppRoute) return caches.match("/index.html");
+          // Offline and uncached (say, the address had a query string): the app's address gets the app,
+          // the homepage's gets the homepage. The policy and Mac pages are their own documents, so
+          // don't pass another page off as them; a missed sub-resource gets a real 504, not the wrong page.
+          const path = url.pathname;
+          if (req.mode === "navigate" && /^\/web(\/|$)/.test(path)) return caches.match("/web/");
+          if (req.mode === "navigate" && (path === "/" || path === "/index.html")) return caches.match("/");
           return new Response("offline", { status: 504, statusText: "Offline" });
         }),
       ),

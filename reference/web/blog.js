@@ -1,30 +1,64 @@
-// FileKey blog — the one script on the page: a light/dark/auto theme switch.
-// Loaded synchronously in <head> so the theme is set before first paint (no flash).
-// No tracking, no network, no cookies — preference lives in localStorage only.
+// FileKey site theme switch: the one script on the static pages (home, legal, product pages).
+// Loaded synchronously in <head> so a saved choice applies before first paint (no flash).
+// No tracking, no network, no cookies. The preference lives in localStorage under the SAME key the
+// app uses ("filekey-theme": "light" | "dark" | "auto"), so a choice made in the app or on any page
+// carries across the whole site. With no saved choice (or "auto") the page follows the OS through its
+// CSS prefers-color-scheme rules, and switches live if the OS does.
+// The button is a two-way toggle: it always flips to the opposite of what is on screen, so every tap
+// makes a visible change. (The earlier auto -> light -> dark cycle had two states that looked the
+// same on most machines, which read as a broken switch.)
 (function () {
   var el = document.documentElement;
-  function pref() { try { return localStorage.getItem("fk-theme") || "auto"; } catch (e) { return "auto"; } }
-  function apply(p) { if (p === "auto") el.removeAttribute("data-theme"); else el.setAttribute("data-theme", p); }
-  apply(pref()); // before paint
+  var KEY = "filekey-theme", LEGACY = "fk-theme"; // LEGACY: the blog's old key, read once as a fallback
+  var mem = null; // in-memory choice, so the switch still works when storage is blocked (private mode)
+  function saved() {
+    if (mem) return mem;
+    try {
+      var v = localStorage.getItem(KEY) || localStorage.getItem(LEGACY);
+      return v === "light" || v === "dark" ? v : null;
+    } catch (e) { return null; }
+  }
+  function osDark() { return matchMedia("(prefers-color-scheme: dark)").matches; }
+  function current() { return saved() || (osDark() ? "dark" : "light"); }
+  function apply(t) {
+    if (t) el.setAttribute("data-theme", t); else el.removeAttribute("data-theme");
+    // The pages carry a light + a dark theme-color meta, each on a media query. An explicit choice
+    // pins both to that theme so the mobile chrome matches the page, not the OS.
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    for (var i = 0; i < metas.length; i++) {
+      if (t) { metas[i].removeAttribute("media"); metas[i].content = t === "dark" ? "#0c0c0e" : "#ffffff"; }
+      else if (!metas[i].hasAttribute("media")) metas[i].content = osDark() ? "#0c0c0e" : "#ffffff";
+    }
+  }
+  apply(saved()); // before paint
 
+  // The icon shows the theme that is on; the label says what a tap does.
   var ICON = {
-    auto: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg>',
     light: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
     dark: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>'
   };
-  var LABEL = { auto: "Theme: auto", light: "Theme: light", dark: "Theme: dark" };
-  var ORDER = ["auto", "light", "dark"];
 
   function wire() {
     var btn = document.getElementById("themeBtn");
     if (!btn) return;
-    function render() { var p = pref(); btn.innerHTML = ICON[p]; btn.setAttribute("aria-label", LABEL[p] + " (tap to change)"); }
+    function render() {
+      var t = current();
+      btn.innerHTML = ICON[t];
+      btn.setAttribute("aria-label", t === "dark" ? "Switch to light theme" : "Switch to dark theme");
+    }
     render();
     btn.addEventListener("click", function () {
-      var next = ORDER[(ORDER.indexOf(pref()) + 1) % ORDER.length];
-      try { localStorage.setItem("fk-theme", next); } catch (e) {}
+      var next = current() === "dark" ? "light" : "dark";
+      mem = next;
+      try { localStorage.setItem(KEY, next); localStorage.removeItem(LEGACY); } catch (e) {}
       apply(next); render();
     });
+    // Following the OS: keep the icon in step if the OS theme flips while the page is open.
+    var mql = matchMedia("(prefers-color-scheme: dark)");
+    var onOs = function () { if (!saved()) { apply(null); render(); } };
+    if (mql.addEventListener) mql.addEventListener("change", onOs); else if (mql.addListener) mql.addListener(onOs);
+    // A choice made in another tab (the app's Light / Dark / Auto menu, or another page) applies here too.
+    addEventListener("storage", function (e) { if (e.key === KEY || e.key === LEGACY) { mem = null; apply(saved()); render(); } });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire);
   else wire();

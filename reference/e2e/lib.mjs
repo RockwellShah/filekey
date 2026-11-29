@@ -37,8 +37,21 @@ export async function newSession(browser, onLog = () => {}) {
   return { context, page, client, authenticatorId };
 }
 
-/** Navigate to a FileKey site and authenticate. `create:true` enrolls (first visit); else discoverable unlock. */
+/** The app's address on a FileKey site: /web/ since the homepage took over / , or / on a site that still
+ *  serves the app there (prod until the move ships), so the same suite runs against either layout. */
+export async function appUrl(site) {
+  const base = site.replace(/\/+$/, "");
+  try {
+    const r = await fetch(base + "/web/", { signal: AbortSignal.timeout(15000) });
+    if (r.ok) return base + "/web/";
+  } catch {}
+  return base + "/";
+}
+
+/** Navigate to a FileKey site's app and authenticate. `create:true` enrolls (first visit); else discoverable
+ *  unlock. Given a bare site (https://go.filekey.app), it finds the app's address first. */
 export async function gotoAndAuth(page, url, { create }) {
+  if (new URL(url).pathname === "/") url = await appUrl(url);
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.waitForSelector('button:has-text("Unlock"), button:has-text("Create")', { timeout: 60000 });
   if (create) {
