@@ -6,7 +6,7 @@
   "redirects": [
     { "source": "/web", "destination": "/web/", "permanent": true },
     { "source": "/blog", "destination": "https://filekey.substack.com", "permanent": false },
-    { "source": "/blog/:path*", "destination": "https://filekey.substack.com", "permanent": false },
+    { "source": "/blog/(.*)", "destination": "https://filekey.substack.com", "permanent": false },
     { "source": "/feed.xml", "destination": "https://filekey.substack.com/feed", "permanent": false }
   ],
   "headers": [
