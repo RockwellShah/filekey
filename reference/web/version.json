@@ -6,8 +6,7 @@
       "notes": [
         "Big folders now unzip correctly after you unlock them, even with a file of 4 GB or more inside.",
         "The offline recovery tool now opens big files too. Before, it stopped at about 2 GB.",
-        "If you have more than one FileKey passkey, Show recovery code now makes sure you picked the one you unlocked with.",
-        "Updates now reach you right away. Before, they could take up to 4 hours."
+        "If you have more than one FileKey passkey, Show recovery code now makes sure you picked the one you unlocked with."
       ]
     },
     "1.13": {
