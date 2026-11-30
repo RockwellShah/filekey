@@ -29,6 +29,14 @@ FileKey encrypts files with passkeys, on your own device. Use it in your browser
 
 ---
 
+### 🖥️ FileKey for Mac
+
+Lock and unlock files from Finder's right-click menu: choose Lock with FileKey or Unlock with FileKey, and use your passkey. It's the same passkey as the web app's, so files go both ways between them. Sharing is in the web app for now.
+
+Download it at **[filekey.app/mac](https://filekey.app/mac/)** (macOS 15 or later). The source is in [`mac/`](mac).
+
+---
+
 ### 👨‍💻 How to Use FileKey on the Web
 
 1. **Create your FileKey**<br>
@@ -45,14 +53,6 @@ FileKey encrypts files with passkeys, on your own device. Use it in your browser
 
 5. **Save a recovery code**<br>
    Optionally save a one-time recovery code so you can get back into your files even if you lose your passkey.
-
----
-
-### 🖥️ FileKey for Mac
-
-Lock and unlock files from Finder's right-click menu: choose Lock with FileKey or Unlock with FileKey, and use your passkey. It's the same passkey as the web app's, so files go both ways between them. Sharing is in the web app for now.
-
-Download it at **[filekey.app/mac](https://filekey.app/mac/)** (macOS 15 or later). The source is in [`mac/`](mac).
 
 ---
 
