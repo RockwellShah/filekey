@@ -2,7 +2,15 @@
 // Precaches the app shell so FileKey installs as a PWA and runs fully offline
 // (the crypto is all client-side). Strategy: network-first, so an online reload
 // always gets fresh code, falling back to cache when offline.
-const CACHE = "filekey-ref-v8";
+//
+// "Network" has to mean the server, not the browser's HTTP cache: Cloudflare's Browser Cache TTL stretches
+// the scripts (/dist/*.js, /sw.js, /home.js, /blog.js) to max-age=14400, and a plain fetch(req) would
+// serve that copy for up to 4 hours after a deploy (the Update button's reload included). So the shell is
+// precached and subresources are fetched with cache: "no-cache", which revalidates every time (a cheap 304
+// when nothing changed). vercel.json also sends Cache-Control: no-cache for those scripts. Navigations keep
+// their own mode (HTML is served max-age=0, and a reload already revalidates), as do requests that set one
+// (version.json is fetched no-store).
+const CACHE = "filekey-ref-v9";
 // The app lives at /web/; / is the homepage. The homepage and /home.js are precached too: a copy installed
 // before the app moved still starts at /, and home.js sends that launch on to /web/, so it must work offline.
 // /dist/worker.js is precached so large-file (>=64MB) encrypt/decrypt works offline on first run, not
@@ -12,10 +20,12 @@ const SHELL = ["/web/", "/dist/app.js", "/dist/worker.js", "/recover.html", "/ma
 // icon fetch must never abort the whole shell upgrade (addAll is all-or-nothing).
 const SHELL_OPTIONAL = ["/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon.ico", "/blog.js"];
 
+const revalidate = (urls) => urls.map((u) => new Request(u, { cache: "no-cache" }));
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((c) => c.addAll(SHELL).then(() => c.addAll(SHELL_OPTIONAL).catch(() => {})))
+      .then((c) => c.addAll(revalidate(SHELL)).then(() => c.addAll(revalidate(SHELL_OPTIONAL)).catch(() => {})))
       .then(() => self.skipWaiting()),
   );
 });
@@ -36,8 +46,9 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   // The Mac download (/mac/FileKey.dmg, about 2 MB) is never worth keeping offline: pass it straight through.
   if (url.pathname.endsWith(".dmg")) return;
+  const fresh = req.mode !== "navigate" && req.cache === "default" ? new Request(req, { cache: "no-cache" }) : req;
   event.respondWith(
-    fetch(req)
+    fetch(fresh)
       .then((resp) => {
         // Only cache a complete, successful response. Caching a 404/500 would poison the offline shell
         // with an error page; status===200 also skips 206 partials (range requests for the font/media).

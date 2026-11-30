@@ -108,6 +108,27 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       record("site layout: homepage at /, app at /web/, Mac download + update file at /mac/", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
+    // The scripts must revalidate on every load, so a deploy reaches returning visitors at once instead of
+    // after a cached copy runs out. vercel.json sends Cache-Control: no-cache for them, but Cloudflare's
+    // Browser Cache TTL rewrites cacheable files' headers to its own max-age (14400 on this zone). A no-cache
+    // that comes through with a max-age added still passes, since browsers revalidate either way. If this
+    // fails with that max-age and no no-cache, the fix belongs in a Cloudflare Cache Rule for filekey.app and
+    // go.filekey.app only (Browser TTL: respect origin), not the zone-wide setting, which covers every host
+    // on the zone.
+    console.log("== Script caching (staging) ==");
+    try {
+      const scripts = ["/dist/app.js", "/dist/worker.js", "/sw.js", "/home.js", "/blog.js"];
+      const bad = [];
+      for (const path of scripts) {
+        const res = await fetch(STAGING + path, { signal: AbortSignal.timeout(15000) });
+        const cc = res.headers.get("cache-control") || "";
+        if (!res.ok || !/(^|[,\s])no-cache($|[,\s])/i.test(cc)) bad.push(`${path}: ${res.status} cc=${cc || "none"}`);
+      }
+      record("scripts revalidate on every load (Cache-Control: no-cache)", true, bad.length === 0, bad.join("; ") || scripts.join(", "));
+    } catch (e) {
+      record("scripts revalidate on every load (Cache-Control: no-cache)", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
+    }
+
     // The homepage's GitHub star count is baked in by Vercel's build (web/build-stars.ts). The number
     // committed in web/index.html only shows when that step couldn't reach GitHub, so staging showing it
     // while GitHub's count differs means the step didn't run. Not critical: the badge is cosmetic.
@@ -252,6 +273,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
   const EXPECTED_CRITICAL = [
     "static assets served (icons + og card)",
     "site layout: homepage at /, app at /web/, Mac download + update file at /mac/",
+    "scripts revalidate on every load (Cache-Control: no-cache)",
     "staging self round-trip: small",
     "staging self round-trip: empty file",
     "staging self round-trip: unicode/long filename",
