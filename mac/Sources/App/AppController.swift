@@ -1141,7 +1141,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func welcomeScreen() -> PasskeySetupWindow.Screen {
         .init(state: "welcome", title: "Welcome to FileKey",
               headline: "Encrypt files with passkeys",
-              detail: "Right-click a file in Finder and choose Lock with FileKey. If you don't see it, look under Services. Or click the lock icon in the menu bar and choose Lock Files…\n\nLocked copies end in .filekey and are saved next to the originals. Double-click a locked copy to unlock it.",
+              detail: "We built FileKey to make it easy to protect your data with strong encryption.\n\nRight-click a file in Finder and choose Lock with FileKey. If you don't see it, look under Services. Or click the lock icon in the menu bar and choose Lock Files…\n\nLocked copies end in .filekey and are saved next to the originals. Double-click a locked copy to unlock it.",
               note: passkeyReady ? "Every lock and unlock asks for your passkey."
                   : "You'll set up a passkey when you first lock a file. Every lock and unlock asks for it.",
               buttons: [.init(title: "Lock Files…", choice: .lockFiles),

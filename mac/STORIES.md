@@ -1405,7 +1405,7 @@ As someone who locks the screen, I can trust FileKey's windows to forget my file
 
 ### AP-41 A welcome window on the first launch
 As someone who just installed FileKey, I can read a welcome window a moment after the first launch so that I know where FileKey is and how to lock a file.
-- Accept: About a second after the first launch, "Welcome to FileKey" opens with the headline "Encrypt files with passkeys", says to right-click a file and choose Lock with FileKey (or look under Services) or click the lock icon and choose Lock Files…, that locked copies end in .filekey next to the originals, and that a double-click unlocks one.
+- Accept: About a second after the first launch, "Welcome to FileKey" opens with the headline "Encrypt files with passkeys", says "We built FileKey to make it easy to protect your data with strong encryption.", then says to right-click a file and choose Lock with FileKey (or look under Services) or click the lock icon and choose Lock Files…, that locked copies end in .filekey next to the originals, and that a double-click unlocks one.
 - Accept: Its last line is "You'll set up a passkey when you first lock a file. Every lock and unlock asks for it." until FileKey has a passkey, then "Every lock and unlock asks for your passkey."
 - Accept: It has Lock Files… and OK (the default), and doesn't take the keyboard from the app in front unless FileKey was made the active app.
 - Accept: It shows once: the next launch shows none.
