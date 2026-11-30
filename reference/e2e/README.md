@@ -45,6 +45,11 @@ Override with `FILEKEY_E2E_CHROME=/path/to/chromium`. If you don't have one cach
   worker precaches `/web/` and `/home.js`), and `/mac/` with an update file whose build and
   a `FileKey.dmg` whose SHA-256 match what the page prints. The suite finds the app on any
   site with `appUrl()`, so it runs against `/web/` or a site that still serves the app at `/`.
+- Script caching on staging: `/dist/*.js`, `/sw.js`, `/home.js` and `/blog.js` come with
+  `Cache-Control: no-cache`, so a deploy reaches returning visitors at once. Cloudflare's
+  Browser Cache TTL can replace that header with its own max-age; if this fails that way, the
+  fix is a Cloudflare Cache Rule for filekey.app and go.filekey.app only (Browser TTL: respect
+  origin), not the zone-wide setting, which covers every host on the zone.
 - Homepage star count (not critical): Vercel's build fills it in (`web/build-stars.ts`), so
   staging showing the fallback number committed in `web/index.html` while GitHub's count
   differs means that step didn't run.

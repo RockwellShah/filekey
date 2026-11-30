@@ -13,10 +13,10 @@ import {
   deriveIdentity,
   Namespace,
   NamespaceSet,
-  decrypt,
   FileKeyError,
   type Metadata,
 } from "../src/index.js";
+import { decryptBlob } from "./blob-decrypt.js";
 
 const LOGO = `<svg viewBox="0 0 22 27" fill="#1377F9" width="26" height="32" aria-hidden="true"><path d="M21.9873 8.81596C21.9827 8.75523 21.9678 8.69679 21.9506 8.63607C21.9334 8.57648 21.9174 8.51919 21.8899 8.46419C21.8807 8.44471 21.8796 8.42409 21.8693 8.40461C19.9924 5.27768 17.349 2.63298 14.2221 0.757408C14.2037 0.74595 14.182 0.74595 14.1625 0.735638C14.1086 0.708138 14.0525 0.692095 13.9929 0.674909C13.931 0.657721 13.8715 0.64168 13.8084 0.638242C13.7878 0.638242 13.7706 0.62793 13.75 0.62793H5.5C2.46693 0.62793 0 3.09492 0 6.12793V20.7946C0 23.8277 2.46699 26.2946 5.5 26.2946H16.5C19.5331 26.2946 22 23.8276 22 20.7946V8.87793C22 8.85616 21.9896 8.83773 21.9873 8.81596ZM19.3748 7.96116H18.3332C16.312 7.96116 14.6666 6.31573 14.6666 4.29449V3.25292C16.4793 4.55459 18.073 6.14839 19.3748 7.96116ZM16.4999 24.4612H5.49992C3.47867 24.4612 1.83325 22.8157 1.83325 20.7945V6.12783C1.83325 4.10658 3.47867 2.46116 5.49992 2.46116H12.8332V4.29449C12.8332 7.32756 15.3002 9.79449 18.3332 9.79449H20.1666V20.7945C20.1666 22.8157 18.5212 24.4612 16.4999 24.4612ZM14.6666 14.5462V12.5444C14.6666 10.5232 13.0212 8.87777 10.9999 8.87777C8.97867 8.87777 7.33325 10.5232 7.33325 12.5444V14.5462C6.26877 14.9266 5.49992 15.9338 5.49992 17.1278V19.8778C5.49992 21.3937 6.73397 22.6278 8.24992 22.6278H13.7499C15.2659 22.6278 16.4999 21.3937 16.4999 19.8778V17.1278C16.4999 15.9338 15.7311 14.9266 14.6666 14.5462ZM9.16658 12.5444C9.16658 11.5338 9.98929 10.7111 10.9999 10.7111C12.0105 10.7111 12.8332 11.5338 12.8332 12.5444V14.3778H9.16658V12.5444ZM14.6666 19.8778C14.6666 20.3831 14.2552 20.7944 13.7499 20.7944H8.24992C7.74459 20.7944 7.33325 20.3831 7.33325 19.8778V17.1278C7.33325 16.6224 7.74459 16.2111 8.24992 16.2111H13.7499C14.2552 16.2111 14.6666 16.6224 14.6666 17.1278V19.8778Z"/></svg>`;
 
@@ -103,7 +103,7 @@ let chosen: File[] = [];
 
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`);
 // Also strip Unicode bidi override/isolate controls (U+202A–202E, U+2066–2069): a sender-controlled
 // filename can otherwise use RLO to disguise its extension on display/save (e.g. "x<RLO>gpj.exe").
 const sanitize = (n: string) => (n.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/[/\\]/g, "_").replace(/[\x00-\x1f]/g, "").trim() || "decrypted").slice(0, 200);
@@ -138,23 +138,24 @@ function canonSite(s: string): string {
   return parts.length > 2 ? parts.slice(-2).join(".") : host;
 }
 
-function download(bytes: Uint8Array, name: string, mime: string) {
-  const blob = new Blob([bytes as unknown as BlobPart], { type: mime || "application/octet-stream" });
+function download(blob: Blob, name: string) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+  // The browser reads the Blob after click() returns, so keep the URL valid for a while: about 1 s per MB,
+  // at least a minute and at most ten (the same allowance as the app's own save).
+  setTimeout(() => URL.revokeObjectURL(a.href), Math.min(600_000, Math.max(60_000, Math.ceil(blob.size / 1048576) * 1000)));
 }
 
-function addOk(srcName: string, meta: Metadata, plaintext: Uint8Array) {
+function addOk(srcName: string, meta: Metadata, plaintext: Blob) {
   const name = sanitize(meta.filename || srcName.replace(/\.filekey$/i, "") || "decrypted");
   const row = document.createElement("div");
   row.className = "res ok";
-  row.innerHTML = `<span class="name">✓ <b>${escapeHtml(name)}</b> &middot; ${fmtSize(plaintext.length)}</span>`;
+  row.innerHTML = `<span class="name">✓ <b>${escapeHtml(name)}</b> &middot; ${fmtSize(plaintext.size)}</span>`;
   const a = document.createElement("a");
   a.textContent = "Download";
-  a.addEventListener("click", () => download(plaintext, name, meta.mimeType));
+  a.addEventListener("click", () => download(plaintext, name));
   row.appendChild(a);
   outEl.appendChild(row);
 }
@@ -163,6 +164,7 @@ function addErr(srcName: string, e: unknown) {
   const why =
     code === "wrong_namespace" ? "encrypted for a different site (set the correct domain in step 2)"
     : code === "auth_failed" ? "couldn't decrypt (wrong recovery code, or this file wasn't encrypted for you)"
+    : code === "out_of_space" ? "decrypted, but this browser ran out of room to keep it (try a normal window, not a private one, or free up disk space)"
     : (e as Error).message || "couldn't read this file";
   const row = document.createElement("div");
   row.className = "res err";
@@ -194,15 +196,21 @@ async function run() {
 
   goEl.disabled = true;
   goEl.textContent = "Decrypting…";
+  // Big files take a while, so show how far the current one has got (repainted at most every 100 ms).
+  let painted = 0;
+  const progress = (done: number, total: number) => {
+    const now = Date.now();
+    if (now - painted < 100) return;
+    painted = now;
+    goEl.textContent = `Decrypting… ${fmtSize(done)} of ${fmtSize(total)}`;
+  };
   for (const f of chosen) {
     try {
-      const bytes = new Uint8Array(await f.arrayBuffer());
-      const res = await decrypt({
-        file: bytes,
-        namespaces: nsSet,
-        resolveIdentity: (ns: Namespace) => deriveIdentity(masterPrk, ns),
-      });
-      addOk(f.name, res.metadata, res.plaintext);
+      // Streamed, so files bigger than memory open: read in slices, plaintext kept as Blob parts. Still
+      // all-or-nothing: decryptBlob returns only after the whole file authenticated, and throws (offering
+      // nothing) on a wrong key, tampering, or truncation.
+      const res = await decryptBlob(f, nsSet, (ns: Namespace) => deriveIdentity(masterPrk, ns), progress);
+      addOk(f.name, res.metadata, res.blob);
     } catch (e) {
       addErr(f.name, e);
     }

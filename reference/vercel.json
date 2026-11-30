@@ -39,6 +39,18 @@
       ]
     },
     {
+      "source": "/dist/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache" }
+      ]
+    },
+    {
+      "source": "/(sw\\.js|home\\.js|blog\\.js)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache" }
+      ]
+    },
+    {
       "source": "/(favicon\\.ico|apple-touch-icon\\.png|icon-192\\.png|icon-512\\.png)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }

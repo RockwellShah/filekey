@@ -21,6 +21,7 @@ import {
 } from "../src/index.js";
 import { checkSupport, enrollPasskey, getPrfSecret, prfBrowserSupport, deploymentRpId } from "./webauthn.js";
 import * as Contacts from "./contacts.js";
+import { sameIdentity } from "./identity-match.js";
 import { collectFromInput, collectFromDrop, zipBundleToBlob, bundleName, type BundleItem } from "./bundle.js";
 import qrcode from "qrcode-generator"; // tiny, dependency-free QR encoder — bundled offline (no CDN; see send-me-a-file spec §8)
 import versionManifest from "./version.json"; // user-facing version + release notes; re-fetched at runtime to surface a newer deploy
@@ -983,17 +984,30 @@ async function showRecovery() {
   await appMsg(["A recovery code is the only way to access your data if you lose your passkey. ", { link: "Show it", onClick: () => void revealRecovery() }, "."]);
 }
 async function revealRecovery() {
-  // Re-verify with the passkey before revealing the recovery code (a bearer secret), and derive
-  // master_prk on demand instead of keeping it resident in the Identity between uses.
+  // Re-verify with the passkey before revealing the recovery code (a bearer secret), so an unlocked tab
+  // alone can't show it. This gate does not keep master_prk out of memory: deriveIdentity already keeps a
+  // copy on the unlocked Identity for the whole session (suite 0x02 self-encryption needs it).
+  // The OS picker offers every FileKey passkey for this site, so the answer can come from a different
+  // passkey than the one that unlocked. Its code wouldn't open anything locked here, so show the code
+  // only when the answering passkey derives the unlocked identity (same static public key).
+  if (!(await ensureAuthed())) return;
+  const unlocked = identity!;
   let masterPrk: Uint8Array;
   try {
     const prf = await getPrfSecret();
-    masterPrk = masterPrkFromPrfSecret(prf);
-    prf.fill(0); // scrub the PRF secret as soon as master_prk is derived
+    try { masterPrk = masterPrkFromPrfSecret(prf); } finally { prf.fill(0); } // scrub the PRF secret once master_prk is derived
   }
   catch { await appMsg(["Passkey check cancelled, so the recovery code wasn't shown."], ERR); return; }
-  const bip39 = encodeRecoveryBip39(masterPrk);
-  masterPrk.fill(0); // the BIP39 string now carries the code for display; drop the raw master-PRK bytes
+  let bip39: string;
+  try {
+    if (!(await sameIdentity(masterPrk, unlocked))) {
+      await appMsg(["That's not the passkey you unlocked with, so the recovery code wasn't shown. ", { link: "Try again", onClick: () => void revealRecovery() }, " and pick the same passkey."], ERR);
+      return;
+    }
+    bip39 = encodeRecoveryBip39(masterPrk);
+  } finally {
+    masterPrk.fill(0); // the BIP39 string now carries the code for display; drop the raw master-PRK bytes
+  }
   // Same mono-inset format as the share key, but word-break:normal so the phrase wraps at spaces (whole words).
   const msg = appShell();
   const intro = document.createElement("span"); msg.appendChild(intro);
@@ -1216,7 +1230,8 @@ function initChiz() {
 
 // ---- intro (v1 initMessage) ----
 // ---- update notice (a courtesy, NOT a security control) ----
-// FileKey is served fresh on every reload (network-first SW + must-revalidate caching), so this does
+// FileKey is served fresh on every reload (a network-first SW that revalidates every fetch, plus
+// Cache-Control: no-cache on its scripts; see sw.js and vercel.json), so this does
 // not gate updates; it just tells the user a newer build exists and shows what changed before they
 // reload into it. version.json is the single source for the user-facing version: imported above as
 // APP_VERSION (the version this bundle shipped as) and re-fetched here to spot a newer deploy.
