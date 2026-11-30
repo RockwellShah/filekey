@@ -1,6 +1,6 @@
 # 🔐 FileKey
 
-FileKey is an offline web app that lets you quickly encrypt and share files using passkeys. No accounts, no tracking, no cloud.
+FileKey encrypts your files with your passkey, on your own device. Use it in your browser or download it for desktop. No accounts, no tracking, no cloud.
 
 > 🛡️ **FileKey is free, open source, and privacy-first.** Live at **[filekey.app](https://filekey.app)**.
 
@@ -15,7 +15,7 @@ FileKey is an offline web app that lets you quickly encrypt and share files usin
 - ✅ **Secure Sharing** – Encrypt a file to someone's Share Key, or post a "send me a file" link.
 - ✅ **Recovery Codes** – Optional offline recovery codes so you're never locked out.
 - ✅ **Folders & Large Files** – Encrypt whole folders and multi-gigabyte files easily.
-- ✅ **Offline** – Runs 100% in your browser, online or offline. Installable as a PWA.
+- ✅ **Offline** – Runs 100% offline. Installable as a PWA or desktop app.
 
 ---
 
@@ -29,7 +29,7 @@ FileKey is an offline web app that lets you quickly encrypt and share files usin
 
 ---
 
-### 👨‍💻 How to Use FileKey
+### 👨‍💻 How to Use FileKey on the Web
 
 1. **Create your FileKey**<br>
    Create a passkey stored in your password manager or security key (iCloud Keychain, Google Password Manager, 1Password, a YubiKey, etc.).
@@ -56,7 +56,7 @@ Download it at **[filekey.app/mac](https://filekey.app/mac/)** (macOS 15 or late
 
 ---
 
-### 💾 Supported Systems
+### 💾 Supported Systems for the Web
 
 FileKey needs a passkey provider that supports the WebAuthn **PRF extension**: a compatible password manager (Apple Passwords, Google Password Manager, 1Password, etc.) or a FIDO2 hardware security key (YubiKey 5 / Bio Series). Your browser and OS must also support WebAuthn + PRF. A non-exhaustive compatibility table:
 
