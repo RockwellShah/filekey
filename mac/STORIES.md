@@ -1146,7 +1146,7 @@ As someone who uses FileKey's menu, I can choose Lock Files… and pick files or
 - Accept: A chooser opens with FileKey in front, takes several files and folders, says "Choose files or folders to lock. Locked copies are saved next to them." and has the button Lock.
 - Accept: Choosing Lock starts one request from the menu, which asks for the passkey like any other; Cancel closes the chooser and nothing happens.
 - Accept: It isn't modal: Lock with FileKey from Finder still works while it's open, and the chooser stays open.
-- Tests: services: "Lock from Finder still works while the Lock Files chooser is open, and the chooser stays open" | services: "the items that open a window (Lock Files…, Unlock Files…, Create Passkey…, Logs, Check Passkey Match…, both Recovery Codes items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't" | services: "Lock Files… in the welcome window closes it and opens the chooser of files to lock" | services: "Lock Files… opens a chooser that says what to pick (its button says Lock; several files and folders), and a file and a folder it's answered with lock next to them after one key step"
+- Tests: services: "Lock from Finder still works while the Lock Files chooser is open, and the chooser stays open" | services: "the items that open a window (Lock Files…, Unlock Files…, Create Passkey…, Logs, Check Passkey Match…, both Recovery Codes items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't" | services: "Lock Files… opens a chooser that says what to pick (its button says Lock; several files and folders), and a file and a folder it's answered with lock next to them after one key step"
 - Gaps: The chooser is answered by a test-build hook that runs what its Lock button runs, not by a click.
 
 ### AP-08 Unlock Files… chooser
@@ -1405,25 +1405,19 @@ As someone who locks the screen, I can trust FileKey's windows to forget my file
 
 ### AP-41 A welcome window on the first launch
 As someone who just installed FileKey, I can read a welcome window a moment after the first launch so that I know where FileKey is and how to lock a file.
-- Accept: About a second after the first launch, "Welcome to FileKey" opens with the headline "Encrypt files with passkeys", says "We built FileKey to make it easy to protect your data with strong encryption.", then says to right-click a file and choose Lock with FileKey (or look under Services) or click the lock icon and choose Lock Files…, that locked copies end in .filekey next to the originals, and that a double-click unlocks one.
-- Accept: Its last line is "You'll set up a passkey when you first lock a file. Every lock and unlock asks for it." until FileKey has a passkey, then "Every lock and unlock asks for your passkey."
-- Accept: It has Lock Files… and OK (the default), and doesn't take the keyboard from the app in front unless FileKey was made the active app.
+- Accept: About a second after the first launch, a window opens, laid out as macOS's own welcome windows are: FileKey's icon on top, then "Welcome to FileKey" and "We built FileKey to make it easy to protect your data with strong encryption.", centered, with no title in the title bar.
+- Accept: Three rows follow, each with a symbol at its left: "Lock from Finder" over "Right-click any file and choose Lock with FileKey.", "Double-click to unlock" over "Your locked copy sits right next to the original.", and "Always in your menu bar" over "Click the lock at the top of your screen."
+- Accept: It has one button, Continue (the default), and doesn't take the keyboard from the app in front unless FileKey was made the active app.
 - Accept: It shows once: the next launch shows none.
 - Tests: services: "the first launch shows the welcome window a moment later (where FileKey is, how to lock and unlock), without taking the keyboard from the app in front when FileKey wasn't made the active app" | services: "...once only: the next launch shows no welcome window"
-- Gaps: The read-back checks the title, the buttons, the default and that it mentions Lock with FileKey, not the rest of the text or which last line shows; add the note to the welcome read-back and look with and without FKPasskeyReady (needs the app).
+- Gaps: The read-back checks the title, the button, the default, that the three rows show with their symbols and that it mentions Lock with FileKey, not the rest of the text or how it looks (looked at by hand in light and dark mode).
 
 ### AP-42 Getting to and out of the welcome window
-As someone who has the welcome window up, I can bring it back by opening FileKey and close it with OK so that I'm returned to what I was doing.
+As someone who has the welcome window up, I can bring it back by opening FileKey and close it with Continue so that I'm returned to what I was doing.
 - Accept: Opening FileKey again while it's up brings it forward with the keyboard, not the Logs window.
-- Accept: OK (or Return, or its close button) closes it, and the app that was in front before gets the keyboard back.
-- Tests: services: "...opening FileKey again while it's up brings it forward with the keyboard, not the Logs window" | services: "...and OK closes it and gives the keyboard back to the app that was in front before"
+- Accept: Continue (or Return, or its close button) closes it, and the app that was in front before gets the keyboard back.
+- Tests: services: "...opening FileKey again while it's up brings it forward with the keyboard, not the Logs window" | services: "...and Continue closes it and gives the keyboard back to the app that was in front before"
 - Gaps: Return and the close button aren't tried (README); a test-build close of the window, then the hand-back event (needs the app).
-
-### AP-43 Lock Files… in the welcome window
-As someone who is ready to try FileKey, I can press Lock Files… in the welcome window so that I go straight to choosing files.
-- Accept: It closes the welcome window and opens the chooser of files to lock.
-- Tests: services: "Lock Files… in the welcome window closes it and opens the chooser of files to lock"
-- Gaps: none
 
 ### AP-44 No welcome when the launch has something to do
 As someone who starts FileKey for the first time by locking or opening a file, I can have that request go ahead with no welcome window so that my file just locks or unlocks.
