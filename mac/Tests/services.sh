@@ -169,8 +169,12 @@ background() {
   "$PS" --post-now "$BID.background" > /dev/null
   wait_for '[ "$(events "inactive")" -gt $n ]' 6
 }
+# LaunchServices still lists an app for a moment after its process has ended, and an open in that moment goes to
+# the app that's gone (error -600), so nothing launches: before launching it again, wait for that to clear too.
+ls_gone() { [ -z "$(lsappinfo find bundleid="$BID" 2> /dev/null)" ]; }
 quit_app() {
   if running; then "$PS" --post-now "$BID.quit" > /dev/null; wait_for '! running' 15 || pkill -x FileKeyTest; fi
+  wait_for ls_gone 5
 }
 # Remove temp folders the ledger still lists (only real folders named the way FileKey names them) before its
 # Application Support folder is deleted, so a failed run can't leave plaintext behind with no record of it.
@@ -2268,6 +2272,7 @@ if wait_for 'started unlock $before' 10; then
   paths="$(ledger_paths)"
   pkill -9 -x FileKeyTest
   wait_for '! running' 5
+  wait_for ls_gone 5
   check '! running && [ -z "$paths" ] && [ "$(ledger_count)" = 0 ] && only_in "$W/crash" big.bin.filekey' \
     "a crash in the middle of an unlock on a disk that clones files leaves nothing: what it wrote had no name yet, and the ledger is empty"
   sweeps=$(events "sweep ")
@@ -2286,6 +2291,7 @@ if wait_for 'started unlock $before' 10; then
   paths="$(ledger_paths)"
   pkill -9 -x FileKeyTest
   wait_for '! running' 5
+  wait_for ls_gone 5
   check '! running && [ -n "$paths" ] && ! all_gone "$paths" && [ ! -e "$W/crash/big.bin" ]' \
     "a crash in the middle of an unlock on a disk that doesn't clone files leaves half-written plaintext in a temp folder, recorded in the ledger"
   sweeps=$(events "sweep ")
@@ -2424,10 +2430,11 @@ if [ $used = yes ] && ! eval "$BACK_OK"; then skip "the Mac was in use, so only 
 pkill -x FileKeyTestCover
 # Once only.
 n=$(events "welcome")
-first_launch again
+first_launch again; launched=$?
 sleep 2
-check '[ "$(events "welcome")" = $n ] && welcomed_set' \
-  "...once only: the next launch shows no welcome window"
+check '[ $launched = 0 ] && [ "$(events "welcome")" = $n ] && welcomed_set' \
+  "...once only: the next launch shows no welcome window" \
+  "launched=$launched"
 # A first launch that comes to open a locked file (a double-click on it) is about that file: no welcome window,
 # then or later.
 mkdir -p "$W/wl" && cp "$W/$NAME.filekey" "$W/wl/"
