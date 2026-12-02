@@ -169,8 +169,12 @@ background() {
   "$PS" --post-now "$BID.background" > /dev/null
   wait_for '[ "$(events "inactive")" -gt $n ]' 6
 }
+# LaunchServices still lists an app for a moment after its process has ended, and an open in that moment goes to
+# the app that's gone (error -600), so nothing launches: before launching it again, wait for that to clear too.
+ls_gone() { [ -z "$(lsappinfo find bundleid="$BID" 2> /dev/null)" ]; }
 quit_app() {
   if running; then "$PS" --post-now "$BID.quit" > /dev/null; wait_for '! running' 15 || pkill -x FileKeyTest; fi
+  wait_for ls_gone 5
 }
 # Remove temp folders the ledger still lists (only real folders named the way FileKey names them) before its
 # Application Support folder is deleted, so a failed run can't leave plaintext behind with no record of it.
@@ -2268,6 +2272,7 @@ if wait_for 'started unlock $before' 10; then
   paths="$(ledger_paths)"
   pkill -9 -x FileKeyTest
   wait_for '! running' 5
+  wait_for ls_gone 5
   check '! running && [ -z "$paths" ] && [ "$(ledger_count)" = 0 ] && only_in "$W/crash" big.bin.filekey' \
     "a crash in the middle of an unlock on a disk that clones files leaves nothing: what it wrote had no name yet, and the ledger is empty"
   sweeps=$(events "sweep ")
@@ -2286,6 +2291,7 @@ if wait_for 'started unlock $before' 10; then
   paths="$(ledger_paths)"
   pkill -9 -x FileKeyTest
   wait_for '! running' 5
+  wait_for ls_gone 5
   check '! running && [ -n "$paths" ] && ! all_gone "$paths" && [ ! -e "$W/crash/big.bin" ]' \
     "a crash in the middle of an unlock on a disk that doesn't clone files leaves half-written plaintext in a temp folder, recorded in the ledger"
   sweeps=$(events "sweep ")
@@ -2374,7 +2380,7 @@ echo "== the welcome window on the first launch"
 defaults delete "$BID" FKTestSlowMs > /dev/null 2>&1
 welcomed_set() { [ "$(defaults read "$BID" FKWelcomed 2> /dev/null)" = 1 ]; }
 wwin() { if [ -n "${1:-}" ]; then post_with welcome-window "$1" "welcome-window-shows"; else post_and_wait welcome-window "welcome-window-shows"; fi; latest "welcome-window-shows "; }
-WELCOME="visible=yes | title=Welcome to FileKey | state=welcome | buttons=Lock Files…,OK | default=OK | enabled=yes | closable=yes | fits=yes | gap=20"
+WELCOME="visible=yes | title=Welcome to FileKey | state=welcome | buttons=Continue | default=Continue | enabled=yes | closable=yes | fits=yes | gap=30 | rows=3 | symbols=3"
 # Quit FileKey and launch it again, in the background, as on a first launch (the note cleared first, unless $1 is
 # "again"); with a file in $2, open that as it launches, as a double-click on the file does. Waits for the launch.
 first_launch() {
@@ -2407,10 +2413,10 @@ used=no; [ "$(idle_s)" -lt $((SECONDS - began)) ] && used=yes
 check '[ "${now%% | title=*}" = "visible=yes" ] && [ "$(events "logs-window shown")" = $logs ] && { [ $front = 0 ] || [ $used = yes ]; }' \
   "...opening FileKey again while it's up brings it forward with the keyboard, not the Logs window" \
   "now=$now front=$front used=$used front_app=$(front_app)"
-# OK closes it, and the app that was in front before FileKey came forward gets the keyboard back. A click in
+# Continue closes it, and the app that was in front before FileKey came forward gets the keyboard back. A click in
 # another app meanwhile takes the keyboard there instead; then FileKey not keeping it is all that can be checked.
 backs=$(events "front handed-back ok=yes")
-post_with welcome-press "OK" "test-welcome-press pressed="; pressed=$(latest "test-welcome-press pressed=")
+post_with welcome-press "Continue" "test-welcome-press pressed="; pressed=$(latest "test-welcome-press pressed=")
 wait_for '[ "$(latest "welcome-window closed by=")" = ok ]' 3; closed=$?
 wait_for '[ "$(events "front handed-back ok=yes")" -gt $backs ]' 2; handed=$?
 wait_for 'front_is "$COVER_BID"' 3; returned=$?
@@ -2418,16 +2424,17 @@ after=$(wwin)
 BACK_OK='[ $covered = 0 ] && [ $handed = 0 ] && [ $returned = 0 ]'
 used=no; [ "$(idle_s)" -lt $((SECONDS - began)) ] && used=yes
 check '[ "$pressed" = yes ] && [ $closed = 0 ] && [ "${after%% | title=*}" = "visible=no" ] && { eval "$BACK_OK" || { [ $used = yes ] && ! in_front; }; }' \
-  "...and OK closes it and gives the keyboard back to the app that was in front before" \
+  "...and Continue closes it and gives the keyboard back to the app that was in front before" \
   "pressed=$pressed closed=$closed after=$after covered=$covered handed=$handed returned=$returned used=$used front=$(front_app)"
 if [ $used = yes ] && ! eval "$BACK_OK"; then skip "the Mac was in use, so only FileKey not keeping the keyboard was checked"; fi
 pkill -x FileKeyTestCover
 # Once only.
 n=$(events "welcome")
-first_launch again
+first_launch again; launched=$?
 sleep 2
-check '[ "$(events "welcome")" = $n ] && welcomed_set' \
-  "...once only: the next launch shows no welcome window"
+check '[ $launched = 0 ] && [ "$(events "welcome")" = $n ] && welcomed_set' \
+  "...once only: the next launch shows no welcome window" \
+  "launched=$launched"
 # A first launch that comes to open a locked file (a double-click on it) is about that file: no welcome window,
 # then or later.
 mkdir -p "$W/wl" && cp "$W/$NAME.filekey" "$W/wl/"
@@ -2454,17 +2461,6 @@ sleep 1.5
 check '[ $rc = 0 ] && [ "$(events "launched")" = $((launches + 1)) ] && [ "$(events "key via=")" = $((vias + 1)) ] && [ "$(events "key-dropped")" = $((drops + 1)) ] && [ "$(events "welcome skipped for=")" = $((skips + 1)) ] && [ "$(events "welcome")" = $((n + 1)) ] && welcomed_set' \
   "a first launch for a lock from Finder (the request starts FileKey) shows no welcome window: the lock just goes on ($(latest "welcome skipped "))" \
   "rc=$rc launched=$(( $(events "launched") - launches )) keys=$(( $(events "key via=") - vias )) freed=$(( $(events "key-dropped") - drops )) welcome=$(grep -o "event welcome.*" "$W/events.log" | tail -n +$((n + 1)) | cut -c1-60 | tr '\n' ';')"
-# Lock Files… there closes it and opens the chooser.
-shown=$(events "welcome-window shown state=welcome"); choosers=$(events "chooser mode=lock")
-first_launch
-welcome_up $shown; up=$?
-post_with welcome-press "Lock Files…" "test-welcome-press pressed="; pressed=$(latest "test-welcome-press pressed=")
-wait_for '[ "$(events "chooser mode=lock")" -gt $choosers ]' 3; opened=$?
-by=$(latest "welcome-window closed by=")
-post_and_wait choose-close "test-close-chooser open="; was=$(latest "test-close-chooser open=")
-check '[ $up = 0 ] && [ "$pressed" = yes ] && [ $opened = 0 ] && [ "$by" = lock-files ] && [ "$was" = lock ]' \
-  "Lock Files… in the welcome window closes it and opens the chooser of files to lock" \
-  "up=$up pressed=$pressed opened=$opened by=$by was=$was"
 # A lock from Finder while it's up closes it (that person has found their way), and the lock goes on as usual.
 mkdir -p "$W/wr" && cp "$W/$NAME" "$W/wr/"
 shown=$(events "welcome-window shown state=welcome"); setups=$(events "setup-window shown")

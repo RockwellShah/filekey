@@ -351,9 +351,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         welcomeWindow.closed = { [weak self] how in
             guard let self else { return }
             self.event("welcome-window closed by=\(how)")
-            // Closed by the person (OK, or its close button), it gives the keyboard back to the app they were in,
-            // as FileKey's other windows do. Not for Lock Files…, whose chooser opens next, nor when a request
-            // closes it (that one wants FileKey in front for its sheet), nor for quitting.
+            // Closed by the person (Continue, or its close button), it gives the keyboard back to the app they were
+            // in, as FileKey's other windows do. Not when a request closes it (that one wants FileKey in front for
+            // its sheet), nor for quitting.
             if ["ok", "close"].contains(how) { self.handBackFront() }
         }
         recoveryClipboard.ended = { [weak self] what in
@@ -1126,26 +1126,26 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !busy else { return skipWelcome(for: "busy") }
         UserDefaults.standard.set(true, forKey: "FKWelcomed")
         event("welcome active=\(NSApp.isActive ? "yes" : "no")")
-        switch await welcomeWindow.ask(welcomeScreen()) {
-        case .lockFiles:
-            welcomeWindow.close(by: "lock-files")
-            chooseFilesToLock()
-        case .ok:
+        if await welcomeWindow.ask(welcomeScreen()) == .ok {
             welcomeWindow.close(by: "ok")
-        default:
-            break // closed already: its close button, a request, or quitting
-        }
+        } // otherwise closed already: its close button, a request, or quitting
     }
 
-    /// The welcome window's one screen. Plain words: it's the first thing someone new to FileKey reads.
+    /// The welcome window's one screen, laid out as macOS's own welcome windows are. Plain words: it's the first
+    /// thing someone new to FileKey reads. Under what FileKey is for, a row each for locking, unlocking and where
+    /// FileKey is (otherwise a launch shows only a menu bar icon).
     private func welcomeScreen() -> PasskeySetupWindow.Screen {
         .init(state: "welcome", title: "Welcome to FileKey",
-              headline: "Encrypt files with passkeys",
-              detail: "Right-click a file in Finder and choose Lock with FileKey. If you don't see it, look under Services. Or click the lock icon in the menu bar and choose Lock Files…\n\nLocked copies end in .filekey and are saved next to the originals. Double-click a locked copy to unlock it.",
-              note: passkeyReady ? "Every lock and unlock asks for your passkey."
-                  : "You'll set up a passkey when you first lock a file. Every lock and unlock asks for it.",
-              buttons: [.init(title: "Lock Files…", choice: .lockFiles),
-                        .init(title: "OK", choice: .ok, role: .preferred)])
+              headline: "Welcome to FileKey",
+              detail: "We built FileKey to make it easy to protect your data with strong encryption.",
+              buttons: [.init(title: "Continue", choice: .ok, role: .preferred)],
+              centered: true,
+              rows: [.init(symbol: "lock.doc", title: "Lock from Finder",
+                           text: "Right-click any file and choose Lock with FileKey."),
+                     .init(symbol: "cursorarrow.click.2", title: "Double-click to unlock",
+                           text: "Your locked copy sits right next to the original."),
+                     .init(symbol: "menubar.arrow.up.rectangle", title: "Always in your menu bar",
+                           text: "Click the lock at the top of your screen.")])
     }
 
     // MARK: Passkey setup

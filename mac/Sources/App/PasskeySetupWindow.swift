@@ -7,14 +7,14 @@
 //
 // The window shows what it's handed, one screen at a time, and says which button was pressed. AppController
 // decides what each screen says and what comes next. The welcome window on FileKey's first launch is another one
-// of these, with a screen of its own.
+// of these, with a screen of its own, laid out as macOS's own welcome windows are.
 import AppKit
 
 @MainActor
 final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     /// What a button means: what `ask` returns when it's pressed. Closing the window answers `.cancel`. The
-    /// welcome window's buttons are `lockFiles` and `ok`.
-    enum Choice: String { case create, existing, cancel, done, recovery, again, lockFiles = "lock-files", ok }
+    /// welcome window's one button (Continue) is `ok`.
+    enum Choice: String { case create, existing, cancel, done, recovery, again, ok }
 
     struct Button {
         /// `preferred` takes Return, `cancel` takes Escape, and `leading` sits at the left, apart from the rest.
@@ -39,6 +39,19 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         /// The passkey name box shows, under the text: the name a new passkey gets. It keeps what was typed from
         /// screen to screen (a new setup starts it again with `startName`), and `waiting` greys it out.
         var showsName = false
+        /// The welcome window's look rather than an alert's (see `centeredViews`): the icon on top, the headline
+        /// and the detail centered under it, then `rows`, and the buttons wide, in the middle. No note, and no
+        /// name box.
+        var centered = false
+        /// What a centered screen shows under its detail, one thing to know a row.
+        var rows: [Row] = []
+    }
+
+    /// A row of a centered screen: an SF Symbol in the accent color at the left of a bold line and a gray one.
+    struct Row {
+        let symbol: String
+        let title: String
+        let text: String
     }
 
     /// The most a passkey name can have, in characters: passkey pickers and password managers cut long ones short.
@@ -69,6 +82,15 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
     private let nameRow = NSStackView()
     private let buttonRow = NSStackView()
     private let body = NSStackView()
+    /// Where the body sits in the window, which it leaves while a centered screen shows.
+    private var bodyPins: [NSLayoutConstraint] = []
+    /// A centered screen's views, made for it, in the body's place.
+    private var centeredContent: NSView?
+    /// The text the screen shows, and a centered one's rows and how many of them have their symbol (for the
+    /// tests' read-back).
+    private var shownText: [String] = []
+    private var rowsShown = 0
+    private var symbolsShown = 0
 
     private static let width: CGFloat = 520
     private static let margin: CGFloat = 20
@@ -76,6 +98,14 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
     private static let gap: CGFloat = 16
     private static var inner: CGFloat { width - 2 * margin }
     private static var textWidth: CGFloat { inner - iconSize - gap }
+
+    /// A centered screen: its width, its margins (the one at the top is under the title bar, which shows no title
+    /// there), the width its text in gray under the headline wraps at, and the column its rows' symbols are
+    /// centered in.
+    private static let centeredWidth: CGFloat = 480
+    private static let centeredMargins = NSEdgeInsets(top: 2, left: 46, bottom: 30, right: 46)
+    private static let centeredDetailWidth: CGFloat = 340
+    private static let symbolColumn: CGFloat = 50
 
     override init() {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 200),
@@ -139,10 +169,12 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         window.contentView = root
         root.addSubview(body)
         for v in [body, top, text, icon, headline, detail, note, nameRow, nameLabel, nameField, buttonRow] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
-        NSLayoutConstraint.activate([
+        bodyPins = [
             body.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Self.margin),
             body.topAnchor.constraint(equalTo: root.topAnchor, constant: Self.margin),
             body.bottomAnchor.constraint(lessThanOrEqualTo: root.bottomAnchor, constant: -Self.margin),
+        ]
+        NSLayoutConstraint.activate(bodyPins + [
             body.widthAnchor.constraint(equalToConstant: Self.inner),
             icon.widthAnchor.constraint(equalToConstant: Self.iconSize),
             icon.heightAnchor.constraint(equalToConstant: Self.iconSize),
@@ -279,6 +311,10 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
 
     private func render(_ screen: Screen) {
         window.title = screen.title
+        // A centered screen's title bar shows no title (the headline under the icon says it), only the window's
+        // own background.
+        window.titleVisibility = screen.centered ? .hidden : .visible
+        window.titlebarAppearsTransparent = screen.centered
         headline.stringValue = screen.headline
         detail.stringValue = screen.detail
         detail.isHidden = screen.detail.isEmpty
@@ -290,38 +326,155 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         nameField.isEnabled = !screen.waiting
         window.standardWindowButton(.closeButton)?.isEnabled = !screen.waiting
 
-        // The buttons: the leading ones at the left, the rest at the right in the order given (the preferred one
-        // last, as macOS has it).
         for v in buttonRow.arrangedSubviews {
             buttonRow.removeArrangedSubview(v)
             v.removeFromSuperview()
         }
         buttons = []
-        func make(_ b: Button) -> NSButton {
-            let button = NSButton(title: b.title, target: self, action: #selector(pressed(_:)))
-            switch b.role {
-            case .preferred: button.keyEquivalent = "\r"
-            case .cancel: button.keyEquivalent = "\u{1b}"
-            case .plain, .leading: break
+        centeredContent?.removeFromSuperview()
+        centeredContent = nil
+        shownText = [screen.headline, screen.detail, screen.note]
+        rowsShown = 0
+        symbolsShown = 0
+        guard let root = window.contentView else { return }
+        let content: NSSize
+        if screen.centered {
+            body.removeFromSuperview()
+            let views = centeredViews(screen)
+            root.addSubview(views)
+            NSLayoutConstraint.activate([
+                views.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                views.topAnchor.constraint(equalTo: root.topAnchor),
+                views.widthAnchor.constraint(equalToConstant: Self.centeredWidth),
+            ])
+            centeredContent = views
+            views.layoutSubtreeIfNeeded()
+            content = NSSize(width: Self.centeredWidth, height: views.fittingSize.height)
+        } else {
+            if body.superview == nil {
+                root.addSubview(body)
+                NSLayoutConstraint.activate(bodyPins)
             }
-            button.isEnabled = !screen.waiting
-            buttons.append((button, b.choice))
-            return button
+            // The buttons: the leading ones at the left, the rest at the right in the order given (the preferred
+            // one last, as macOS has it).
+            for b in screen.buttons where b.role == .leading { buttonRow.addArrangedSubview(makeButton(b, waiting: screen.waiting)) }
+            let spacer = NSView()
+            spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+            buttonRow.addArrangedSubview(spacer)
+            for b in screen.buttons where b.role != .leading { buttonRow.addArrangedSubview(makeButton(b, waiting: screen.waiting)) }
+            // As tall as the body plus the margin above and below.
+            body.layoutSubtreeIfNeeded()
+            content = NSSize(width: Self.width, height: body.fittingSize.height + 2 * Self.margin)
         }
-        for b in screen.buttons where b.role == .leading { buttonRow.addArrangedSubview(make(b)) }
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        buttonRow.addArrangedSubview(spacer)
-        for b in screen.buttons where b.role != .leading { buttonRow.addArrangedSubview(make(b)) }
 
-        // As tall as the body plus the margin above and below, its top edge where it was.
-        body.layoutSubtreeIfNeeded()
-        let content = NSSize(width: Self.width, height: body.fittingSize.height + 2 * Self.margin)
+        // Its top edge and its middle where they were.
         var frame = window.frame
         let size = window.frameRect(forContentRect: NSRect(origin: .zero, size: content)).size
         frame.origin.y += frame.height - size.height
+        frame.origin.x += (frame.width - size.width) / 2
         frame.size = size
         window.setFrame(frame, display: true)
+    }
+
+    /// A button that answers `b.choice`, one of `buttons`. While `waiting`, it shows but can't be pressed.
+    private func makeButton(_ b: Button, waiting: Bool) -> NSButton {
+        let button = NSButton(title: b.title, target: self, action: #selector(pressed(_:)))
+        switch b.role {
+        case .preferred: button.keyEquivalent = "\r"
+        case .cancel: button.keyEquivalent = "\u{1b}"
+        case .plain, .leading: break
+        }
+        button.isEnabled = !waiting
+        buttons.append((button, b.choice))
+        return button
+    }
+
+    /// A centered screen's views, made for it, as macOS's own welcome windows have them: the app's icon on top, the
+    /// headline large and the detail in gray under it, both centered, then the rows (each a symbol in the accent
+    /// color, centered in a column of its own, at the left of a bold line and a gray one), and the buttons, wide,
+    /// in the middle under it all.
+    private func centeredViews(_ screen: Screen) -> NSView {
+        let m = Self.centeredMargins
+        let inner = Self.centeredWidth - m.left - m.right
+        let icon = NSImageView(image: NSApp.applicationIconImage)
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        let headline = NSTextField(labelWithString: screen.headline)
+        headline.font = .boldSystemFont(ofSize: 26)
+        let detail = Self.wrapping(screen.detail, font: .systemFont(ofSize: 13), width: Self.centeredDetailWidth)
+        detail.textColor = .secondaryLabelColor
+        detail.alignment = .center
+        detail.isHidden = screen.detail.isEmpty
+
+        let rows = NSStackView()
+        rows.orientation = .vertical
+        rows.alignment = .leading
+        rows.spacing = 20
+        rows.isHidden = screen.rows.isEmpty
+        for row in screen.rows {
+            let symbol = NSImageView()
+            symbol.image = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil)
+            symbol.symbolConfiguration = .init(pointSize: 30, weight: .regular)
+            symbol.contentTintColor = .controlAccentColor
+            // Only a picture of what the lines beside it say.
+            symbol.setAccessibilityElement(false)
+            let title = NSTextField(labelWithString: row.title)
+            title.font = .systemFont(ofSize: 13, weight: .semibold)
+            let text = Self.wrapping(row.text, font: .systemFont(ofSize: 13), width: inner - Self.symbolColumn - 14)
+            text.textColor = .secondaryLabelColor
+            let lines = NSStackView(views: [title, text])
+            lines.orientation = .vertical
+            lines.alignment = .leading
+            lines.spacing = 2
+            let line = NSStackView(views: [symbol, lines])
+            line.orientation = .horizontal
+            line.alignment = .centerY
+            line.spacing = 14
+            symbol.translatesAutoresizingMaskIntoConstraints = false
+            symbol.widthAnchor.constraint(equalToConstant: Self.symbolColumn).isActive = true
+            rows.addArrangedSubview(line)
+            shownText += [row.title, row.text]
+            rowsShown += 1
+            if symbol.image != nil { symbolsShown += 1 }
+        }
+
+        // One wide button, or a few side by side, as wide as they fit.
+        let wideButtons = NSStackView()
+        wideButtons.orientation = .horizontal
+        wideButtons.spacing = 12
+        let count = CGFloat(max(screen.buttons.count, 1))
+        let wide = min(250, (inner - wideButtons.spacing * (count - 1)) / count)
+        for b in screen.buttons {
+            let button = makeButton(b, waiting: screen.waiting)
+            button.controlSize = .large
+            button.translatesAutoresizingMaskIntoConstraints = false
+            button.widthAnchor.constraint(greaterThanOrEqualToConstant: wide).isActive = true
+            wideButtons.addArrangedSubview(button)
+        }
+
+        let views = NSStackView(views: [icon, headline, detail, rows, wideButtons])
+        views.orientation = .vertical
+        views.alignment = .centerX
+        views.spacing = 0
+        views.edgeInsets = m
+        views.setCustomSpacing(10, after: icon)
+        views.setCustomSpacing(8, after: headline)
+        views.setCustomSpacing(34, after: detail)
+        views.setCustomSpacing(32, after: rows)
+        for v in [views, icon, rows] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant: 72),
+            icon.heightAnchor.constraint(equalToConstant: 72),
+            rows.widthAnchor.constraint(equalToConstant: inner),
+        ])
+        return views
+    }
+
+    /// A label of `text` that wraps at `width`.
+    private static func wrapping(_ text: String, font: NSFont, width: CGFloat) -> NSTextField {
+        let label = NSTextField(wrappingLabelWithString: text)
+        label.font = font
+        label.preferredMaxLayoutWidth = width
+        return label
     }
 
     #if FILEKEY_TEST_HOOKS
@@ -329,7 +482,8 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
     /// such as `visible=yes | title=Set Up FileKey | state=choose | buttons=Use Existing Passkey,Cancel,Create
     /// Passkey | default=Create Passkey | enabled=yes | closable=yes | fits=yes | gap=20 | name=editable`. The name
     /// box shows as `name=editable` or `name=locked` (with `,typing` while it has the keyboard), and not at all
-    /// when it's hidden. With `mentions`, also whether its text has that in it.
+    /// when it's hidden. A centered screen adds its rows and how many have their symbol (`rows=3 | symbols=3`).
+    /// With `mentions`, also whether its text (its rows' too) has that in it.
     func shown(mentions: String?) -> String {
         let titles = buttons.map(\.button.title).joined(separator: ",")
         // The window's own default button (Return), which it keeps while a sheet is up. The button's
@@ -338,20 +492,24 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         let enabled = buttons.allSatisfy(\.button.isEnabled) ? "yes" : buttons.contains(where: \.button.isEnabled) ? "some" : "no"
         let closable = window.standardWindowButton(.closeButton)?.isEnabled == true ? "yes" : "no"
         var line = "visible=\(window.isVisible ? "yes" : "no") | title=\(window.title) | state=\(state.isEmpty ? "closed" : state) | buttons=\(titles) | default=\(preferred) | enabled=\(enabled) | closable=\(closable) | fits=\(fits ? "yes" : "no") | gap=\(bottomGap)"
-        if !nameRow.isHidden {
+        if centeredContent != nil { line += " | rows=\(rowsShown) | symbols=\(symbolsShown)" }
+        if centeredContent == nil, !nameRow.isHidden {
             line += " | name=\(nameField.isEnabled ? "editable" : "locked")\(nameField.currentEditor() != nil ? ",typing" : "")"
         }
         if let mentions, !mentions.isEmpty {
-            let all = [headline, detail, note].map(\.stringValue).joined(separator: "\n")
-            line += " | mentions=\(all.contains(mentions) ? "yes" : "no")"
+            line += " | mentions=\(shownText.joined(separator: "\n").contains(mentions) ? "yes" : "no")"
         }
         return line
     }
 
-    /// Whether the window shows all of the body.
+    /// Whether the window shows all of what it has: the body, or a centered screen's views.
     private var fits: Bool {
-        body.layoutSubtreeIfNeeded()
         let content = window.contentRect(forFrameRect: window.frame)
+        if let centeredContent {
+            centeredContent.layoutSubtreeIfNeeded()
+            return centeredContent.fittingSize.height <= content.height + 0.5
+        }
+        body.layoutSubtreeIfNeeded()
         return body.fittingSize.height + 2 * Self.margin <= content.height + 0.5
     }
 
