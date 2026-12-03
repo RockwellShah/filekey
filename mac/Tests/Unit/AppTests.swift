@@ -16,6 +16,7 @@ func appTests() {
     stopLineTests()
     updateTests()
     updatePageTests()
+    installTests()
     recoveryHintTests()
     recoveryDotsTests()
     recoveryClipboardTests()
@@ -196,6 +197,151 @@ private func updatePageTests() {
            ["http://filekey.app/mac/", "https://evilfilekey.app/", "https://filekey.app.example.com/", "https://user@filekey.app/",
             "https://example.com/?filekey.app", "javascript:alert(1)", "file:///Applications"].allSatisfy { page($0) == nil }
                && { if case .newer(let v) = UpdateCheck.judge(json(#"{"version": "0.2.0", "build": "20261201.0900", "url": "https://example.com/"}"#), currentBuild: "20261126.1346") { return v.page == UpdateCheck.defaultPage } else { return false } }())
+}
+
+// MARK: Install
+
+/// What a test waited for: set off the main thread, read on it once that's done.
+private final class Waited<T>: @unchecked Sendable { var result: Result<T, Error>? }
+
+/// Run `body` off the main thread (the checks run on it) and wait here for it to end.
+private func waitFor<T>(_ body: @escaping @Sendable () async throws -> T) -> Result<T, Error> {
+    let box = Waited<T>()
+    let done = DispatchSemaphore(value: 0)
+    Task.detached {
+        do { box.result = .success(try await body()) } catch { box.result = .failure(error) }
+        done.signal()
+    }
+    done.wait()
+    return box.result!
+}
+
+/// The InstallFailure code an install step failed with: nil if it didn't fail, "other" for another kind of error.
+private func installCode<T>(_ result: Result<T, Error>) -> String? {
+    guard case .failure(let error) = result else { return nil }
+    return (error as? InstallFailure)?.code ?? "other"
+}
+
+private func installCode(_ body: () throws -> Void) -> String? {
+    do {
+        try body()
+        return nil
+    } catch {
+        return (error as? InstallFailure)?.code ?? "other"
+    }
+}
+
+/// Where every disk on this Mac is mounted now.
+private func mountPoints() -> [String] {
+    var list: UnsafeMutablePointer<statfs>?
+    let n = getmntinfo(&list, MNT_NOWAIT)
+    guard n > 0, let list else { return [] }
+    return (0..<Int(n)).map { i in withUnsafeBytes(of: list[i].f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) } }
+}
+
+private func installTests() {
+    let hex = String(repeating: "aB", count: 32)
+    let listed = UpdateCheck.judge(json(#"{"version": "1.1", "build": "20261203.0900", "sha256": ""# + hex + #""}"#), currentBuild: "20261202.2059")
+    expect("AP-76", "latest.json's sha256 (64 hex digits, either case) is read, in lowercase, and the .dmg is FileKey.dmg beside latest.json",
+           listed == .newer(LatestVersion(version: "1.1", build: "20261203.0900", page: UpdateCheck.defaultPage, pageGiven: false, sha256: hex.lowercased()))
+               && UpdateInstall.dmgURL(beside: UpdateCheck.defaultURL) == URL(string: "https://filekey.app/mac/FileKey.dmg")!)
+    expect("AP-81", "...anything else there is left out, and with no sha256 FileKey offers Download instead of Install",
+           [String(hex.dropLast()), hex + "0", String(repeating: "g", count: 64), "", " " + String(hex.dropFirst())].allSatisfy { UpdateCheck.sha256Hex($0) == nil }
+               && UpdateInstall.blocker(sha256: nil, bundle: URL(fileURLWithPath: "/Applications/FileKey.app")) == "no-sha")
+    let place = UpdateInstall.placementProblem(bundlePath:readOnlyVolume:writable:)
+    expect("AP-81", "FileKey doesn't install where it can't replace itself: where macOS runs a downloaded app until it's moved, a read-only disk, or where this account can't write",
+           place("/private/var/folders/x/AppTranslocation/ABC/d/FileKey.app", false, { _ in true }) == "translocated"
+               && place("/Volumes/FileKey/FileKey.app", true, { _ in true }) == "read-only"
+               && place("/Applications/FileKey.app", false, { $0 != "/Applications" }) == "not-writable"
+               && place("/Applications/FileKey.app", false, { $0 != "/Applications/FileKey.app" }) == "not-writable"
+               && place("/Applications/FileKey.app", false, { _ in true }) == nil)
+    expect("AP-77", "an app that needs a newer macOS than this Mac's, or doesn't say which in a form FileKey can read, isn't installed",
+           UpdateInstall.runsOn("15.0") && UpdateInstall.runsOn("11") && UpdateInstall.runsOn("15.0.1") && !UpdateInstall.runsOn("99.0")
+               && !UpdateInstall.runsOn("15.0.0.1") && !UpdateInstall.runsOn("fifteen") && !UpdateInstall.runsOn(""))
+
+    // The swap, with two folders standing in for the installed copy and the new one.
+    let base = scratchFolder("swap")
+    let installed = base.appendingPathComponent("FileKey.app")
+    let new = base.appendingPathComponent("new/FileKey.app")
+    func mark(_ app: URL, _ text: String) {
+        try? FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        try? Data(text.utf8).write(to: app.appendingPathComponent("which"))
+    }
+    func which(_ app: URL) -> String { (try? String(contentsOf: app.appendingPathComponent("which"), encoding: .utf8)) ?? "none" }
+    mark(installed, "old")
+    mark(new, "new")
+    let old = try? UpdateInstall.swap(installed, with: new)
+    let missing = installCode { _ = try UpdateInstall.swap(installed, with: base.appendingPathComponent("gone/FileKey.app")) }
+    expect("AP-76", "the new version takes the installed copy's place in one step, and the old copy ends up where the new one was",
+           which(installed) == "new" && old == new && which(new) == "old")
+    expect("AP-81", "...and a swap that can't happen changes nothing", missing == "replace" && which(installed) == "new")
+
+    // The real thing: FileKey's own release .dmg, from the download page's folder.
+    guard let path = ProcessInfo.processInfo.environment["FK_UNIT_DMG"], let dmgData = FileManager.default.contents(atPath: path) else {
+        return expect("AP-77", "the release .dmg to check against (FK_UNIT_DMG) is there", false)
+    }
+    let dmg = URL(fileURLWithPath: path)
+    let digest = sha256(dmgData).hex
+    let got = waitFor { try await UpdateInstall.download(dmg, digest: digest) }
+    let wrong = waitFor { try await UpdateInstall.download(dmg, digest: String(repeating: "0", count: 64)) }
+    let big = waitFor { try await UpdateInstall.download(dmg, digest: digest, limit: 1024) }
+    let none = waitFor { try await UpdateInstall.download(dmg.deletingLastPathComponent().appendingPathComponent("missing.dmg"), digest: digest) }
+    expect("AP-76 AP-77", "a download is kept only if its SHA-256 is the one latest.json lists; one too big, or not there, is a failed download",
+           (try? got.get()) == dmgData && installCode(wrong) == "checksum" && installCode(big) == "download" && installCode(none) == "download")
+
+    let folder = scratchFolder("unpack")
+    var unpacked: URL?
+    let unpackCode = installCode { unpacked = try UpdateInstall.unpack(dmg, into: folder) }
+    guard let app = unpacked, unpackCode == nil else {
+        return expect("AP-77", "the app is copied out of the release .dmg (\(unpackCode ?? "?"))", false)
+    }
+    let info = Bundle(url: app)?.infoDictionary ?? [:]
+    let build = info["CFBundleVersion"] as? String ?? "?"
+    let version = info["CFBundleShortVersionString"] as? String ?? "?"
+    let left = (try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? []
+    expect("AP-77", "the app is copied out of the .dmg without the quarantine flag, and the .dmg is detached after, its mount point gone",
+           getxattr(app.path, "com.apple.quarantine", nil, 0, 0, 0) < 0 && !left.contains { $0.hasPrefix("FileKey-update-") }
+               && !mountPoints().contains { $0.contains("/FileKey-update-") })
+    func checked(_ app: URL, version: String = version, build: String = build, newerThan current: String = "20260101.0000") -> String? {
+        installCode { try UpdateInstall.check(app, version: version, build: build, newerThan: current) }
+    }
+    expect("AP-77", "FileKey's own release passes the check: its Developer ID, notarized by Apple, this app's ID, the very version and build listed, newer",
+           UpdateInstall.meets(app) && checked(app) == nil)
+    expect("AP-77", "...but not when it isn't the very version and build listed, or isn't newer than this copy",
+           checked(app, build: "20991231.2359") == "version" && checked(app, version: "9.9") == "version" && checked(app, newerThan: build) == "version")
+    // A copy changed after signing, and one signed again by someone else under the same name.
+    let changed = folder.appendingPathComponent("changed/FileKey.app")
+    let resigned = folder.appendingPathComponent("resigned/FileKey.app")
+    for copy in [changed, resigned] {
+        try? FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+        _ = UpdateInstall.run("/usr/bin/ditto", [app.path, copy.path])
+    }
+    if let handle = try? FileHandle(forWritingTo: changed.appendingPathComponent("Contents/Info.plist")) {
+        _ = try? handle.seekToEnd()
+        try? handle.write(contentsOf: Data("\n".utf8))
+        try? handle.close()
+    }
+    let signed = UpdateInstall.run("/usr/bin/codesign", ["--force", "--sign", "-", resigned.path])
+    expect("AP-77", "...nor a copy changed after it was signed, or signed again by anyone else (even under FileKey's name), nor another developer's app",
+           signed == 0 && checked(changed) == "signature" && checked(resigned) == "signature"
+               && !UpdateInstall.meets(URL(fileURLWithPath: "/System/Applications/Calculator.app")))
+    expect("AP-81", "a copy that isn't a FileKey release itself (a development build) never installs one; a release where it can be replaced does",
+           UpdateInstall.blocker(sha256: hex, bundle: resigned) == "not-release" && UpdateInstall.blocker(sha256: hex, bundle: app) == nil)
+
+    let near = scratchFolder("near")
+    var staged: UpdateInstall.Staged?
+    let stageCode = installCode { staged = try UpdateInstall.stage(dmgData, near: near, version: version, build: build, newerThan: "20260101.0000") }
+    let garbage = installCode { _ = try UpdateInstall.stage(Data("not a disk image".utf8), near: near, version: version, build: build, newerThan: "20260101.0000") }
+    var here = stat(), there = stat(), folderStat = stat()
+    let sameDisk = staged.map { stat(near.path, &here) == 0 && stat($0.app.path, &there) == 0 && here.st_dev == there.st_dev } ?? false
+    let privateFolder = staged.map { stat($0.folder.path, &folderStat) == 0 && folderStat.st_mode & 0o777 == 0o700 } ?? false
+    expect("AP-76 AP-77", "the checked app waits in a private temp folder on the installed copy's disk; a download that isn't a disk image with FileKey in it is unreadable",
+           stageCode == nil && staged.map { FileManager.default.fileExists(atPath: $0.app.appendingPathComponent("Contents/Info.plist").path) } == true
+               && sameDisk && privateFolder && garbage == "unreadable")
+    if let staged {
+        FileOps.removeScratch(staged.folder)
+        expect("AP-79", "...and that temp folder goes when the install stops", !FileManager.default.fileExists(atPath: staged.folder.path))
+    }
 }
 
 // MARK: Recovery codes

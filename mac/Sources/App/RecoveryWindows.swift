@@ -883,6 +883,9 @@ final class RecoveryClipboard {
 
     init(pasteboard: NSPasteboard) { self.pasteboard = pasteboard }
 
+    /// Whether a copy is on the clipboard still: not taken off yet, and nothing else copied over it.
+    var holdsCopy: Bool { copiedAt != nil && pasteboard.changeCount == copiedAt }
+
     /// Put `text` on the clipboard for `seconds`. False if it couldn't be put there (then nothing of it is).
     @discardableResult
     func copy(_ text: String, for seconds: Int) -> Bool {

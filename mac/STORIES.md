@@ -1450,7 +1450,7 @@ As someone who already started something in FileKey's first second, I can carry 
 
 ### AP-46 Only when asked, and only from filekey.app
 As someone who wants to know if there's a newer FileKey, I can choose Check for Updates… so that it asks filekey.app, and only then.
-- Accept: It runs only when chosen from the menu, never on its own.
+- Accept: It runs only when chosen from the menu, never on its own. Nothing is downloaded unless I then choose Install (AP-76).
 - Accept: It asks https://filekey.app/mac/latest.json once, with no cookies, no cache and the user agent "FileKey"; it follows redirects only within filekey.app, reads at most 64 KiB and gives up after 15 seconds.
 - Accept: The test build asks nothing online: it reads only a local file named with FKTestUpdateURL, and with none it says "This test build checks only a local file, named with FKTestUpdateURL."
 - Accept: Each answer is also a line in the Logs window: "FileKey 0.1.0 (build …) is up to date.", "FileKey 0.2.0 (build …) is available. You have 0.1.0 (build …)." or "Couldn't check for updates: " and the reason.
@@ -1466,12 +1466,12 @@ As someone who started a check, I can see it working and cancel it so that I'm n
 - Gaps: Cancel itself isn't pressed (the close button runs the same cancel), and the line under the headline isn't read back.
 
 ### AP-48 A newer version
-As someone who has an older build, I can find out a newer one is ready and go to its page so that I can update.
-- Accept: "A new version is available", with "Version 0.2.0 is ready to download. You have 0.1.0." (or "Build B is ready to download. You have build Y." when only the build differs), and Download and Not Now.
-- Accept: Download opens the download page in the browser: the file's url when it's https on filekey.app or one of its subdomains, otherwise https://filekey.app/mac/; FileKey downloads and installs nothing itself.
+As someone who has an older build, I can find out a newer one is ready and get it so that I can update.
+- Accept: "A new version is available", with Install and Not Now and "Version 0.2.0 is ready to install. You have 0.1.0." when FileKey can install it itself (AP-76), otherwise Download and Not Now and "Version 0.2.0 is ready to download. You have 0.1.0." (AP-81); "Build B is ready to install (or download). You have build Y." when only the build differs.
+- Accept: Download opens the download page in the browser: the file's url when it's https on filekey.app or one of its subdomains, otherwise https://filekey.app/mac/.
 - Accept: Builds (yyyymmdd.hhmm) are what's compared, not versions.
-- Tests: services: "a newer build: the window offers Download and Not Now, and a download page that isn't on filekey.app is ignored" | unit
-- Gaps: The line under the headline (either form) and Download opening the page aren't checked (the test build opens nothing); Tests/Unit's G-26 and G-27 checks cover UpdateCheck.judge, buildNumber and the page rule but aren't tagged AP-48 yet; adding that line to the update window's read-back would cover it (needs the app).
+- Tests: services: "a newer build with no SHA-256 listed for its .dmg: the window offers Download and Not Now, and a download page that isn't on filekey.app is ignored" | services: "with the .dmg's SHA-256 listed, the update window offers Install and Not Now" | unit
+- Gaps: Download opening the page isn't checked (the test build opens nothing).
 
 ### AP-49 Up to date
 As someone who is already on the newest build, I can check for updates so that I'm told I'm up to date.
@@ -1492,6 +1492,52 @@ As someone who has moved on while a check runs, I can count on the answer not ta
 - Accept: It isn't modal: Finder's Lock and Unlock keep working while it's open.
 - Tests: services: "the update window leaves its 20-point margin under the buttons for every answer ("
 - Gaps: Only the margin is checked; a Finder lock while it's open (as the chooser check does) and a read-back of whether it took the keyboard (needs the app).
+
+### AP-76 Install a new version from FileKey
+As someone told a new version is ready, I can choose Install so that FileKey updates itself and opens again, without my going to the website.
+- Accept: When filekey.app's latest.json gives the SHA-256 of the .dmg beside it and this copy can replace itself (AP-81), the update window offers Install and Not Now (AP-48).
+- Accept: Install shows "Installing FileKey X…" and "FileKey will reopen when it's done.", with a spinner and Cancel. It downloads https://filekey.app/mac/FileKey.dmg the way the check asks for latest.json (no cookies, no cache, the user agent "FileKey", redirects only within filekey.app), at most 64 MB, giving up after 10 minutes, and keeps it only if its SHA-256 is the one listed.
+- Accept: It opens the .dmg out of sight (read-only, not in Finder, nothing on it opened), copies the app out without the quarantine flag into a private temp folder on the same disk as this copy, puts the .dmg away, and checks the copy (AP-77).
+- Accept: The new version takes this copy's place in one step (the two swap places), so there's never a moment with no FileKey there. FileKey quits and opens again as the new version once this copy is gone (AP-80). The Logs window says "Installed FileKey X (build B). FileKey is reopening."
+- Tests: services: "with the .dmg's SHA-256 listed, the update window offers Install and Not Now" | services: "once the work is done, and not before, the new version takes FileKey's place, and FileKey quits and reopens as it" | unit | checklist: 16
+- Gaps: The test build installs a test build from local files; the download from filekey.app, a Developer ID release replacing itself in Applications and Open at Login carrying over are the check by hand (checklist 16). A disk that can't swap two folders in one step (FileKey renames twice instead) isn't tried.
+
+### AP-77 Only FileKey's own release
+As someone installing an update, I can trust that only a genuine FileKey release replaces my FileKey so that a changed or swapped download never gets in.
+- Accept: The app in the .dmg must be signed with FileKey's Developer ID (team PQV6T4HT58) as app.filekey.mac and notarized by Apple, with every part intact: all its architectures, its resources and anything nested in it, and no link leading out of it. A test build installs only test builds (app.filekey.mac.test).
+- Accept: It must be the very version and build latest.json lists, newer than this copy, and made for this Mac's macOS and processor.
+- Accept: Anything else stops the install with nothing changed and "Couldn't install the update", with Download and Not Now and one of: "The download didn't match the version filekey.app lists. Try again in a few minutes." (a SHA-256, version or build that doesn't match), "The download isn't signed by FileKey, so it wasn't installed.", "The download couldn't be opened. Try again in a few minutes." (not a disk image with FileKey in it), "Couldn't download it from filekey.app. Check your internet connection and try again." or "Something went wrong. Download the new version from filekey.app instead."; or, with OK only, "FileKey X needs macOS N or later." (or "FileKey X doesn't run on this Mac.").
+- Tests: services: "a download whose SHA-256 isn't the one listed, or whose app isn't the very version and build listed, isn't installed: the window says it didn't match, and offers Download" | services: "an app signed under another name, or changed after it was signed, isn't installed: the window says it isn't signed by FileKey" | services: "one that needs a newer macOS than this Mac's isn't installed, and the window says which, with OK" | services: "a download that isn't a disk image with the app in it, or that isn't there, isn't installed either; and none of these changes the app or leaves a temp folder" | unit
+- Gaps: The release rule is checked (Tests/Unit) against FileKey's real release .dmg, a copy changed after signing, a copy signed again ad hoc and Calculator, not against another developer's notarized app (none comes with macOS); an app for another processor only isn't tried, and "doesn't run on this Mac" and "Something went wrong" aren't read back.
+
+### AP-78 Install waits for work in progress
+As someone in the middle of locking or unlocking, I can choose Install anyway so that the update waits for FileKey to finish instead of cutting it off.
+- Accept: The new version is downloaded and checked right away, then waits while quitting would get in the way of something: work in progress or waiting its turn, a passkey sheet or the setup window, a chooser, the recovery code shown, on the clipboard or waiting to be typed in, or a report I haven't seen.
+- Accept: Meanwhile the window says "Installing FileKey X…" and "FileKey will reopen once it's done with what it's doing.", with a spinner and Cancel. Once nothing's left, it goes on by itself.
+- Tests: services: "with work in progress, the checked new version waits (the window says FileKey will reopen once it's done), and Cancel then removes it with nothing changed" | services: "once the work is done, and not before, the new version takes FileKey's place, and FileKey quits and reopens as it"
+- Gaps: Only a lock in progress is tried; the other things it waits for (a sheet, the recovery code shown or copied, a report) aren't.
+
+### AP-79 Cancel an install
+As someone who changed my mind, I can cancel an install so that nothing changes.
+- Accept: Cancel, or the window's close button, stops the install at any point before the swap and removes what was downloaded; quitting FileKey does too. Nothing changes until the swap, the last step, which happens all at once.
+- Accept: The Logs window says "Stopped installing the update. Nothing was changed."
+- Tests: services: "while it installs, the window says so, with a spinner and Cancel, and Cancel stops it with nothing changed" | services: "with work in progress, the checked new version waits (the window says FileKey will reopen once it's done), and Cancel then removes it with nothing changed" | unit
+- Gaps: The close button and quitting during an install aren't tried (they run the same cancel). A crash during one leaves its temp folder for the next launch's sweep, as for any work.
+
+### AP-80 After an update
+As someone whose FileKey just updated, I can see that it worked so that I know which version I have now.
+- Accept: The first launch after Install shows "FileKey is up to date" and "You now have version X (build B).", with OK, and the Logs window says "FileKey was updated to X (build B)."
+- Accept: The old copy, left in the temp folder, comes off macOS's list of apps before the new version opens, and the new version's launch sweep removes it.
+- Tests: services: "...says it's up to date, with the version and build it is now, and removes the old copy (and the temp folder it was left in) as it starts"
+- Gaps: That macOS forgot the old copy isn't checked, nor a first launch of a build other than the one installed (it says nothing).
+
+### AP-81 The download page when FileKey can't install it
+As someone whose FileKey can't replace itself, I can still get the new version so that I'm never stuck on an old one.
+- Accept: Download (the page, AP-48) is offered instead of Install when latest.json lists no SHA-256 for the .dmg, when this copy runs from where macOS runs a downloaded app until it's moved or from a read-only disk (a disk image), when this Mac account can't change it where it is, or when this copy isn't a FileKey release itself (a development build).
+- Accept: The Logs window says why: "To install updates from FileKey, move FileKey to your Applications folder and open it from there.", "This Mac account can't change FileKey where it is, so download the new version from filekey.app.", "This copy of FileKey isn't a release, so it can't install updates itself." or "This version is a download only. Get it from filekey.app."
+- Accept: A failed install offers Download too (AP-77), and so does one where FileKey couldn't put the new version in its place: "FileKey couldn't replace itself. Download the new version from filekey.app instead."
+- Tests: services: "with no SHA-256 listed, the window offers Download instead of Install" | unit
+- Gaps: In the app, only the missing SHA-256 is tried; the other reasons are unit checks (UpdateInstall.placementProblem and blocker), and the Logs lines aren't read back.
 
 ## The app: Contact Us
 

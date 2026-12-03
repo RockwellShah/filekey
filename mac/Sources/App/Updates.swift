@@ -1,21 +1,26 @@
 // Check for Updates…: only when the person chooses it, never on its own. One request for a small file on
 // filekey.app, sent with no cookies, no cache and a plain user agent (no version or system details), then a
-// small window that says what it found. Nothing is downloaded or installed: a newer FileKey comes from
-// filekey.app, by hand.
+// small window that says what it found. Nothing is downloaded unless the person then chooses Install
+// (UpdateInstall.swift), which downloads the new version from filekey.app and installs it only once it has checked
+// it's a FileKey release.
 import AppKit
 
 /// What filekey.app says the newest FileKey for Mac is. It publishes https://filekey.app/mac/latest.json:
 ///
-///     {"version": "0.1.0", "build": "20261201.0900", "url": "https://filekey.app/mac/"}
+///     {"version": "1.1", "build": "20261203.0900", "url": "https://filekey.app/mac/", "sha256": "<64 hex digits>"}
 ///
 /// `build` is the app's CFBundleVersion, yyyymmdd.hhmm, which only goes up, so it's what is compared;
 /// `version` is what people see. `url` (optional) is the download page, used only if it's on filekey.app.
+/// `sha256` (optional) is the SHA-256 of the .dmg beside the file (filekey.app/mac/FileKey.dmg): without it, there's
+/// nothing to check a download against, so FileKey offers the download page instead of installing.
 struct LatestVersion: Equatable {
     let version: String
     let build: String
     let page: URL
     /// Whether the page came from the file (otherwise it's the default download page).
     let pageGiven: Bool
+    /// The .dmg's SHA-256, in lowercase hex, if the file gives one.
+    var sha256: String? = nil
 }
 
 enum UpdateResult: Equatable {
@@ -33,19 +38,31 @@ enum UpdateCheck {
     /// The file is a few dozen bytes; anything much bigger isn't it.
     static let maxBytes = 64 * 1024
 
-    /// Ask `url` for the newest version and compare it with `currentBuild`.
-    static func fetch(from url: URL, currentBuild: String) async -> UpdateResult {
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 15)
+    /// A request with no cookies, no cache and the plain user agent "FileKey" (no version or system details), and
+    /// the session it goes through, which keeps nothing: Check for Updates asks for latest.json this way, and Install
+    /// downloads the .dmg this way.
+    static func plainRequest(_ url: URL, wait: TimeInterval) -> URLRequest {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: wait)
         request.setValue("FileKey", forHTTPHeaderField: "User-Agent")
+        return request
+    }
+
+    /// `total` limits the whole request, not just each wait for more data, so a server sending a byte at a time can't
+    /// keep the window waiting.
+    static func plainSession(total: TimeInterval) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
         config.urlCache = nil
         config.urlCredentialStorage = nil
-        // The whole check, not just each wait for more data, so a server sending a byte at a time can't keep
-        // the window checking.
-        config.timeoutIntervalForResource = 15
-        let session = URLSession(configuration: config)
+        config.timeoutIntervalForResource = total
+        return URLSession(configuration: config)
+    }
+
+    /// Ask `url` for the newest version and compare it with `currentBuild`.
+    static func fetch(from url: URL, currentBuild: String) async -> UpdateResult {
+        let request = plainRequest(url, wait: 15)
+        let session = plainSession(total: 15)
         // Once there's an answer (or a reason to stop reading), nothing more is downloaded.
         defer { session.invalidateAndCancel() }
         do {
@@ -78,10 +95,19 @@ enum UpdateCheck {
               let build = object["build"] as? String, let remote = buildNumber(build),
               let local = buildNumber(currentBuild) else { return .failed("unreadable") }
         guard remote > local else { return .current }
+        let sha256 = (object["sha256"] as? String).flatMap(sha256Hex)
         if let text = object["url"] as? String, let url = URL(string: text), isFileKeyPage(url) {
-            return .newer(LatestVersion(version: version, build: build, page: url, pageGiven: true))
+            return .newer(LatestVersion(version: version, build: build, page: url, pageGiven: true, sha256: sha256))
         }
-        return .newer(LatestVersion(version: version, build: build, page: defaultPage, pageGiven: false))
+        return .newer(LatestVersion(version: version, build: build, page: defaultPage, pageGiven: false, sha256: sha256))
+    }
+
+    /// A SHA-256 written as 64 hex digits (either case), in lowercase; nil for anything else.
+    static func sha256Hex(_ text: String) -> String? {
+        guard text.utf8.count == 64, text.unicodeScalars.allSatisfy({ ("0"..."9").contains($0) || ("a"..."f").contains($0) || ("A"..."F").contains($0) }) else {
+            return nil
+        }
+        return text.lowercased()
     }
 
     /// yyyymmdd.hhmm as two numbers, which compare in order; nil for anything else.
@@ -108,8 +134,8 @@ enum UpdateCheck {
     }
 }
 
-/// Follows a redirect only to FileKey's own site, so the answer always comes from filekey.app.
-private final class StayOnFileKey: NSObject, URLSessionTaskDelegate {
+/// Follows a redirect only to FileKey's own site, so the answer (and the download) always comes from filekey.app.
+final class StayOnFileKey: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? {
         guard let url = request.url, UpdateCheck.isFileKeyPage(url) else { return nil }
         return request
@@ -214,6 +240,11 @@ final class UpdateWindow: NSObject, NSWindowDelegate {
              primary: nil, secondary: ("Cancel", cancel), busy: true, takeKeyboard: true)
     }
 
+    /// While an install runs: a spinner and Cancel. It takes the keyboard only if FileKey is the app in front.
+    func showWorking(headline: String, detail: String, cancel: @escaping () -> Void) {
+        show(headline: headline, detail: detail, primary: nil, secondary: ("Cancel", cancel), busy: true, takeKeyboard: NSApp.isActive)
+    }
+
     /// What the check found, with one button (OK) or two (an action and a way out). If the person has gone to
     /// another app meanwhile, the window shows on top without taking the keyboard, so what they type there
     /// (Return, say) can't press its buttons.
@@ -281,11 +312,19 @@ final class UpdateWindow: NSObject, NSWindowDelegate {
 
     #if FILEKEY_TEST_HOOKS
     /// Test builds only: what the window shows, read back from its views, such as `visible=yes | headline=FileKey
-    /// is up to date | buttons=OK | spinner=no`.
+    /// is up to date | buttons=OK | spinner=no | gap=20 | detail=You have version 1.1 (build …).`, the line under the
+    /// headline last.
     var shown: String {
         let buttons = LogsWindow.buttonTitles(in: window.contentView).joined(separator: ",")
         let busy = spinner.isHiddenOrHasHiddenAncestor ? "no" : "yes"
-        return "visible=\(window.isVisible ? "yes" : "no") | headline=\(headline.stringValue) | buttons=\(buttons) | spinner=\(busy) | gap=\(bottomGap)"
+        return "visible=\(window.isVisible ? "yes" : "no") | headline=\(headline.stringValue) | buttons=\(buttons) | spinner=\(busy) | gap=\(bottomGap) | detail=\(detail.stringValue)"
+    }
+
+    /// Test builds only: press the shown button titled `title`, as a click would. False if none is shown.
+    func testPress(_ title: String) -> Bool {
+        guard window.isVisible, let button = [primary, secondary].first(where: { !$0.isHidden && $0.title == title }) else { return false }
+        button.performClick(nil)
+        return true
     }
 
     /// Test builds only: the space, in points, between the bottom of the buttons as they're drawn and the bottom

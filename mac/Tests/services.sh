@@ -11,7 +11,8 @@
 # work is done, and for what didn't happen, with OK), the menu (with the items that bring FileKey
 # to the front when picked), the Logs window (which locking
 # and unlocking never open), Check for Updates (from a local file only: a test build never asks filekey.app)
-# and Contact Us, Recovery Codes (the test key's code shown behind its warning, copied to a clipboard of the
+# and Install (a .dmg of the test build itself with a later build number, also from local files), and Contact Us,
+# Recovery Codes (the test key's code shown behind its warning, copied to a clipboard of the
 # test build's own and taken off again, and typed in to unlock), Stop and Quit stopping work in progress, a
 # screen lock clearing the logs, the launch sweep of temp folders a crash left behind, the welcome window on a
 # first launch, Open at Login (on by default; a stand-in plays the Mac's Login Items), and nothing kept on disk:
@@ -1064,14 +1065,17 @@ check '[ "${checking% | gap=*}" = "visible=yes | headline=Checking for updates�
 defaults delete "$BID" FKTestUpdateURL
 check '[ "$r0" = "failed reason=test-no-url" ]' \
   "Check for Updates in a test build never asks filekey.app: with no local file named, it has nothing to check"
-check '[ "$r1" = "newer page=given" ] && [ "${s1% | gap=*}" = "visible=yes | headline=A new version is available | buttons=Not Now,Download | spinner=no" ] && [ "$r2" = "newer page=default" ]' \
-  "a newer build: the window offers Download and Not Now, and a download page that isn't on filekey.app is ignored"
-check '[ "$r3" = "current" ] && [ "${s3% | gap=*}" = "visible=yes | headline=FileKey is up to date | buttons=OK | spinner=no" ] && [ "$r7" = "current" ]' \
-  "an older build listed, or this very build: FileKey is up to date"
+check '[ "$r1" = "newer page=given install=no-sha" ] && [ "${s1% | gap=*}" = "visible=yes | headline=A new version is available | buttons=Not Now,Download | spinner=no" ] && [ "${s1##*| detail=}" = "Version 0.1.0 is ready to download. You have $app_version." ] && [ "$r2" = "newer page=default install=no-sha" ]' \
+  "a newer build with no SHA-256 listed for its .dmg: the window offers Download and Not Now, and a download page that isn't on filekey.app is ignored" \
+  "r1=$r1 r2=$r2 s1=$s1"
+app_build=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Contents/Info.plist")
+check '[ "$r3" = "current" ] && [ "${s3% | gap=*}" = "visible=yes | headline=FileKey is up to date | buttons=OK | spinner=no" ] && [ "${s3##*| detail=}" = "You have version $app_version (build $app_build)." ] && [ "$r7" = "current" ]' \
+  "an older build listed, or this very build: FileKey is up to date" "s3=$s3"
 # Measured in the window itself, from the bottom of the buttons as drawn to the bottom of what the window shows
 # (the window once came out short and left them on its edge, with no space at all).
-check '[ "${s1##*| gap=}" = 20 ] && [ "${s3##*| gap=}" = 20 ] && [ "${s4##*| gap=}" = 20 ]' \
-  "the update window leaves its 20-point margin under the buttons for every answer (${s1##*| gap=} ${s3##*| gap=} ${s4##*| gap=})"
+gap_of() { local g=${1##*| gap=}; echo "${g%% | *}"; }
+check '[ "$(gap_of "$s1")" = 20 ] && [ "$(gap_of "$s3")" = 20 ] && [ "$(gap_of "$s4")" = 20 ]' \
+  "the update window leaves its 20-point margin under the buttons for every answer ($(gap_of "$s1") $(gap_of "$s3") $(gap_of "$s4"))"
 check '[ "$r4" = "failed reason=no-info" ] && [ "$r5" = "failed reason=unreadable" ] && [ "$r6" = "failed reason=unreadable" ]' \
   "nothing listed says so; a broken file, or one whose version has a direction-changing character, isn't read"
 post_and_wait contact "contact url="
@@ -2539,6 +2543,170 @@ check '[ "$failed" = "from=off state=off failed=test#1" ] && [ "$(login_item)" =
   "failed=$failed item=$(login_item) shown=$(( $(events "logs-window shown") - shown )) said=$said"
 # That Logs window was asked for, by the pick.
 LOGS_ASKED=$(( ${LOGS_ASKED:-0} + $(events "logs-window shown") - shown ))
+
+echo "== Install"
+# Install, which Check for Updates offers when latest.json gives the SHA-256 of the .dmg beside it and this copy can
+# replace itself. A test build reads only local files (FKTestUpdateURL, and the FileKey.dmg beside it) and installs
+# only test builds (signed ad hoc as app.filekey.mac.test), so the new version here is this test build with a later
+# build number, in a .dmg made the way release.sh makes one.
+I="$W/inst"
+mkdir -p "$I"
+OLD_BUILD=$(plist CFBundleVersion)
+NEW_BUILD=20991231.2359
+# make_dmg <name> <build> [other-id | changed | new-macos]: a copy of the test build with that build number, signed ad
+# hoc, in $I/<name>/FileKey.dmg; or signed under another identifier, changed after signing, or needing macOS 99.
+make_dmg() {
+  local d="$I/$1" s="$I/$1-stage" a
+  rm -rf "$d" "$s" && mkdir -p "$d" "$s"
+  a="$s/FileKey Test.app"
+  ditto "$APP" "$a"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $2" "$a/Contents/Info.plist"
+  if [ "${3:-}" = new-macos ]; then /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 99.0" "$a/Contents/Info.plist"; fi
+  if [ "${3:-}" = other-id ]; then
+    codesign --force --sign - --identifier app.filekey.mac.other "$a" 2> /dev/null
+  else
+    codesign --force --sign - "$a" 2> /dev/null
+  fi
+  if [ "${3:-}" = changed ]; then printf '\n' >> "$a/Contents/Info.plist"; fi
+  ln -s /Applications "$s/Applications"
+  hdiutil create -quiet -fs HFS+ -format UDZO -volname FileKey -srcfolder "$s" "$d/FileKey.dmg"
+  rm -rf "$s"
+}
+# feed <name> <build> [sha256 | none] [version]: latest.json beside $I/<name>/FileKey.dmg, listing this version (or
+# the one given) at that build with the .dmg's SHA-256 (or the one given, or none), named for Check for Updates.
+feed() {
+  local sum=${3:-} version=${4:-$app_version}
+  mkdir -p "$I/$1"
+  if [ -z "$sum" ]; then sum=$(shasum -a 256 "$I/$1/FileKey.dmg" | cut -c1-64); fi
+  if [ "$sum" = none ]; then
+    printf '{"version":"%s","build":"%s","url":"https://filekey.app/mac/"}\n' "$version" "$2" > "$I/$1/latest.json"
+  else
+    printf '{"version":"%s","build":"%s","url":"https://filekey.app/mac/","sha256":"%s"}\n' "$version" "$2" "$sum" > "$I/$1/latest.json"
+  fi
+  defaults write "$BID" FKTestUpdateURL "file://$I/$1/latest.json"
+}
+# Check for Updates, leaving its window up: offered is its answer, offer_shown the window.
+offer() {
+  offered=none; offer_shown=none
+  if post_and_wait check-updates "update-check result="; then
+    offered=$(latest "update-check result="); offer_shown=$(latest "update-window ")
+  fi
+}
+# press_update <button> <seconds> <event>: press the update window's button, and wait that long for the event after it:
+# ended is what that event says, ended_shown the window then.
+press_update() {
+  local ev=$3 n; n=$(events "$ev")
+  "$PS" --post-with "$BID.update-press" "$1" > /dev/null
+  ended=none; ended_shown=none
+  if wait_for '[ "$(events "$ev")" -gt $n ]' "$2"; then ended=$(latest "$ev"); ended_shown=$(latest "update-window "); fi
+}
+# try_install <name> <build> [sha256] [version]: offer what feed lists, press Install, and see how it ends.
+try_install() {
+  feed "$@"
+  offer
+  press_update Install 30 "update-install result="
+  post_and_wait close-updates "test-close-updates open="
+}
+make_dmg good "$NEW_BUILD"
+feed good "$NEW_BUILD"
+offer
+post_and_wait close-updates "test-close-updates open=yes"
+check '[ "$offered" = "newer page=given install=yes" ] && [ "${offer_shown% | gap=*}" = "visible=yes | headline=A new version is available | buttons=Not Now,Install | spinner=no" ] && [ "${offer_shown##*| detail=}" = "Build $NEW_BUILD is ready to install. You have build $OLD_BUILD." ]' \
+  "with the .dmg's SHA-256 listed, the update window offers Install and Not Now" "offered=$offered shown=$offer_shown"
+FAILED="visible=yes | headline=Couldn't install the update | buttons=Not Now,Download | spinner=no"
+MISMATCH="The download didn't match the version filekey.app lists. Try again in a few minutes."
+UNSIGNED="The download isn't signed by FileKey, so it wasn't installed."
+ledger_before=$(ledger_count); results=$(events "update-install result=")
+try_install good "$NEW_BUILD" "$(printf '0%.0s' {1..64})"
+f_sum=$ended; s_sum=$ended_shown
+try_install good 20991231.2358
+f_build=$ended
+try_install good "$NEW_BUILD" "" 9.9
+f_version=$ended
+make_dmg other "$NEW_BUILD" other-id
+try_install other "$NEW_BUILD"
+f_other=$ended; s_other=$ended_shown
+make_dmg changed "$NEW_BUILD" changed
+try_install changed "$NEW_BUILD"
+f_changed=$ended
+make_dmg macos "$NEW_BUILD" new-macos
+try_install macos "$NEW_BUILD"
+f_macos=$ended; s_macos=$ended_shown
+mkdir -p "$I/junk" && echo 'not a disk image' > "$I/junk/FileKey.dmg"
+try_install junk "$NEW_BUILD"
+f_junk=$ended
+try_install nodmg "$NEW_BUILD" "$(printf 'a%.0s' {1..64})"
+f_nodmg=$ended
+feed good "$NEW_BUILD" none
+offer
+post_and_wait close-updates "test-close-updates open=yes"
+check '[ "$f_sum" = "failed reason=checksum" ] && [ "${s_sum% | gap=*}" = "$FAILED" ] && [ "${s_sum##*| detail=}" = "$MISMATCH" ] && [ "$f_build" = "failed reason=version" ] && [ "$f_version" = "failed reason=version" ]' \
+  "a download whose SHA-256 isn't the one listed, or whose app isn't the very version and build listed, isn't installed: the window says it didn't match, and offers Download" \
+  "sum=$f_sum build=$f_build version=$f_version shown=$s_sum"
+check '[ "$f_other" = "failed reason=signature" ] && [ "${s_other% | gap=*}" = "$FAILED" ] && [ "${s_other##*| detail=}" = "$UNSIGNED" ] && [ "$f_changed" = "failed reason=signature" ]' \
+  "an app signed under another name, or changed after it was signed, isn't installed: the window says it isn't signed by FileKey" \
+  "other=$f_other changed=$f_changed shown=$s_other"
+check '[ "$f_macos" = "failed reason=system" ] && [ "${s_macos% | gap=*}" = "visible=yes | headline=Couldn'"'"'t install the update | buttons=OK | spinner=no" ] && [ "${s_macos##*| detail=}" = "FileKey $app_version needs macOS 99.0 or later." ]' \
+  "one that needs a newer macOS than this Mac's isn't installed, and the window says which, with OK" "macos=$f_macos shown=$s_macos"
+check '[ "$f_junk" = "failed reason=unreadable" ] && [ "$f_nodmg" = "failed reason=download" ] && [ "$(events "update-install result=")" = $((results + 8)) ] && [ "$(events "update-install result=installed")" = 0 ] && [ "$(plist CFBundleVersion)" = "$OLD_BUILD" ] && [ "$(ledger_count)" = "$ledger_before" ] && running' \
+  "a download that isn't a disk image with the app in it, or that isn't there, isn't installed either; and none of these changes the app or leaves a temp folder" \
+  "junk=$f_junk nodmg=$f_nodmg results=$(( $(events "update-install result=") - results )) build=$(plist CFBundleVersion) ledger=$ledger_before/$(ledger_count)"
+check '[ "$offered" = "newer page=given install=no-sha" ] && [ "${offer_shown% | gap=*}" = "visible=yes | headline=A new version is available | buttons=Not Now,Download | spinner=no" ] && [ "${offer_shown##*| detail=}" = "Build $NEW_BUILD is ready to download. You have build $OLD_BUILD." ]' \
+  "with no SHA-256 listed, the window offers Download instead of Install" "offered=$offered shown=$offer_shown"
+# One that takes its time (FKTestInstallDelayMs): the window says it's installing, with a spinner and Cancel, and
+# Cancel stops it, with nothing changed and nothing after.
+feed good "$NEW_BUILD"
+defaults write "$BID" FKTestInstallDelayMs -int 3000
+results=$(events "update-install result=")
+offer
+press_update Install 5 "update-install started"
+working=$ended_shown
+press_update Cancel 5 "update-install result="
+cancelled=$ended
+sleep 3.5
+defaults delete "$BID" FKTestInstallDelayMs
+check '[ "${working% | gap=*}" = "visible=yes | headline=Installing FileKey $app_version… | buttons=Cancel | spinner=yes" ] && [ "${working##*| detail=}" = "FileKey will reopen when it'"'"'s done." ] && [ "$cancelled" = cancelled ] && [ "$(events "update-install result=")" = $((results + 1)) ] && [ "$(plist CFBundleVersion)" = "$OLD_BUILD" ]' \
+  "while it installs, the window says so, with a spinner and Cancel, and Cancel stops it with nothing changed" \
+  "working=$working cancelled=$cancelled results=$(( $(events "update-install result=") - results ))"
+echo "== Install: waiting for work in progress, then reopening as the new version"
+# A lock held just before its rename (FKTestHoldAt=publish) is the work in progress.
+mkdir -p "$W/inst-held" && printf 'one\n' > "$W/inst-held/a.txt"
+holds=$(events "test-hold held at=publish")
+defaults write "$BID" FKTestHoldAt publish
+"$PS" "$LOCK_SVC" "$W/inst-held/a.txt" --wait 2 > /dev/null &
+PSPID=$!
+wait_for '[ "$(events "test-hold held at=publish")" -gt $holds ]' 10; held=$?
+defaults delete "$BID" FKTestHoldAt
+held_ledger=$(ledger_count)
+offer
+press_update Install 30 "update-install waiting"
+waiting=$ended_shown
+staged_ledger=$(ledger_count)
+press_update Cancel 5 "update-install result="
+cancelled=$ended
+check '[ $held = 0 ] && [ "${waiting% | gap=*}" = "visible=yes | headline=Installing FileKey $app_version… | buttons=Cancel | spinner=yes" ] && [ "${waiting##*| detail=}" = "FileKey will reopen once it'"'"'s done with what it'"'"'s doing." ] && [ "$staged_ledger" = $((held_ledger + 1)) ] && [ "$cancelled" = cancelled ] && [ "$(ledger_count)" = "$held_ledger" ] && [ "$(plist CFBundleVersion)" = "$OLD_BUILD" ]' \
+  "with work in progress, the checked new version waits (the window says FileKey will reopen once it's done), and Cancel then removes it with nothing changed" \
+  "held=$held waiting=$waiting ledger=$held_ledger/$staged_ledger/$(ledger_count) cancelled=$cancelled"
+offer
+launches=$(events "launched")
+press_update Install 30 "update-install waiting"
+sleep 1
+still=$(plist CFBundleVersion)
+post_and_wait hold-release "test-hold-released"
+wait "$PSPID"
+wait_for '[ "$(events "launched")" -gt $launches ]' 30; relaunched=$?
+wait_for '[ "$(events "update-installed build=$NEW_BUILD")" = 1 ]' 5; noted=$?
+wait_for '[ "$(ledger_count)" = 0 ]' 10; swept=$?
+installed=$(events "update-install result=installed$")
+up=$(latest "update-window ")
+check '[ "$still" = "$OLD_BUILD" ] && [ $relaunched = 0 ] && [ $noted = 0 ] && [ "$installed" = 1 ] && [ -e "$W/inst-held/a.txt.filekey" ] && [ "$(plist CFBundleVersion)" = "$NEW_BUILD" ] && running' \
+  "once the work is done, and not before, the new version takes FileKey's place, and FileKey quits and reopens as it" \
+  "still=$still relaunched=$relaunched noted=$noted installed=$installed now=$(plist CFBundleVersion)"
+check '[ "${up% | gap=*}" = "visible=yes | headline=FileKey is up to date | buttons=OK | spinner=no" ] && [ "${up##*| detail=}" = "You now have version $app_version (build $NEW_BUILD)." ] && [ $swept = 0 ]' \
+  "...says it's up to date, with the version and build it is now, and removes the old copy (and the temp folder it was left in) as it starts" \
+  "up=$up swept=$swept ledger=$(ledger_count)"
+post_and_wait close-updates "test-close-updates open=yes"
+defaults delete "$BID" FKTestUpdateURL
 
 echo "== privacy"
 sleep 1

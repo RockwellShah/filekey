@@ -11,4 +11,5 @@ app=()
 for f in "$MAC"/Sources/App/*.swift; do [ "$(basename "$f")" = main.swift ] || app+=("$f"); done
 swiftc -Onone -swift-version 5 -sdk "$(xcrun --sdk macosx --show-sdk-path)" -module-name FileKey \
   "$MAC"/Sources/Core/*.swift "${app[@]}" "$HERE"/Unit/*.swift -o "$W/fkunit" || exit 1
-FK_UNIT_TMP="$W" "$W/fkunit"
+# FK_UNIT_DMG: the release .dmg the download page offers, for the checks of what Install will and won't install.
+FK_UNIT_TMP="$W" FK_UNIT_DMG="$MAC/../reference/web/mac/FileKey.dmg" "$W/fkunit"
