@@ -1500,7 +1500,7 @@ As someone told a new version is ready, I can choose Install so that FileKey upd
 - Accept: It opens the .dmg out of sight (read-only, not in Finder, nothing on it opened), copies the app out without the quarantine flag into a private temp folder on the same disk as this copy, puts the .dmg away, and checks the copy (AP-77).
 - Accept: The new version takes this copy's place in one step (the two swap places), so there's never a moment with no FileKey there. FileKey quits and opens again as the new version once this copy is gone (AP-80). The Logs window says "Installed FileKey X (build B). FileKey is reopening."
 - Tests: services: "with the .dmg's SHA-256 listed, the update window offers Install and Not Now" | services: "once the work is done, and not before, the new version takes FileKey's place, and FileKey quits and reopens as it" | unit | checklist: 16
-- Gaps: The test build installs a test build from local files; the download from filekey.app, a Developer ID release replacing itself in Applications and Open at Login carrying over are the check by hand (checklist 16).
+- Gaps: The test build installs a test build from local files, moved out of the repository first (in the Documents folder it isn't offered Install, AP-81); the download from filekey.app, a Developer ID release replacing itself in Applications and Open at Login carrying over are the check by hand (checklist 16).
 
 ### AP-77 Only FileKey's own release
 As someone installing an update, I can trust that only a genuine FileKey release replaces my FileKey so that a changed or swapped download never gets in.
@@ -1528,17 +1528,17 @@ As someone who changed my mind, I can cancel an install so that nothing changes.
 ### AP-80 After an update
 As someone whose FileKey just updated, I can see that it worked so that I know which version I have now.
 - Accept: The first launch after Install shows "FileKey is up to date" and "You now have version X (build B).", with OK, and the Logs window says "FileKey was updated to X (build B)."
-- Accept: The old copy, left in the temp folder, comes off macOS's list of apps before the new version opens, and the new version's launch sweep removes it.
-- Tests: services: "...says it's up to date, with the version and build it is now, and removes the old copy (and the temp folder it was left in) as it starts"
+- Accept: The old copy, which the swap leaves in the temp folder, goes with that folder before FileKey quits (macOS lets only the app that made the folder into it, and the new version may not count as that app), and comes off macOS's list of apps before the new version opens if it's still there.
+- Tests: services: "...says it's up to date, with the version and build it is now, and the old copy is gone, with the temp folder the swap left it in"
 - Gaps: That macOS forgot the old copy isn't checked, nor a first launch of a build other than the one installed (it says nothing).
 
 ### AP-81 The download page when FileKey can't install it
 As someone whose FileKey can't replace itself, I can still get the new version so that I'm never stuck on an old one.
-- Accept: Download (the page, AP-48) is offered instead of Install when latest.json lists no SHA-256 for the .dmg, when this copy runs from where macOS runs a downloaded app until it's moved, from a read-only disk (a disk image) or from a disk that can't swap two items in one step (the Mac's own disk can), when this Mac account can't change it where it is, or when this copy isn't a FileKey release itself (a development build).
+- Accept: Download (the page, AP-48) is offered instead of Install when latest.json lists no SHA-256 for the .dmg, when this copy runs from where macOS runs a downloaded app until it's moved, from a read-only disk (a disk image), from where macOS asks before an app changes anything there (the Desktop, Documents and Downloads folders, iCloud Drive and other cloud storage, or any disk but the Mac's own: the swap would wait for that question, and FileKey with it) or from a disk that can't swap two items in one step (the Mac's own disk can), when this Mac account can't change it where it is, or when this copy isn't a FileKey release itself (a development build).
 - Accept: The Logs window says why: "To install updates from FileKey, move FileKey to your Applications folder and open it from there.", "This Mac account can't change FileKey where it is, so download the new version from filekey.app.", "FileKey can't install updates on the disk it's on, so download the new version from filekey.app.", "This copy of FileKey isn't a release, so it can't install updates itself." or "This version is a download only. Get it from filekey.app."
 - Accept: A failed install offers Download too (AP-77), and so does one where FileKey couldn't put the new version in its place: "FileKey couldn't replace itself. Download the new version from filekey.app instead."
-- Tests: services: "with no SHA-256 listed, the window offers Download instead of Install" | unit
-- Gaps: In the app, only the missing SHA-256 is tried; the other reasons are unit checks (UpdateInstall.placementProblem and blocker), and the Logs lines aren't read back.
+- Tests: services: "with no SHA-256 listed, the window offers Download instead of Install" | services: "from a folder macOS asks about before an app changes anything there (Desktop, Documents, Downloads, cloud storage), the update window offers Download, not Install" | unit
+- Gaps: In the app, the missing SHA-256 is tried, and a folder macOS asks about only when the repository is in one (on the Mac these tests are written on, it's in Documents); the other reasons are unit checks (UpdateInstall.placementProblem and blocker), and of the Logs lines only the one about moving FileKey is read back.
 
 ## The app: Contact Us
 

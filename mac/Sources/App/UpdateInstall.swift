@@ -2,10 +2,10 @@
 // from filekey.app (FileKey.dmg, beside latest.json) and keeps it only if its SHA-256 is the one latest.json lists.
 // It copies the app out of it into a private temp folder on the same disk as this copy, and keeps that only if it's a
 // FileKey release (signed with FileKey's Developer ID and notarized by Apple) of the very version and build listed,
-// newer than this one, made for this Mac. Then the app swaps it into this copy's place in one step, quits, and a small
-// script opens it once this copy is gone. Anything that doesn't check out stops the install with nothing changed. The
-// temp folder is in FileOps' ledger, so a crash leaves nothing for long: the next launch removes it, and after a swap,
-// the old copy in it.
+// newer than this one, made for this Mac. Then the app swaps it into this copy's place in one step, removes the old copy
+// (in the temp folder now) with that folder, quits, and a small script opens the new version once this copy is gone.
+// Anything that doesn't check out stops the install with nothing changed. The temp folder is in FileOps' ledger, so a
+// crash leaves nothing for long: the next launch removes it.
 import Foundation
 import Security
 
@@ -60,20 +60,54 @@ enum UpdateInstall {
 
     /// Why a copy at `bundlePath` can't replace itself, for the log; nil when it can. Not from the temporary spot
     /// macOS runs a downloaded app from until it's moved (App Translocation), not from a disk image or any other
-    /// read-only disk, not from a disk that can't swap two items in one step (`swap`; the Mac's own disk can), and not
-    /// where this account can't change the app or the folder it's in (an app installed by another account, say).
-    static func placementProblem(bundlePath: String, readOnlyVolume: Bool, swaps: Bool, writable: (String) -> Bool) -> String? {
+    /// read-only disk, and not from where macOS asks the person before an app changes anything (a folder in `guarded`,
+    /// `guardedFolders`, or any disk but the Mac's own, `ownDisk`): the swap would wait for that answer, and FileKey
+    /// with it, stuck. Not from a disk that can't swap two items in one step either (`swap`; the Mac's own disk can),
+    /// and not where this account can't change the app or the folder it's in (an app installed by another account, say).
+    static func placementProblem(bundlePath: String, readOnlyVolume: Bool, ownDisk: Bool, guarded: [String], swaps: Bool,
+                                 writable: (String) -> Bool) -> String? {
         if bundlePath.contains("/AppTranslocation/") { return "translocated" }
         if readOnlyVolume { return "read-only" }
+        if !ownDisk || guarded.contains(where: { isInside(bundlePath, $0) }) { return "protected" }
         if !swaps { return "no-swap" }
         if !writable((bundlePath as NSString).deletingLastPathComponent) || !writable(bundlePath) { return "not-writable" }
         return nil
     }
 
     static func placementProblem(of bundle: URL) -> String? {
+        let path = realPath(bundle.path)
         let volume = try? bundle.resourceValues(forKeys: [.volumeIsReadOnlyKey, .volumeSupportsSwapRenamingKey])
-        return placementProblem(bundlePath: bundle.path, readOnlyVolume: volume?.volumeIsReadOnly ?? false,
-                                swaps: volume?.volumeSupportsSwapRenaming ?? false) { access($0, W_OK) == 0 }
+        return placementProblem(bundlePath: path, readOnlyVolume: volume?.volumeIsReadOnly ?? false,
+                                ownDisk: onSameDisk(path, asAnyOf: ["/Applications", NSHomeDirectory()]),
+                                guarded: guardedFolders(), swaps: volume?.volumeSupportsSwapRenaming ?? false) { access($0, W_OK) == 0 }
+    }
+
+    /// Where macOS asks the person before an app changes anything (Files and Folders, in Privacy & Security): the
+    /// Desktop, Documents and Downloads folders, iCloud Drive and other cloud storage. Each as named and with links
+    /// resolved.
+    static func guardedFolders() -> [String] {
+        let fm = FileManager.default
+        let library = (NSHomeDirectory() as NSString).appendingPathComponent("Library")
+        let folders = [FileManager.SearchPathDirectory.desktopDirectory, .documentDirectory, .downloadsDirectory]
+            .compactMap { fm.urls(for: $0, in: .userDomainMask).first?.path }
+            + ["Mobile Documents", "CloudStorage"].map { (library as NSString).appendingPathComponent($0) }
+        return Array(Set(folders.flatMap { [$0, realPath($0)] })).sorted()
+    }
+
+    /// Whether `path` is `folder` or inside it, letter case aside (the Mac's own disk doesn't tell names apart by it).
+    static func isInside(_ path: String, _ folder: String) -> Bool {
+        let p = path.lowercased(), f = folder.lowercased()
+        return p == f || p.hasPrefix(f.hasSuffix("/") ? f : f + "/")
+    }
+
+    /// Whether `path` is on the same disk as any of `others`.
+    static func onSameDisk(_ path: String, asAnyOf others: [String]) -> Bool {
+        var mine = stat()
+        guard stat(path, &mine) == 0 else { return false }
+        return others.contains { other in
+            var st = stat()
+            return stat(other, &st) == 0 && st.st_dev == mine.st_dev
+        }
     }
 
     /// Whether the app at `app` is what `requirement` says, signed with every part intact: all its architectures, its
@@ -221,7 +255,7 @@ enum UpdateInstall {
     }
 
     /// Open `app` once this process (`pid`) has quit, from a small script that outlives it. Before that, the old copy
-    /// (`old`, in the temp folder the next launch removes) comes off macOS's list of apps, so nothing finds FileKey
+    /// (`old`, where the swap put it) comes off macOS's list of apps if it's still there, so nothing finds FileKey
     /// there. macOS keeps listing a quit app for a moment, and an open in that moment goes nowhere (error -600), so
     /// the script waits for that too. Test builds open it in the background, as the tests open them.
     static func reopen(_ app: URL, after pid: pid_t, old: URL, background: Bool) throws {

@@ -2538,7 +2538,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// For the Logs window: why Install isn't offered (UpdateInstall.blocker), and what to do instead.
     private static func cantInstallReason(_ blocker: String) -> String {
         switch blocker {
-        case "translocated", "read-only": "To install updates from FileKey, move FileKey to your Applications folder and open it from there."
+        case "translocated", "read-only", "protected": "To install updates from FileKey, move FileKey to your Applications folder and open it from there."
         case "not-writable": "This Mac account can't change FileKey where it is, so download the new version from filekey.app."
         case "no-swap": "FileKey can't install updates on the disk it's on, so download the new version from filekey.app."
         case "not-release": "This copy of FileKey isn't a release, so it can't install updates itself."
@@ -2615,7 +2615,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// The new version is checked and waiting: once quitting wouldn't get in the way of anything, swap it into this
-    /// copy's place, quit, and have it open. The next launch removes the temp folder, with the old copy in it.
+    /// copy's place, remove the old copy with the temp folder the swap left it in, quit, and have the new one open.
+    /// That folder goes now, not at the next launch: macOS lets only the app that made it into it, and the new version
+    /// may not count as that app.
     private func swapWhenFree(_ staged: UpdateInstall.Staged, latest: LatestVersion, id: Int) async {
         if updateWouldInterrupt {
             updateWindow.showWorking(headline: "Installing FileKey \(latest.version)…",
@@ -2639,6 +2641,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         installTask = nil
         installStaging = nil
+        // This copy runs on from what it already has open, and its own place holds the new version now, so the old
+        // files can go while it does.
+        FileOps.removeScratch(staged.folder)
         UserDefaults.standard.set(latest.build, forKey: "FKUpdatedTo")
         do {
             try UpdateInstall.reopen(bundle, after: getpid(), old: old, background: testHooksActive)

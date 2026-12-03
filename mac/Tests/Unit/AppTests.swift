@@ -240,18 +240,38 @@ private func installTests() {
     expect("AP-81", "...anything else there is left out, and with no sha256 FileKey offers Download instead of Install",
            [String(hex.dropLast()), hex + "0", String(repeating: "g", count: 64), "", " " + String(hex.dropFirst())].allSatisfy { UpdateCheck.sha256Hex($0) == nil }
                && UpdateInstall.blocker(sha256: nil, bundle: URL(fileURLWithPath: "/Applications/FileKey.app")) == "no-sha")
-    let place = UpdateInstall.placementProblem(bundlePath:readOnlyVolume:swaps:writable:)
+    func place(_ path: String, _ readOnly: Bool, _ swaps: Bool, _ writable: (String) -> Bool, ownDisk: Bool = true, guarded: [String] = []) -> String? {
+        UpdateInstall.placementProblem(bundlePath: path, readOnlyVolume: readOnly, ownDisk: ownDisk, guarded: guarded, swaps: swaps, writable: writable)
+    }
     // And for real: an app this account can change, on this Mac's own disk (which swaps).
     let placed = scratchFolder("place").appendingPathComponent("FileKey.app")
     try? FileManager.default.createDirectory(at: placed, withIntermediateDirectories: true)
     expect("AP-81", "FileKey doesn't install where it can't replace itself: where macOS runs a downloaded app until it's moved, a read-only disk, a disk that can't swap two items in one step, or where this account can't write",
            place("/private/var/folders/x/AppTranslocation/ABC/d/FileKey.app", false, true, { _ in true }) == "translocated"
                && place("/Volumes/FileKey/FileKey.app", true, true, { _ in true }) == "read-only"
-               && place("/Volumes/Stick/FileKey.app", false, false, { _ in true }) == "no-swap"
+               && place("/Applications/FileKey.app", false, false, { _ in true }) == "no-swap"
                && place("/Applications/FileKey.app", false, true, { $0 != "/Applications" }) == "not-writable"
                && place("/Applications/FileKey.app", false, true, { $0 != "/Applications/FileKey.app" }) == "not-writable"
                && place("/Applications/FileKey.app", false, true, { _ in true }) == nil
                && UpdateInstall.placementProblem(of: placed) == nil)
+    let home = "/Users/someone"
+    let guarded = ["Desktop", "Documents", "Downloads", "Library/Mobile Documents", "Library/CloudStorage"].map { "\(home)/\($0)" }
+    expect("AP-81", "...nor where macOS asks before an app changes anything, which would hold the swap up: the Desktop, Documents and Downloads folders, iCloud Drive and other cloud storage (letter case aside), or any disk but the Mac's own",
+           place("\(home)/Documents/Apps/FileKey.app", false, true, { _ in true }, guarded: guarded) == "protected"
+               && place("\(home)/desktop/FileKey.app", false, true, { _ in true }, guarded: guarded) == "protected"
+               && place("\(home)/Downloads/FileKey.app", false, false, { _ in false }, guarded: guarded) == "protected"
+               && place("\(home)/Library/CloudStorage/Dropbox/FileKey.app", false, true, { _ in true }, guarded: guarded) == "protected"
+               && place("/Volumes/Stick/FileKey.app", false, true, { _ in true }, ownDisk: false) == "protected"
+               && place("\(home)/Documents/FileKey.app", true, true, { _ in true }, guarded: guarded) == "read-only"
+               && place("\(home)/Documents Old/FileKey.app", false, true, { _ in true }, guarded: guarded) == nil
+               && place("\(home)/Applications/FileKey.app", false, true, { _ in true }, guarded: guarded) == nil)
+    let real = UpdateInstall.guardedFolders()
+    let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.path ?? "?"
+    expect("AP-81", "...those folders are this Mac account's own, and the Mac's own disk is the one with Applications and the home folder",
+           real.contains(documents) && ["/Desktop", "/Downloads", "/Library/Mobile Documents", "/Library/CloudStorage"].allSatisfy { end in real.contains { $0.hasSuffix(end) } }
+               && UpdateInstall.onSameDisk(placed.path, asAnyOf: ["/Applications", NSHomeDirectory()])
+               && !UpdateInstall.onSameDisk("/dev", asAnyOf: ["/Applications", NSHomeDirectory()])
+               && !UpdateInstall.onSameDisk(placed.appendingPathComponent("gone").path, asAnyOf: ["/Applications"]))
     expect("AP-77", "an app that needs a newer macOS than this Mac's, or doesn't say which in a form FileKey can read, isn't installed",
            UpdateInstall.runsOn("15.0") && UpdateInstall.runsOn("11") && UpdateInstall.runsOn("15.0.1") && !UpdateInstall.runsOn("99.0")
                && !UpdateInstall.runsOn("15.0.0.1") && !UpdateInstall.runsOn("fifteen") && !UpdateInstall.runsOn(""))

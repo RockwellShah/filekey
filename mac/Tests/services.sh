@@ -11,7 +11,8 @@
 # work is done, and for what didn't happen, with OK), the menu (with the items that bring FileKey
 # to the front when picked), the Logs window (which locking
 # and unlocking never open), Check for Updates (from a local file only: a test build never asks filekey.app)
-# and Install (a .dmg of the test build itself with a later build number, also from local files), and Contact Us,
+# and Install (a .dmg of the test build itself with a later build number, also from local files, with the test app moved
+# out of the repository first: in the Documents folder, say, Install isn't offered), and Contact Us,
 # Recovery Codes (the test key's code shown behind its warning, copied to a clipboard of the
 # test build's own and taken off again, and typed in to unlock), Stop and Quit stopping work in progress, a
 # screen lock clearing the logs, the launch sweep of temp folders a crash left behind, the welcome window on a
@@ -2609,6 +2610,29 @@ try_install() {
 }
 make_dmg good "$NEW_BUILD"
 feed good "$NEW_BUILD"
+# First where the build put it, in the repository: inside a folder macOS asks about before an app changes anything
+# there (the Documents folder, say), Install isn't offered, since the swap would wait for that question and FileKey
+# with it; Download is, and the Logs window says what to do instead. Anywhere else, Install is.
+guarded=no
+for g in "$HOME/Desktop" "$HOME/Documents" "$HOME/Downloads" "$HOME/Library/Mobile Documents" "$HOME/Library/CloudStorage"; do
+  r=$(cd "$g" 2> /dev/null && pwd -P) || continue
+  case "$(cd "$(dirname "$APP")" && pwd -P)/" in "$r/"*) guarded=yes ;; esac
+done
+want=yes; [ $guarded = yes ] && want=protected
+offer
+post_and_wait close-updates "test-close-updates open=yes"
+said=$(logs_have "To install updates from FileKey, move FileKey to your Applications folder and open it from there.")
+check '[ "$offered" = "newer page=given install=$want" ] && { [ $guarded = no ] || { [ "${offer_shown% | gap=*}" = "visible=yes | headline=A new version is available | buttons=Not Now,Download | spinner=no" ] && [ "$said" = yes ]; }; }' \
+  "from a folder macOS asks about before an app changes anything there (Desktop, Documents, Downloads, cloud storage), the update window offers Download, not Install, and the Logs window says to move FileKey to Applications; elsewhere, Install (the build here: guarded=$guarded)" \
+  "offered=$offered shown=$offer_shown said=$said"
+# The rest runs with FileKey moved into a folder of this run's own, which macOS doesn't ask about.
+quit_app
+mkdir -p "$W/apps"
+"$LSREG" -u "$APP" > /dev/null 2>&1
+mv "$APP" "$W/apps/" || exit 1
+APP="$W/apps/$(basename "$APP")"
+"$LSREG" -f "$APP" && "$PBS" -update
+n=$(events "launched"); open -g "$APP"; wait_for '[ "$(events "launched")" -gt $n ]' 15
 offer
 post_and_wait close-updates "test-close-updates open=yes"
 check '[ "$offered" = "newer page=given install=yes" ] && [ "${offer_shown% | gap=*}" = "visible=yes | headline=A new version is available | buttons=Not Now,Install | spinner=no" ] && [ "${offer_shown##*| detail=}" = "Build $NEW_BUILD is ready to install. You have build $OLD_BUILD." ]' \
@@ -2692,6 +2716,8 @@ launches=$(events "launched")
 press_update Install 30 "update-install waiting"
 sleep 1
 still=$(plist CFBundleVersion)
+# The temp folders there are now: the held lock's, and the new version's, where the swap leaves the old copy.
+waiting_paths=$(ledger_paths)
 post_and_wait hold-release "test-hold-released"
 wait "$PSPID"
 wait_for '[ "$(events "launched")" -gt $launches ]' 30; relaunched=$?
@@ -2702,9 +2728,9 @@ up=$(latest "update-window ")
 check '[ "$still" = "$OLD_BUILD" ] && [ $relaunched = 0 ] && [ $noted = 0 ] && [ "$installed" = 1 ] && [ -e "$W/inst-held/a.txt.filekey" ] && [ "$(plist CFBundleVersion)" = "$NEW_BUILD" ] && running' \
   "once the work is done, and not before, the new version takes FileKey's place, and FileKey quits and reopens as it" \
   "still=$still relaunched=$relaunched noted=$noted installed=$installed now=$(plist CFBundleVersion)"
-check '[ "${up% | gap=*}" = "visible=yes | headline=FileKey is up to date | buttons=OK | spinner=no" ] && [ "${up##*| detail=}" = "You now have version $app_version (build $NEW_BUILD)." ] && [ $swept = 0 ]' \
-  "...says it's up to date, with the version and build it is now, and removes the old copy (and the temp folder it was left in) as it starts" \
-  "up=$up swept=$swept ledger=$(ledger_count)"
+check '[ "${up% | gap=*}" = "visible=yes | headline=FileKey is up to date | buttons=OK | spinner=no" ] && [ "${up##*| detail=}" = "You now have version $app_version (build $NEW_BUILD)." ] && [ $swept = 0 ] && [ -n "$waiting_paths" ] && all_gone "$waiting_paths"' \
+  "...says it's up to date, with the version and build it is now, and the old copy is gone, with the temp folder the swap left it in" \
+  "up=$up swept=$swept ledger=$(ledger_count) waiting=$(grep -c . <<< "$waiting_paths") gone=$(all_gone "$waiting_paths" && echo yes || echo no)"
 post_and_wait close-updates "test-close-updates open=yes"
 defaults delete "$BID" FKTestUpdateURL
 
