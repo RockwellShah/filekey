@@ -333,23 +333,28 @@ private func installTests() {
     ended.waitUntilExit()
     let gone = ended.processIdentifier
     let uuid = UUID().uuidString
-    expect("AP-79", "a mount point's name says which process opened the .dmg, and nothing else is taken for one",
-           UpdateInstall.mountOwner("FileKey-update-\(gone)-\(uuid)") == gone && UpdateInstall.mountOwner("FileKey-update-\(uuid)") == nil
-               && UpdateInstall.mountOwner("FileKey-update-0-\(uuid)") == nil && UpdateInstall.mountOwner("FileKey-update-12-x") == nil
-               && UpdateInstall.mountOwner("Other-update-12-\(uuid)") == nil)
+    let mine = UpdateInstall.mountName()
+    let owner = UpdateInstall.mountOwner(mine)
+    expect("AP-79", "a mount point's name says which process opened the .dmg and when it started, and nothing else is taken for one",
+           owner?.pid == getpid() && owner?.start == FileOps.processStart(getpid()) && owner?.start != 0
+               && UpdateInstall.mountOwner("FileKey-update-\(gone)-5-\(uuid)").map { $0.pid == gone && $0.start == 5 } == true
+               && UpdateInstall.mountOwner("FileKey-update-\(gone)-\(uuid)") == nil && UpdateInstall.mountOwner("FileKey-update-0-5-\(uuid)") == nil
+               && UpdateInstall.mountOwner("FileKey-update-12-5-x") == nil && UpdateInstall.mountOwner("Other-update-12-5-\(uuid)") == nil)
     let mounts = scratchFolder("mounts")
-    let open = mounts.appendingPathComponent("FileKey-update-\(gone)-\(UUID().uuidString)")
-    let empty = mounts.appendingPathComponent("FileKey-update-\(gone)-\(UUID().uuidString)")
-    let live = mounts.appendingPathComponent("FileKey-update-\(getpid())-\(UUID().uuidString)")
+    let open = mounts.appendingPathComponent("FileKey-update-\(gone)-1-\(UUID().uuidString)")
+    let empty = mounts.appendingPathComponent("FileKey-update-\(gone)-1-\(UUID().uuidString)")
+    // A process given the pid of one that's gone: the pid is running, but it started at another time.
+    let reused = mounts.appendingPathComponent("FileKey-update-\(getpid())-1-\(UUID().uuidString)")
+    let live = mounts.appendingPathComponent(mine)
     let other = mounts.appendingPathComponent("FileKey-update-notes")
-    for d in [open, empty, live, other] { try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+    for d in [open, empty, reused, live, other] { try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
     let attached = UpdateInstall.run("/usr/bin/hdiutil", ["attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", open.path, dmg.path])
     let mountedBefore = UpdateInstall.mountPoints().contains { $0.hasSuffix(open.lastPathComponent) }
     let swept = UpdateInstall.sweepMounts(in: mounts)
     let exists = { (d: URL) in FileManager.default.fileExists(atPath: d.path) }
-    expect("AP-79", "the launch puts away a .dmg an install left open, and its mount point, once the process that opened it is gone, and leaves this process's and anything else alone",
-           attached == 0 && mountedBefore && swept == 2 && !UpdateInstall.mountPoints().contains { $0.hasSuffix(open.lastPathComponent) }
-               && !exists(open) && !exists(empty) && exists(live) && exists(other))
+    expect("AP-79", "the launch puts away a .dmg an install left open, and its mount point, once the process that opened it is gone (even if another has its pid now), and leaves this process's and anything else alone",
+           attached == 0 && mountedBefore && swept == 3 && !UpdateInstall.mountPoints().contains { $0.hasSuffix(open.lastPathComponent) }
+               && !exists(open) && !exists(empty) && !exists(reused) && exists(live) && exists(other))
     if UpdateInstall.mountPoints().contains(where: { $0.hasSuffix(open.lastPathComponent) }) {
         _ = UpdateInstall.run("/usr/bin/hdiutil", ["detach", "-quiet", "-force", open.path])
     }

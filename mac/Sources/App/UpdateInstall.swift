@@ -153,7 +153,7 @@ enum UpdateInstall {
     /// Gatekeeper has no question to ask when it first opens), then the .dmg detached. Returns the copy.
     static func unpack(_ dmg: URL, into folder: URL) throws -> URL {
         // Named for this process, so a later launch can tell one it left behind (`sweepMounts`).
-        let mount = FileManager.default.temporaryDirectory.appendingPathComponent("\(mountPrefix)\(getpid())-\(UUID().uuidString)", isDirectory: true)
+        let mount = FileManager.default.temporaryDirectory.appendingPathComponent(mountName(), isDirectory: true)
         guard mkdir(mount.path, 0o700) == 0 else { throw InstallFailure(code: "folder") }
         defer { rmdir(mount.path) }
         guard run("/usr/bin/hdiutil", ["attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount.path, dmg.path]) == 0 else {
@@ -252,16 +252,23 @@ enum UpdateInstall {
 
     // MARK: What a stopped install leaves
 
-    /// The start of a mount point's name: FileKey-update-<pid>-<UUID>, in the temp folder.
+    /// The start of a mount point's name: FileKey-update-<pid>-<start>-<UUID>, in the temp folder, where <start> is when
+    /// that process started (FileOps.processStart), so a later process given the same pid isn't taken for it.
     static let mountPrefix = "FileKey-update-"
 
-    /// The process an install's mount point was made by, from its name; nil for any other name.
-    static func mountOwner(_ name: String) -> pid_t? {
+    /// A new mount point's name, for this process.
+    static func mountName() -> String {
+        "\(mountPrefix)\(getpid())-\(FileOps.processStart(getpid()) ?? 0)-\(UUID().uuidString)"
+    }
+
+    /// The process an install's mount point was made by, from its name: its pid and when it started; nil for any
+    /// other name.
+    static func mountOwner(_ name: String) -> (pid: pid_t, start: UInt64)? {
         guard name.hasPrefix(mountPrefix) else { return nil }
-        let rest = name.dropFirst(mountPrefix.count)
-        guard let dash = rest.firstIndex(of: "-"), let pid = pid_t(rest[..<dash]), pid > 0,
-              UUID(uuidString: String(rest[rest.index(after: dash)...])) != nil else { return nil }
-        return pid
+        let parts = name.dropFirst(mountPrefix.count).split(separator: "-", maxSplits: 2)
+        guard parts.count == 3, let pid = pid_t(parts[0]), pid > 0, let start = UInt64(parts[1]),
+              UUID(uuidString: String(parts[2])) != nil else { return nil }
+        return (pid, start)
     }
 
     /// What an install stopped by a crash (or a quit that couldn't wait) can leave: its .dmg still open, at a mount point
@@ -272,7 +279,7 @@ enum UpdateInstall {
         let mounted = Set(mountPoints())
         var removed = 0
         for name in (try? FileManager.default.contentsOfDirectory(atPath: temp)) ?? [] {
-            guard let pid = mountOwner(name), kill(pid, 0) == -1, errno == ESRCH else { continue }
+            guard let owner = mountOwner(name), !FileOps.isRunning(owner.pid, startedAt: owner.start) else { continue }
             let path = (temp as NSString).appendingPathComponent(name)
             if mounted.contains(path), run("/usr/bin/hdiutil", ["detach", "-quiet", "-force", path], seconds: 30) != 0 { continue }
             if rmdir(path) == 0 { removed += 1 }
