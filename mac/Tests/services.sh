@@ -2611,13 +2611,17 @@ try_install() {
 make_dmg good "$NEW_BUILD"
 feed good "$NEW_BUILD"
 # First where the build put it, in the repository: inside a folder macOS asks about before an app changes anything
-# there (the Documents folder, say), Install isn't offered, since the swap would wait for that question and FileKey
-# with it; Download is, and the Logs window says what to do instead. Anywhere else, Install is.
+# there (the Documents folder, say) or on any disk but the Mac's own, Install isn't offered, since the swap would wait
+# for that question and FileKey with it; Download is, and the Logs window says what to do instead. Anywhere else,
+# Install is.
 guarded=no
 for g in "$HOME/Desktop" "$HOME/Documents" "$HOME/Downloads" "$HOME/Library/Mobile Documents" "$HOME/Library/CloudStorage"; do
   r=$(cd "$g" 2> /dev/null && pwd -P) || continue
   case "$(cd "$(dirname "$APP")" && pwd -P)/" in "$r/"*) guarded=yes ;; esac
 done
+# The Mac's own disk is the one with Applications and the home folder.
+disk=$(stat -f %d "$(dirname "$APP")")
+[ "$disk" = "$(stat -f %d /Applications)" ] || [ "$disk" = "$(stat -f %d "$HOME")" ] || guarded=yes
 want=yes; [ $guarded = yes ] && want=protected
 offer
 post_and_wait close-updates "test-close-updates open=yes"
