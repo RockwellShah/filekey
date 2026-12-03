@@ -277,15 +277,28 @@ public final class FileSource: ByteSource {
     /// Its modification and status-change times when it was opened, in seconds since 1970.
     var times: [Double] { [FileOps.modified(opened), FileOps.changed(opened)] }
 
+    /// Reads straight into a buffer of its own, not through FileHandle: FileHandle hands back autoreleased data, which
+    /// isn't freed until the whole lock or unlock ends, so every chunk of a big file would be in memory at once.
+    /// A short result means the file got shorter while it was read.
     public func read(at offset: UInt64, count: Int) throws -> Data {
         guard count > 0, offset < size else { return Data() }
         let want = Int(min(UInt64(count), size - offset))
-        try handle.seek(toOffset: offset)
-        var out = Data()
-        while out.count < want {
-            guard let more = try handle.read(upToCount: want - out.count), !more.isEmpty else { break }
-            out.append(more)
+        var out = Data(count: want)
+        let fd = handle.fileDescriptor
+        let got = try out.withUnsafeMutableBytes { (buffer: UnsafeMutableRawBufferPointer) -> Int in
+            var done = 0
+            while done < want {
+                let n = pread(fd, buffer.baseAddress! + done, want - done, off_t(offset) + off_t(done))
+                if n < 0 {
+                    if errno == EINTR { continue }
+                    throw FileKeyError("read_failed", "can't read it: \(FileOps.posixMessage(errno))")
+                }
+                if n == 0 { break }
+                done += n
+            }
+            return done
         }
+        if got < want { out.count = got }
         return out
     }
 

@@ -40,6 +40,9 @@ expect() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.a
 TS() { bun "$HERE/ts-helper.ts" "$@"; }
 now() { python3 -c 'import time; print(time.time())'; }
 secs() { python3 -c 'import sys; print(f"{float(sys.argv[2]) - float(sys.argv[1]):.2f}s")' "$1" "$2"; }
+# peak <file>: the peak memory footprint, in bytes, that `/usr/bin/time -l -o <file>` wrote (empty if none)
+peak() { awk '/peak memory footprint/ { print $1 }' "$1" 2> /dev/null; }
+mb() { python3 -c 'import sys; print(f"{int(sys.argv[1] or 0) / 1048576:.1f} MB")' "$1"; }
 swcode() { sed -n 's/^error \([a-z0-9_]*\).*/\1/p' | head -1; } # the code from fkcli's "error <code>: ..." line
 # Run a byte-level edit: patch <file> <python expression using b (bytearray)>
 patch() { python3 - "$1" "$2" <<'PY'
@@ -121,12 +124,17 @@ for n in 0 1 65536 65537 200000; do
   check 'hasheq "$(jget "$out" sha256)" "$(TS sha "$W/sw/plain-$n.bin")" && [ "$(jget "$out" name)" = "plain-$n.bin" ]' "Swift-locked $n bytes opens in TS"
 done
 dd if=/dev/urandom of="$W/sw/big.bin" bs=1m count=128 2> /dev/null
-t0=$(now); f=$("$FK" lock "$ALICE" "$W/sw/big.bin" 2>&1); t1=$(now)
+t0=$(now); f=$(/usr/bin/time -l -o "$W/big-lock.time" "$FK" lock "$ALICE" "$W/sw/big.bin" 2>&1); t1=$(now)
 out=$(TS open "$ALICE" "$f" 2>&1)
 check 'hasheq "$(jget "$out" sha256)" "$(TS sha "$W/sw/big.bin")"' "Swift-locked 128 MiB file opens in TS (lock took $(secs "$t0" "$t1"))"
+# A chunk's memory is let go once it's written, so the whole run stays far below the file's size.
+p=$(peak "$W/big-lock.time")
+check '[ -n "$p" ] && [ "$p" -lt 33554432 ]' "...and the lock's memory stayed small, not the file's size (peak $(mb "$p"), limit 32 MB)"
 mkdir -p "$W/big2" && mv "$f" "$W/big2/"
-t0=$(now); out=$("$FK" unlock "$ALICE" "$W/big2/big.bin.filekey" 2>&1); t1=$(now)
+t0=$(now); out=$(/usr/bin/time -l -o "$W/big-unlock.time" "$FK" unlock "$ALICE" "$W/big2/big.bin.filekey" 2>&1); t1=$(now)
 check 'hasheq "$(jget "$out" sha256)" "$(TS sha "$W/sw/big.bin")" && clean "$W/big2"' "Swift unlocks it again, no temp folders left (took $(secs "$t0" "$t1"))"
+p=$(peak "$W/big-unlock.time")
+check '[ -n "$p" ] && [ "$p" -lt 33554432 ]' "...and the unlock's memory stayed small too (peak $(mb "$p"), limit 32 MB)"
 mkdir -p "$W/perm" && printf secret > "$W/perm/p.txt" && chmod 600 "$W/perm/p.txt"
 f=$("$FK" lock "$ALICE" "$W/perm/p.txt" 2>&1)
 check '[ "$(stat -f %Lp "$f")" = 600 ]' "a private (0600) file locks to a private .filekey"

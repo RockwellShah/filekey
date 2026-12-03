@@ -119,6 +119,13 @@ As someone who locks an older Mac file that keeps some of its data in a hidden r
 - Tests: interop: "a file whose resource fork holds data is refused before anything is written, saying why and to compress it in Finder first: text, an icon with other data, bytes that aren't a fork (" | interop: "...and so is a folder with such a file anywhere inside, naming it and saying to compress the folder first, nothing written" | interop: "a file whose fork holds only a custom icon (sips adds one, as Finder's Get Info paste does) locks, and unlocks with its data whole and no icon; one whose fork has no resources locks too" | interop: "a folder with a custom icon of its own (its Icon file's fork holds only the icon) and a picture with one locks, and unlocks to the same files" | interop: "a file whose resource fork holds data is refused there too (macOS keeps the fork in its ._ file), and one whose fork holds only an icon locks" | interop: "on HFS+, which keeps resource forks itself, a file whose fork holds data is refused, and one whose fork holds only an icon locks" | interop: "on FAT too, a file whose resource fork holds data is refused (its fork is in its ._ file), and one whose fork holds only an icon locks" | interop: "a fork with data added after a lock first looked still stops it, checked again on the very file read: a file's while its lock waits to write, a later file's in a folder while an earlier one is zipped, nothing written (" | interop: "a file macOS compresses itself, which keeps its data in a hidden fork of its own, isn't taken for one with a resource fork: alone and in a folder, it locks and unlocks whole (" | interop: "...and on exFAT a folder with such a file deeper inside is refused, naming it, while one whose file there holds only an icon locks" | interop: "...and on HFS+ a folder with such a file deeper inside is refused, naming it, while one whose file there holds only an icon locks" | interop: "...and on HFS+ a file macOS compresses itself isn't taken for one with a resource fork either: alone and in a folder, it locks and unlocks whole (" | interop: "...and on FAT a folder with such a file deeper inside is refused, naming it, while one whose file there holds only an icon locks" | interop: "...and on exFAT a fork that gets data once its file is zipped still stops a folder's lock, naming it, nothing written (" | interop: "...and on FAT a fork that gets data once its file is zipped still stops a folder's lock, naming it, nothing written (" | services: "Lock on a file whose resource fork holds data is refused without asking for the key, and both windows say why and what to do: “Not locked: <name> keeps some of its data in a hidden resource fork FileKey can't keep, so it would come back incomplete. Compress it in Finder first, then lock the zip.”" | unit
 - Gaps: No suite uses a real file from an older Mac: the forks are made to the format by Tests/forkcraft.py, and the icon ones by sips and NSWorkspace. The folder's refusal isn't read back in the app, only through fkcli and the unit tests. The access-rule case is tried only by the unit tests, on APFS, and a network disk that can't say there's no fork only by a test switch. Test idea: a folder with such a file locked through services.sh.
 
+### LK-64 A file bigger than the Mac's memory
+As someone who locks a big file, I can have FileKey work through it a chunk at a time so that the lock doesn't need as much memory as the file and my Mac stays usable while it runs.
+- Accept: Each chunk's memory is let go once that chunk is locked, so a lock takes a few MB of memory however big the file is: under 32 MB for a 128 MiB file.
+- Accept: Once the lock is done, FileKey's memory is back where it was, not held at the file's size.
+- Tests: interop: "...and the lock's memory stayed small, not the file's size (peak "
+- Gaps: The suite measures fkcli, which runs the same lock code. The app's own memory, during a lock and after it, is checked by hand only. Test idea: services.sh reads the test app's footprint after locking a big file.
+
 ## Locking: The locked file's name and permissions
 
 ### LK-11 The locked copy's name
@@ -875,6 +882,13 @@ As someone who unlocks a big file on a nearly full disk, I can be told it didn't
 - Accept: the app says "Couldn't unlock x.filekey: <folder>: No space left on device."
 - Tests: interop: "disk full mid-unlock: write_failed (no space left), no partial file, space given back"
 - Gaps: The app's line for it is put together as for every failed unlock; the disk-full case itself is tried through fkcli only.
+
+### UL-68 A file bigger than the Mac's memory
+As someone who unlocks a big file, I can have FileKey work through it a chunk at a time so that the unlock doesn't need as much memory as the file and my Mac stays usable while it runs.
+- Accept: Each chunk's memory is let go once that chunk is unlocked, so an unlock takes a few MB of memory however big the file is: under 32 MB for a 128 MiB file.
+- Accept: Once the unlock is done, FileKey's memory is back where it was, not held at the file's size.
+- Tests: interop: "...and the unlock's memory stayed small too (peak "
+- Gaps: The suite measures fkcli, which runs the same unlock code. The app's own memory, during an unlock and after it, is checked by hand only. Test idea: services.sh reads the test app's footprint after unlocking a big file.
 
 ## Unlocking: Folders
 
