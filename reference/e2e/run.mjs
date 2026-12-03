@@ -76,7 +76,8 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     }
 
     // Site layout: the homepage at /, the app at /web/ (installed copies start and stay there), the Mac
-    // download and its update file at /mac/. The page's printed build and SHA-256 must match what's served.
+    // download and its update file at /mac/. The page's printed version, build and SHA-256 must match what's served,
+    // and so must latest.json's sha256 (Install in the app takes only a download with that SHA-256).
     console.log("== Site layout (staging) ==");
     try {
       const get = (p, o = {}) => fetch(STAGING + p, { signal: AbortSignal.timeout(30000), ...o });
@@ -97,13 +98,15 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       const latest = await (await get("/mac/latest.json")).json();
       const macPage = await (await get("/mac/")).text();
       const shaOnPage = (macPage.match(/<code class="sha">([0-9a-f]{64})<\/code>/) || [])[1];
-      const buildOnPage = (macPage.match(/<dd>[0-9.]+ \((\d{8}\.\d{4})\)<\/dd>/) || [])[1];
+      const [, versionOnPage, buildOnPage] = macPage.match(/<dd>([0-9.]+) \((\d{8}\.\d{4})\)<\/dd>/) || [];
+      const versionUpTop = (macPage.match(/Version ([0-9.]+) <span class="dot"/) || [])[1];
       const urlOk = (() => { try { const u = new URL(latest.url); return u.protocol === "https:" && (u.hostname === "filekey.app" || u.hostname.endsWith(".filekey.app")); } catch { return false; } })();
       if (!latest.version || !/^\d{8}\.\d{4}$/.test(latest.build || "") || !urlOk) fails.push("latest.json " + JSON.stringify(latest));
-      if (buildOnPage !== latest.build) fails.push(`/mac/ shows build ${buildOnPage}, latest.json says ${latest.build}`);
+      if (buildOnPage !== latest.build || versionOnPage !== latest.version || versionUpTop !== latest.version) fails.push(`/mac/ shows version ${versionOnPage} (${versionUpTop} up top), build ${buildOnPage}; latest.json says ${latest.version}, ${latest.build}`);
       const dmg = Buffer.from(await (await get("/mac/FileKey.dmg")).arrayBuffer());
       if (dmg.length < 1e6 || sha(dmg) !== shaOnPage) fails.push(`FileKey.dmg (${dmg.length} bytes, sha ${sha(dmg).slice(0, 12)}) does not match the SHA-256 on /mac/ (${(shaOnPage || "none").slice(0, 12)})`);
-      record("site layout: homepage at /, app at /web/, Mac download + update file at /mac/", true, fails.length === 0, fails.join("; ") || `build ${latest.build}, dmg ${dmg.length} bytes`);
+      if (latest.sha256 !== sha(dmg)) fails.push(`latest.json's sha256 (${String(latest.sha256 || "none").slice(0, 12)}) is not FileKey.dmg's (${sha(dmg).slice(0, 12)})`);
+      record("site layout: homepage at /, app at /web/, Mac download + update file at /mac/", true, fails.length === 0, fails.join("; ") || `${latest.version} build ${latest.build}, dmg ${dmg.length} bytes`);
     } catch (e) {
       record("site layout: homepage at /, app at /web/, Mac download + update file at /mac/", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
