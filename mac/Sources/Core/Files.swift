@@ -1361,6 +1361,13 @@ public enum FileOps {
 
     private static let ownStart: UInt64 = processStart(getpid()) ?? 0
 
+    /// Whether the process with this pid is running and is the one that started at `start` (`processStart`), not a
+    /// later one given the same pid. A start of 0 (none was available) goes by the pid alone.
+    static func isRunning(_ pid: pid_t, startedAt start: UInt64) -> Bool {
+        guard let now = processStart(pid) else { return false }
+        return start == 0 || now == start
+    }
+
     /// When the process with this pid started (microseconds since 1970), or nil if there's none.
     static func processStart(_ pid: pid_t) -> UInt64? {
         var info = kinfo_proc()
@@ -1400,10 +1407,7 @@ public enum FileOps {
         }
 
         /// The process that wrote it is still running: that pid exists and started when it did.
-        var ownerIsRunning: Bool {
-            guard let now = FileOps.processStart(pid) else { return false }
-            return start == 0 || now == start // no start time was available: go by the pid alone
-        }
+        var ownerIsRunning: Bool { FileOps.isRunning(pid, startedAt: start) }
 
         /// Whether `path` is on the disk the folder was made on: the same volume, or for an entry without one, the
         /// same device.

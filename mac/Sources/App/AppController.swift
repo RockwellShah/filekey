@@ -448,6 +448,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("chooser-read", #selector(testChooserRead)),
             ("choose-answer", #selector(testChooseAnswer(_:))),
             ("website", #selector(testWebsite)),
+            ("update-press", #selector(testUpdatePress(_:))),
         ]
         for (name, selector) in hooks {
             DistributedNotificationCenter.default().addObserver(self, selector: selector, name: NSNotification.Name("app.filekey.mac.test." + name), object: nil, suspensionBehavior: .deliverImmediately)
@@ -464,6 +465,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         applyOpenAtLoginDefault()
         event("launched")
         launched = true
+        noteUpdate(version: version, build: build)
         for urls in pendingOpens { process(urls, mode: .unlock, origin: .openEvent) }
         pendingOpens = []
 
@@ -481,12 +483,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
 
-        // Remove temp folders that a crash or force quit left behind. Off the main thread: a disk that
-        // stops answering must not freeze the app. Work can start meanwhile; the sweep leaves this run's
-        // folders alone.
+        // Remove temp folders that a crash or force quit left behind, and put away an update's disk image left open
+        // (UpdateInstall.sweepMounts). Off the main thread: a disk that stops answering must not freeze the app. Work
+        // can start meanwhile; the sweeps leave this run's folders and images alone.
         DispatchQueue.global(qos: .utility).async {
+            let images = UpdateInstall.sweepMounts()
             let sweep = FileOps.sweepAbandonedScratch()
-            Task { @MainActor in self.sweepFinished(sweep) }
+            Task { @MainActor in
+                if images > 0 { self.event("sweep-images removed=\(images)") }
+                self.sweepFinished(sweep)
+            }
         }
     }
 
@@ -569,7 +575,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// files; the app waits up to 5 seconds for that (anything still left is removed at the next launch).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         quitting = true
-        let writing = jobs.values.filter { $0.state == .working }.map(\.writing)
+        // An update being opened and checked finishes too, so its disk image isn't left open (and if it's still going
+        // at the deadline, the next launch puts it away: UpdateInstall.sweepMounts).
+        let unpacking = installStage?.done
+        cancelInstall(installID, quitting: true)
+        let writing = jobs.values.filter { $0.state == .working }.map(\.writing) + (unpacking.map { [$0] } ?? [])
         recoveryWindow.close(by: "quit")
         setupWindow.close(by: "quit")
         welcomeWindow.close(by: "quit")
@@ -2418,11 +2428,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var updateTask: Task<Void, Never>?
     /// Goes up with each check and each cancel, so the answer to a cancelled check is dropped.
     private var updateCheckID = 0
+    /// The install in progress, if any: from Install until FileKey quits for the new version to open, or it stops.
+    private var installTask: Task<Void, Never>?
+    /// Goes up with each install and each cancel, so what a cancelled install was doing is dropped.
+    private var installID = 0
+    /// The temp folder with the new version in it, while it waits to be swapped in.
+    private var installStaging: URL?
+    /// The step that writes out the download, opens it and checks what's in it, while it runs: Cancel stops it, and
+    /// quitting waits for it to finish, since it has the disk image open.
+    private var installStage: (task: Task<UpdateInstall.Staged, Error>, done: DispatchGroup)?
 
-    /// Only when the person chooses it: FileKey never checks on its own. While a check runs, choosing it again
-    /// brings its window forward.
+    /// Only when the person chooses it: FileKey never checks on its own. While a check or an install runs, choosing it
+    /// again brings its window forward.
     @objc private func checkForUpdates() {
-        if updateTask != nil {
+        if updateTask != nil || installTask != nil {
             updateWindow.bringForward()
             return
         }
@@ -2432,6 +2451,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateWindow.showChecking { [weak self] in self?.cancelUpdateCheck(id) }
         event("update-check started")
         let url = updateURL
+        let bundle = Bundle.main.bundleURL
         updateTask = Task { [weak self] in
             #if FILEKEY_TEST_HOOKS
             // FKTestUpdateDelayMs: an answer that takes its time, so the suite sees the window while it checks.
@@ -2440,9 +2460,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             #endif
             var result = UpdateResult.failed("test-no-url")
             if let url { result = await UpdateCheck.fetch(from: url, currentBuild: build) }
+            // Whether this copy can install it itself, worked out away from the main thread (it reads this copy's
+            // signature).
+            var blocker: String?
+            if case .newer(let latest) = result {
+                blocker = await Task.detached { UpdateInstall.blocker(sha256: latest.sha256, bundle: bundle) }.value
+            }
             guard let self, id == self.updateCheckID else { return }
             self.updateTask = nil
-            self.showUpdateResult(result, version: version, build: build)
+            self.showUpdateResult(result, blocker: blocker, version: version, build: build)
         }
     }
 
@@ -2455,7 +2481,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         event("update-check result=cancelled")
     }
 
-    private func showUpdateResult(_ result: UpdateResult, version: String, build: String) {
+    /// What the check found. `blocker` says why this copy can't install a newer version itself (nil: it can).
+    private func showUpdateResult(_ result: UpdateResult, blocker: String?, version: String, build: String) {
         switch result {
         case .current:
             updateWindow.showResult(headline: "FileKey is up to date",
@@ -2464,25 +2491,25 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             say("FileKey \(version) (build \(build)) is up to date.")
             event("update-check result=current")
         case .newer(let latest):
+            // Install when this copy can put the new version in its own place, otherwise Download (the page).
+            let digest = blocker == nil ? latest.sha256 : nil
+            let verb = digest == nil ? "download" : "install"
             // Builds are what's compared, so two of one version tell each other apart by build.
             let detail = latest.version == version
-                ? "Build \(latest.build) is ready to download. You have build \(build)."
-                : "Version \(latest.version) is ready to download. You have \(version)."
-            updateWindow.showResult(headline: "A new version is available",
-                                    detail: detail,
-                                    primary: ("Download", { [weak self] in
-                                        #if FILEKEY_TEST_HOOKS
-                                        // Test builds open nothing: a Return typed while a test run brings this
-                                        // window forward mustn't open a browser tab.
-                                        self?.event("update-download opened=no")
-                                        #else
-                                        NSWorkspace.shared.open(latest.page)
-                                        self?.event("update-download")
-                                        #endif
-                                    }),
-                                    secondary: ("Not Now", {}))
+                ? "Build \(latest.build) is ready to \(verb). You have build \(build)."
+                : "Version \(latest.version) is ready to \(verb). You have \(version)."
+            if let digest {
+                updateWindow.showResult(headline: "A new version is available", detail: detail,
+                                        primary: ("Install", { [weak self] in self?.install(latest, digest: digest, current: build) }),
+                                        secondary: ("Not Now", {}))
+            } else {
+                updateWindow.showResult(headline: "A new version is available", detail: detail,
+                                        primary: ("Download", { [weak self] in self?.openDownloadPage(latest.page) }),
+                                        secondary: ("Not Now", {}))
+            }
             say("FileKey \(latest.version) (build \(latest.build)) is available. You have \(version) (build \(build)).")
-            event("update-check result=newer page=\(latest.pageGiven ? "given" : "default")")
+            if let blocker { say(Self.cantInstallReason(blocker)) }
+            event("update-check result=newer page=\(latest.pageGiven ? "given" : "default") install=\(blocker ?? "yes")")
         case .failed(let reason):
             let why: String = switch reason {
             case "no-info": "filekey.app doesn't list a version of FileKey for Mac yet."
@@ -2506,6 +2533,189 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #else
         return UpdateCheck.defaultURL
         #endif
+    }
+
+    /// For the Logs window: why Install isn't offered (UpdateInstall.blocker), and what to do instead.
+    private static func cantInstallReason(_ blocker: String) -> String {
+        switch blocker {
+        case "translocated", "read-only", "protected": "To install updates from FileKey, move FileKey to your Applications folder and open it from there."
+        case "not-writable": "This Mac account can't change FileKey where it is, so download the new version from filekey.app."
+        case "no-swap": "FileKey can't install updates on the disk it's on, so download the new version from filekey.app."
+        case "not-release": "This copy of FileKey isn't a release, so it can't install updates itself."
+        default: "This version is a download only. Get it from filekey.app."
+        }
+    }
+
+    /// Download, in the update window: the download page, in the browser. Test builds open nothing: a Return typed
+    /// while a test run brings this window forward mustn't open a browser tab.
+    private func openDownloadPage(_ page: URL) {
+        #if FILEKEY_TEST_HOOKS
+        event("update-download opened=no")
+        #else
+        NSWorkspace.shared.open(page)
+        event("update-download")
+        #endif
+    }
+
+    /// Install, in the update window: download the new version and check it (UpdateInstall), wait until quitting
+    /// wouldn't get in the way of anything, then put it in this copy's place and quit, for it to open.
+    private func install(_ latest: LatestVersion, digest: String, current: String) {
+        guard installTask == nil else { return updateWindow.bringForward() }
+        installID += 1
+        let id = installID
+        let bundle = Bundle.main.bundleURL
+        let source = UpdateInstall.dmgURL(beside: updateURL ?? UpdateCheck.defaultURL)
+        updateWindow.showWorking(headline: "Installing FileKey \(latest.version)…", detail: "FileKey will reopen when it's done.") { [weak self] in
+            self?.cancelInstall(id)
+        }
+        say("Installing FileKey \(latest.version) (build \(latest.build)).")
+        event("update-install started")
+        installTask = Task { [weak self] in
+            do {
+                #if FILEKEY_TEST_HOOKS
+                // FKTestInstallDelayMs: an install that takes its time, so the suite can cancel it on the way.
+                let delay = UserDefaults.standard.integer(forKey: "FKTestInstallDelayMs")
+                if delay > 0 { try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000) }
+                #endif
+                let data = try await UpdateInstall.download(source, digest: digest)
+                guard let self, id == self.installID else { return }
+                // Writing it out, opening it and checking what's in it take a moment, so not on the main thread.
+                let done = DispatchGroup()
+                done.enter()
+                let stage = Task.detached { () throws -> UpdateInstall.Staged in
+                    defer { done.leave() }
+                    let staged = try UpdateInstall.stage(data, near: bundle, version: latest.version, build: latest.build, newerThan: current)
+                    // Stopped meanwhile: nothing will take it, and quitting doesn't wait past this, so it goes now.
+                    guard !Task.isCancelled else {
+                        FileOps.removeScratch(staged.folder)
+                        throw CancellationError()
+                    }
+                    return staged
+                }
+                self.installStage = (stage, done)
+                let staged = try await stage.value
+                guard id == self.installID else { return FileOps.removeScratch(staged.folder) }
+                self.installStage = nil
+                self.installStaging = staged.folder
+                await self.swapWhenFree(staged, latest: latest, id: id)
+            } catch {
+                guard let self, id == self.installID else { return }
+                self.installFailed(error as? InstallFailure ?? InstallFailure(code: "other"), latest: latest)
+            }
+        }
+    }
+
+    /// Whether quitting now would get in the way of something: work in progress or waiting its turn, a passkey sheet
+    /// or the setup window, a chooser, the recovery code shown, on the clipboard or waiting to be typed in, or a
+    /// report not yet seen.
+    private var updateWouldInterrupt: Bool {
+        !jobs.isEmpty || keyBusy || !places.isEmpty || sheetAnchor.isUp || setupWindow.isOpen || chooser != nil
+            || showingRecovery || recoveryWindow.isOpen || recoveryEntryBusy || recoveryEntry.isOpen
+            || recoveryClipboard.holdsCopy || !progressIdle
+    }
+
+    /// The new version is checked and waiting: once quitting wouldn't get in the way of anything, swap it into this
+    /// copy's place, remove the old copy with the temp folder the swap left it in, quit, and have the new one open.
+    /// That folder goes now, not at the next launch: macOS lets only the app that made it into it, and the new version
+    /// may not count as that app.
+    private func swapWhenFree(_ staged: UpdateInstall.Staged, latest: LatestVersion, id: Int) async {
+        if updateWouldInterrupt {
+            updateWindow.showWorking(headline: "Installing FileKey \(latest.version)…",
+                                     detail: "FileKey will reopen once it's done with what it's doing.") { [weak self] in
+                self?.cancelInstall(id)
+            }
+            say("FileKey \(latest.version) is ready. FileKey will reopen once it's done with what it's doing.")
+            event("update-install waiting")
+            while updateWouldInterrupt {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                guard id == installID, !quitting else { return }
+            }
+        }
+        guard id == installID, !quitting else { return }
+        let bundle = Bundle.main.bundleURL
+        let old: URL
+        do {
+            old = try UpdateInstall.swap(bundle, with: staged.app)
+        } catch {
+            return installFailed(error as? InstallFailure ?? InstallFailure(code: "replace"), latest: latest)
+        }
+        installTask = nil
+        installStaging = nil
+        // This copy runs on from what it already has open, and its own place holds the new version now, so the old
+        // files can go while it does.
+        FileOps.removeScratch(staged.folder)
+        UserDefaults.standard.set(latest.build, forKey: "FKUpdatedTo")
+        do {
+            try UpdateInstall.reopen(bundle, after: getpid(), old: old, background: testHooksActive)
+        } catch {
+            // Nothing to open the new version once this copy quits, so this copy stays open: the new version opens
+            // the next time FileKey does.
+            updateWindow.showResult(headline: "FileKey \(latest.version) is installed",
+                                    detail: "Quit FileKey and open it again to start using it.", primary: ("OK", {}))
+            say("Installed FileKey \(latest.version) (build \(latest.build)). Quit FileKey and open it again to start using it.")
+            return event("update-install result=installed reopen=failed")
+        }
+        say("Installed FileKey \(latest.version) (build \(latest.build)). FileKey is reopening.")
+        event("update-install result=installed")
+        NSApp.terminate(nil)
+    }
+
+    /// Cancel (or the window's close button) while installing, or quitting meanwhile: stop, and remove what was
+    /// downloaded. Nothing has changed yet: the swap is the last step, and it happens all at once.
+    private func cancelInstall(_ id: Int, quitting: Bool = false) {
+        guard id == installID, let task = installTask else { return }
+        installID += 1
+        installTask = nil
+        task.cancel()
+        installStage?.task.cancel()
+        installStage = nil
+        if let folder = installStaging {
+            FileOps.removeScratch(folder)
+            installStaging = nil
+        }
+        say("Stopped installing the update. Nothing was changed.")
+        event("update-install result=cancelled\(quitting ? " by=quit" : "")")
+    }
+
+    private func installFailed(_ failure: InstallFailure, latest: LatestVersion) {
+        installID += 1
+        installTask = nil
+        installStage = nil
+        if let folder = installStaging {
+            FileOps.removeScratch(folder)
+            installStaging = nil
+        }
+        let why: String = switch failure.code {
+        case "download": "Couldn't download it from filekey.app. Check your internet connection and try again."
+        case "checksum", "version": "The download didn't match the version filekey.app lists. Try again in a few minutes."
+        case "unreadable": "The download couldn't be opened. Try again in a few minutes."
+        case "signature": "The download isn't signed by FileKey, so it wasn't installed."
+        case "system" where !failure.needs.isEmpty: "FileKey \(latest.version) needs macOS \(failure.needs) or later."
+        case "system": "FileKey \(latest.version) doesn't run on this Mac."
+        case "replace": "FileKey couldn't replace itself. Download the new version from filekey.app instead."
+        default: "Something went wrong. Download the new version from filekey.app instead."
+        }
+        if failure.code == "system" {
+            updateWindow.showResult(headline: "Couldn't install the update", detail: why, primary: ("OK", {}))
+        } else {
+            updateWindow.showResult(headline: "Couldn't install the update", detail: why,
+                                    primary: ("Download", { [weak self] in self?.openDownloadPage(latest.page) }),
+                                    secondary: ("Not Now", {}))
+        }
+        say("Couldn't install FileKey \(latest.version) (build \(latest.build)): \(why)")
+        event("update-install result=failed reason=\(failure.code)")
+    }
+
+    /// The first launch after Install: say what this copy is now. FKUpdatedTo is the build the install put in place,
+    /// so a copy that isn't that build says nothing.
+    private func noteUpdate(version: String, build: String) {
+        guard let to = UserDefaults.standard.string(forKey: "FKUpdatedTo") else { return }
+        UserDefaults.standard.removeObject(forKey: "FKUpdatedTo")
+        guard to == build else { return event("update-flag stale") }
+        say("FileKey was updated to \(version) (build \(build)).")
+        event("update-installed build=\(build)")
+        updateWindow.showResult(headline: "FileKey is up to date",
+                                detail: "You now have version \(version) (build \(build)).", primary: ("OK", {}))
     }
 
     // MARK: Contact Us
@@ -2736,6 +2946,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func testCloseUpdates() {
         event("test-close-updates open=\(updateWindow.window.isVisible ? "yes" : "no")")
         updateWindow.close()
+    }
+
+    /// Tests/services.sh: press the update window's button with the title the notice carries, as a click would.
+    @objc private func testUpdatePress(_ note: Notification) {
+        let title = note.object as? String ?? ""
+        event("test-update-press pressed=\(updateWindow.testPress(title) ? "yes" : "no")")
     }
 
     /// Tests/services.sh: the email Contact Us would start, without starting it.

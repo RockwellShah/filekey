@@ -7,8 +7,9 @@
 <meta name="description" content="Lock and unlock files right from Finder, with your passkey. Free, for macOS 15 or later.">
 <!-- The FileKey for Mac download page, in the new front end's look. Self-contained: its styles are its own, and it
      shares only the font, the icons and /blog.js (the theme switch) with the rest of the site.
-     Each release: replace FileKey.dmg, set version and build in latest.json, and update the version, build, size
-     and SHA-256 on this page (each one is marked "release:" below). -->
+     Each release: replace FileKey.dmg, set version, build and sha256 in latest.json (Install in the app takes only a
+     download with that SHA-256), update the version, build, size and SHA-256 on this page, and add a new version's
+     changes to What's new (each one is marked "release:" below). -->
 <link rel="canonical" href="https://filekey.app/mac/">
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
@@ -163,6 +164,11 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 .facts dt{font-size:14px;font-weight:500;line-height:1.6;color:var(--muted);}
 .facts dd{margin:0;font-size:15.5px;line-height:1.5;color:var(--ink);}
 .sha{display:block;padding:0;background:none;font-size:13.5px;line-height:1.6;word-break:break-all;}
+/* What's new: the same rows as Details, one per version, its changes as a short list. */
+.changes{margin:0;padding-left:18px;}
+.changes li{padding-left:2px;}
+.changes li+li{margin-top:6px;}
+.changes li::marker{color:var(--muted);}
 .note{margin:22px 0 0;max-width:40em;font-size:15.5px;line-height:1.6;color:var(--text);}
 .cmd{margin:10px 0 0;padding:12px 14px;border-radius:10px;background:var(--surface);overflow-x:auto;font:13.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);}
 .cmd code{padding:0;background:none;font-size:inherit;}
@@ -252,7 +258,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 		<a class="btn btn-ghost" href="/web/"><svg aria-hidden="true"><use href="#i-globe"/></svg>Use in Browser</a>
 	</div>
 	<!-- release: version -->
-	<p class="meta rise" style="--i:4">Free <span class="dot" aria-hidden="true">&middot;</span> Version 1.0 <span class="dot" aria-hidden="true">&middot;</span> macOS 15 or later</p>
+	<p class="meta rise" style="--i:4">Free <span class="dot" aria-hidden="true">&middot;</span> Version 1.1 <span class="dot" aria-hidden="true">&middot;</span> macOS 15 or later</p>
 </section>
 
 <div class="shot wrap rise" style="--i:5" aria-hidden="true">
@@ -301,9 +307,24 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 		<details class="q"><summary>What if I lose my passkey?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
 			<p>Save your recovery code now. Click the lock in your menu bar and choose Recovery Codes, then Show Recovery Code. If you ever lose your passkey, choose Unlock with Recovery Code from the same menu.</p></details>
 		<details class="q"><summary>How do I update?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
-			<p>Click the lock in your menu bar and choose Check for Updates. When there's a new version, quit FileKey, download the new one here, and drag it into Applications to replace the old one.</p></details>
+			<p>Click the lock in your menu bar and choose Check for Updates. If there's a new version, click Install, and FileKey reopens when it's done. If you see Download instead, quit FileKey, download the new version here, and drag it into Applications to replace the old one.</p></details>
 		<details class="q"><summary>Do my files leave my Mac?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
 			<p>No. Files are locked and unlocked on your Mac, and nothing is uploaded. FileKey has no analytics, and it checks for updates only when you ask.</p></details>
+	</div>
+</section>
+
+<section class="split wrap" id="new" aria-labelledby="new-h">
+	<h2 id="new-h">What's new</h2>
+	<div>
+		<!-- release: a new version's changes go at the top -->
+		<dl class="facts">
+			<div><dt>1.1</dt><dd><ul class="changes">
+				<li>Check for Updates now installs the new version for you, and FileKey reopens when it's done.</li>
+				<li>A new welcome window shows how to lock and unlock files, and where to find FileKey.</li>
+				<li>Big files now lock and unlock faster, using far less memory.</li>
+			</ul></dd></div>
+			<div><dt>1.0</dt><dd>The first release.</dd></div>
+		</dl>
 	</div>
 </section>
 
@@ -312,10 +333,10 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 	<div>
 		<!-- release: version and build, size, SHA-256 -->
 		<dl class="facts">
-			<div><dt>Version</dt><dd>1.0 (20261202.2059)</dd></div>
+			<div><dt>Version</dt><dd>1.1 (20261203.0805)</dd></div>
 			<div><dt>Requires</dt><dd>macOS 15 or later, on Apple silicon or Intel</dd></div>
-			<div><dt>File</dt><dd>FileKey.dmg, 1.8 MB</dd></div>
-			<div><dt>SHA-256</dt><dd><code class="sha">7f1426e0dfdc84e65ce88ffd941129e1b6e02d78a4f72525202934f360762a8a</code></dd></div>
+			<div><dt>File</dt><dd>FileKey.dmg, 1.9 MB</dd></div>
+			<div><dt>SHA-256</dt><dd><code class="sha">3b6fc6965eee9dac92ec060ae9c9b436cf29297ff94640c04c44fc112f5d6682</code></dd></div>
 		</dl>
 		<p class="note">To check your copy, run this in Terminal and compare the result with the SHA-256 above. FileKey is notarized by Apple.</p>
 		<pre class="cmd"><code>shasum -a 256 ~/Downloads/FileKey.dmg</code></pre>
