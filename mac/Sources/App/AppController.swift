@@ -483,12 +483,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
 
-        // Remove temp folders that a crash or force quit left behind. Off the main thread: a disk that
-        // stops answering must not freeze the app. Work can start meanwhile; the sweep leaves this run's
-        // folders alone.
+        // Remove temp folders that a crash or force quit left behind, and put away an update's disk image left open
+        // (UpdateInstall.sweepMounts). Off the main thread: a disk that stops answering must not freeze the app. Work
+        // can start meanwhile; the sweeps leave this run's folders and images alone.
         DispatchQueue.global(qos: .utility).async {
+            let images = UpdateInstall.sweepMounts()
             let sweep = FileOps.sweepAbandonedScratch()
-            Task { @MainActor in self.sweepFinished(sweep) }
+            Task { @MainActor in
+                if images > 0 { self.event("sweep-images removed=\(images)") }
+                self.sweepFinished(sweep)
+            }
         }
     }
 
@@ -571,8 +575,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// files; the app waits up to 5 seconds for that (anything still left is removed at the next launch).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         quitting = true
+        // An update being opened and checked finishes too, so its disk image isn't left open (and if it's still going
+        // at the deadline, the next launch puts it away: UpdateInstall.sweepMounts).
+        let unpacking = installStage?.done
         cancelInstall(installID, quitting: true)
-        let writing = jobs.values.filter { $0.state == .working }.map(\.writing)
+        let writing = jobs.values.filter { $0.state == .working }.map(\.writing) + (unpacking.map { [$0] } ?? [])
         recoveryWindow.close(by: "quit")
         setupWindow.close(by: "quit")
         welcomeWindow.close(by: "quit")
@@ -2427,6 +2434,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var installID = 0
     /// The temp folder with the new version in it, while it waits to be swapped in.
     private var installStaging: URL?
+    /// The step that writes out the download, opens it and checks what's in it, while it runs: Cancel stops it, and
+    /// quitting waits for it to finish, since it has the disk image open.
+    private var installStage: (task: Task<UpdateInstall.Staged, Error>, done: DispatchGroup)?
 
     /// Only when the person chooses it: FileKey never checks on its own. While a check or an install runs, choosing it
     /// again brings its window forward.
@@ -2530,6 +2540,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch blocker {
         case "translocated", "read-only": "To install updates from FileKey, move FileKey to your Applications folder and open it from there."
         case "not-writable": "This Mac account can't change FileKey where it is, so download the new version from filekey.app."
+        case "no-swap": "FileKey can't install updates on the disk it's on, so download the new version from filekey.app."
         case "not-release": "This copy of FileKey isn't a release, so it can't install updates itself."
         default: "This version is a download only. Get it from filekey.app."
         }
@@ -2567,12 +2578,24 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if delay > 0 { try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000) }
                 #endif
                 let data = try await UpdateInstall.download(source, digest: digest)
-                try Task.checkCancellation()
+                guard let self, id == self.installID else { return }
                 // Writing it out, opening it and checking what's in it take a moment, so not on the main thread.
-                let staged = try await Task.detached {
-                    try UpdateInstall.stage(data, near: bundle, version: latest.version, build: latest.build, newerThan: current)
-                }.value
-                guard let self, id == self.installID else { return FileOps.removeScratch(staged.folder) }
+                let done = DispatchGroup()
+                done.enter()
+                let stage = Task.detached { () throws -> UpdateInstall.Staged in
+                    defer { done.leave() }
+                    let staged = try UpdateInstall.stage(data, near: bundle, version: latest.version, build: latest.build, newerThan: current)
+                    // Stopped meanwhile: nothing will take it, and quitting doesn't wait past this, so it goes now.
+                    guard !Task.isCancelled else {
+                        FileOps.removeScratch(staged.folder)
+                        throw CancellationError()
+                    }
+                    return staged
+                }
+                self.installStage = (stage, done)
+                let staged = try await stage.value
+                guard id == self.installID else { return FileOps.removeScratch(staged.folder) }
+                self.installStage = nil
                 self.installStaging = staged.folder
                 await self.swapWhenFree(staged, latest: latest, id: id)
             } catch {
@@ -2612,11 +2635,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             old = try UpdateInstall.swap(bundle, with: staged.app)
         } catch {
-            let failure = error as? InstallFailure ?? InstallFailure(code: "replace")
-            // This copy is in the temp folder now, with nothing in its place: leave the folder as it is, rather than
-            // remove this copy with it.
-            if failure.code == "stuck" { installStaging = nil }
-            return installFailed(failure, latest: latest)
+            return installFailed(error as? InstallFailure ?? InstallFailure(code: "replace"), latest: latest)
         }
         installTask = nil
         installStaging = nil
@@ -2643,6 +2662,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         installID += 1
         installTask = nil
         task.cancel()
+        installStage?.task.cancel()
+        installStage = nil
         if let folder = installStaging {
             FileOps.removeScratch(folder)
             installStaging = nil
@@ -2654,6 +2675,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func installFailed(_ failure: InstallFailure, latest: LatestVersion) {
         installID += 1
         installTask = nil
+        installStage = nil
         if let folder = installStaging {
             FileOps.removeScratch(folder)
             installStaging = nil
@@ -2665,7 +2687,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "signature": "The download isn't signed by FileKey, so it wasn't installed."
         case "system" where !failure.needs.isEmpty: "FileKey \(latest.version) needs macOS \(failure.needs) or later."
         case "system": "FileKey \(latest.version) doesn't run on this Mac."
-        case "replace", "stuck": "FileKey couldn't replace itself. Download the new version from filekey.app instead."
+        case "replace": "FileKey couldn't replace itself. Download the new version from filekey.app instead."
         default: "Something went wrong. Download the new version from filekey.app instead."
         }
         if failure.code == "system" {

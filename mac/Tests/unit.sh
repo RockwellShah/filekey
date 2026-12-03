@@ -1,6 +1,7 @@
 #!/bin/bash
 # Unit tests: plain functions of the core and the app (Tests/Unit), compiled with them into one binary and run. Each
-# check names the user story it's for (STORIES.md). Quick; touches nothing outside its own temp folder, and shows
+# check names the user story it's for (STORIES.md). Quick; touches nothing outside its own temp folder (but for a mount
+# point in the user's temp folder while a check has the release .dmg open, out of sight), and shows
 # no windows. Ends with "unit: ALL PASS (<n> checks)".
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

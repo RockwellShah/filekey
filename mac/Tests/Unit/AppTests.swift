@@ -231,14 +231,6 @@ private func installCode(_ body: () throws -> Void) -> String? {
     }
 }
 
-/// Where every disk on this Mac is mounted now.
-private func mountPoints() -> [String] {
-    var list: UnsafeMutablePointer<statfs>?
-    let n = getmntinfo(&list, MNT_NOWAIT)
-    guard n > 0, let list else { return [] }
-    return (0..<Int(n)).map { i in withUnsafeBytes(of: list[i].f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) } }
-}
-
 private func installTests() {
     let hex = String(repeating: "aB", count: 32)
     let listed = UpdateCheck.judge(json(#"{"version": "1.1", "build": "20261203.0900", "sha256": ""# + hex + #""}"#), currentBuild: "20261202.2059")
@@ -248,13 +240,18 @@ private func installTests() {
     expect("AP-81", "...anything else there is left out, and with no sha256 FileKey offers Download instead of Install",
            [String(hex.dropLast()), hex + "0", String(repeating: "g", count: 64), "", " " + String(hex.dropFirst())].allSatisfy { UpdateCheck.sha256Hex($0) == nil }
                && UpdateInstall.blocker(sha256: nil, bundle: URL(fileURLWithPath: "/Applications/FileKey.app")) == "no-sha")
-    let place = UpdateInstall.placementProblem(bundlePath:readOnlyVolume:writable:)
-    expect("AP-81", "FileKey doesn't install where it can't replace itself: where macOS runs a downloaded app until it's moved, a read-only disk, or where this account can't write",
-           place("/private/var/folders/x/AppTranslocation/ABC/d/FileKey.app", false, { _ in true }) == "translocated"
-               && place("/Volumes/FileKey/FileKey.app", true, { _ in true }) == "read-only"
-               && place("/Applications/FileKey.app", false, { $0 != "/Applications" }) == "not-writable"
-               && place("/Applications/FileKey.app", false, { $0 != "/Applications/FileKey.app" }) == "not-writable"
-               && place("/Applications/FileKey.app", false, { _ in true }) == nil)
+    let place = UpdateInstall.placementProblem(bundlePath:readOnlyVolume:swaps:writable:)
+    // And for real: an app this account can change, on this Mac's own disk (which swaps).
+    let placed = scratchFolder("place").appendingPathComponent("FileKey.app")
+    try? FileManager.default.createDirectory(at: placed, withIntermediateDirectories: true)
+    expect("AP-81", "FileKey doesn't install where it can't replace itself: where macOS runs a downloaded app until it's moved, a read-only disk, a disk that can't swap two items in one step, or where this account can't write",
+           place("/private/var/folders/x/AppTranslocation/ABC/d/FileKey.app", false, true, { _ in true }) == "translocated"
+               && place("/Volumes/FileKey/FileKey.app", true, true, { _ in true }) == "read-only"
+               && place("/Volumes/Stick/FileKey.app", false, false, { _ in true }) == "no-swap"
+               && place("/Applications/FileKey.app", false, true, { $0 != "/Applications" }) == "not-writable"
+               && place("/Applications/FileKey.app", false, true, { $0 != "/Applications/FileKey.app" }) == "not-writable"
+               && place("/Applications/FileKey.app", false, true, { _ in true }) == nil
+               && UpdateInstall.placementProblem(of: placed) == nil)
     expect("AP-77", "an app that needs a newer macOS than this Mac's, or doesn't say which in a form FileKey can read, isn't installed",
            UpdateInstall.runsOn("15.0") && UpdateInstall.runsOn("11") && UpdateInstall.runsOn("15.0.1") && !UpdateInstall.runsOn("99.0")
                && !UpdateInstall.runsOn("15.0.0.1") && !UpdateInstall.runsOn("fifteen") && !UpdateInstall.runsOn(""))
@@ -301,7 +298,7 @@ private func installTests() {
     let left = (try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? []
     expect("AP-77", "the app is copied out of the .dmg without the quarantine flag, and the .dmg is detached after, its mount point gone",
            getxattr(app.path, "com.apple.quarantine", nil, 0, 0, 0) < 0 && !left.contains { $0.hasPrefix("FileKey-update-") }
-               && !mountPoints().contains { $0.contains("/FileKey-update-") })
+               && !UpdateInstall.mountPoints().contains { $0.contains("/FileKey-update-") })
     func checked(_ app: URL, version: String = version, build: String = build, newerThan current: String = "20260101.0000") -> String? {
         installCode { try UpdateInstall.check(app, version: version, build: build, newerThan: current) }
     }
@@ -327,6 +324,35 @@ private func installTests() {
                && !UpdateInstall.meets(URL(fileURLWithPath: "/System/Applications/Calculator.app")))
     expect("AP-81", "a copy that isn't a FileKey release itself (a development build) never installs one; a release where it can be replaced does",
            UpdateInstall.blocker(sha256: hex, bundle: resigned) == "not-release" && UpdateInstall.blocker(sha256: hex, bundle: app) == nil)
+
+    // What an install stopped by a crash leaves: its .dmg open at a mount point named for its process. The next launch
+    // puts away those whose process is gone, and leaves the rest alone.
+    let ended = Process()
+    ended.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+    try? ended.run()
+    ended.waitUntilExit()
+    let gone = ended.processIdentifier
+    let uuid = UUID().uuidString
+    expect("AP-79", "a mount point's name says which process opened the .dmg, and nothing else is taken for one",
+           UpdateInstall.mountOwner("FileKey-update-\(gone)-\(uuid)") == gone && UpdateInstall.mountOwner("FileKey-update-\(uuid)") == nil
+               && UpdateInstall.mountOwner("FileKey-update-0-\(uuid)") == nil && UpdateInstall.mountOwner("FileKey-update-12-x") == nil
+               && UpdateInstall.mountOwner("Other-update-12-\(uuid)") == nil)
+    let mounts = scratchFolder("mounts")
+    let open = mounts.appendingPathComponent("FileKey-update-\(gone)-\(UUID().uuidString)")
+    let empty = mounts.appendingPathComponent("FileKey-update-\(gone)-\(UUID().uuidString)")
+    let live = mounts.appendingPathComponent("FileKey-update-\(getpid())-\(UUID().uuidString)")
+    let other = mounts.appendingPathComponent("FileKey-update-notes")
+    for d in [open, empty, live, other] { try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+    let attached = UpdateInstall.run("/usr/bin/hdiutil", ["attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", open.path, dmg.path])
+    let mountedBefore = UpdateInstall.mountPoints().contains { $0.hasSuffix(open.lastPathComponent) }
+    let swept = UpdateInstall.sweepMounts(in: mounts)
+    let exists = { (d: URL) in FileManager.default.fileExists(atPath: d.path) }
+    expect("AP-79", "the launch puts away a .dmg an install left open, and its mount point, once the process that opened it is gone, and leaves this process's and anything else alone",
+           attached == 0 && mountedBefore && swept == 2 && !UpdateInstall.mountPoints().contains { $0.hasSuffix(open.lastPathComponent) }
+               && !exists(open) && !exists(empty) && exists(live) && exists(other))
+    if UpdateInstall.mountPoints().contains(where: { $0.hasSuffix(open.lastPathComponent) }) {
+        _ = UpdateInstall.run("/usr/bin/hdiutil", ["detach", "-quiet", "-force", open.path])
+    }
 
     let near = scratchFolder("near")
     var staged: UpdateInstall.Staged?

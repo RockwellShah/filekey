@@ -13,8 +13,8 @@ import Security
 struct InstallFailure: Error, Equatable {
     /// download (the .dmg didn't come), checksum (not the file latest.json lists), unreadable (not a .dmg with the app
     /// in it), signature (not a FileKey release, or not intact), version (not the version and build listed, or not
-    /// newer), system (not for this Mac's macOS or processor), replace (FileKey couldn't put it in its own place),
-    /// stuck (that, and the old copy couldn't be put back either), or folder (no temp folder for it).
+    /// newer), system (not for this Mac's macOS or processor), replace (FileKey couldn't put it in its own place), or
+    /// folder (no temp folder for it).
     let code: String
     /// For "system": the macOS it needs, when that's why.
     var needs = ""
@@ -60,18 +60,20 @@ enum UpdateInstall {
 
     /// Why a copy at `bundlePath` can't replace itself, for the log; nil when it can. Not from the temporary spot
     /// macOS runs a downloaded app from until it's moved (App Translocation), not from a disk image or any other
-    /// read-only disk, and not where this account can't change the app or the folder it's in (an app installed by
-    /// another account, say).
-    static func placementProblem(bundlePath: String, readOnlyVolume: Bool, writable: (String) -> Bool) -> String? {
+    /// read-only disk, not from a disk that can't swap two items in one step (`swap`; the Mac's own disk can), and not
+    /// where this account can't change the app or the folder it's in (an app installed by another account, say).
+    static func placementProblem(bundlePath: String, readOnlyVolume: Bool, swaps: Bool, writable: (String) -> Bool) -> String? {
         if bundlePath.contains("/AppTranslocation/") { return "translocated" }
         if readOnlyVolume { return "read-only" }
+        if !swaps { return "no-swap" }
         if !writable((bundlePath as NSString).deletingLastPathComponent) || !writable(bundlePath) { return "not-writable" }
         return nil
     }
 
     static func placementProblem(of bundle: URL) -> String? {
-        let readOnly = (try? bundle.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly ?? false
-        return placementProblem(bundlePath: bundle.path, readOnlyVolume: readOnly) { access($0, W_OK) == 0 }
+        let volume = try? bundle.resourceValues(forKeys: [.volumeIsReadOnlyKey, .volumeSupportsSwapRenamingKey])
+        return placementProblem(bundlePath: bundle.path, readOnlyVolume: volume?.volumeIsReadOnly ?? false,
+                                swaps: volume?.volumeSupportsSwapRenaming ?? false) { access($0, W_OK) == 0 }
     }
 
     /// Whether the app at `app` is what `requirement` says, signed with every part intact: all its architectures, its
@@ -150,7 +152,8 @@ enum UpdateInstall {
     /// Finder, nothing on it opened), the app copied without the quarantine flag (FileKey checks it itself, so
     /// Gatekeeper has no question to ask when it first opens), then the .dmg detached. Returns the copy.
     static func unpack(_ dmg: URL, into folder: URL) throws -> URL {
-        let mount = FileManager.default.temporaryDirectory.appendingPathComponent("FileKey-update-\(UUID().uuidString)", isDirectory: true)
+        // Named for this process, so a later launch can tell one it left behind (`sweepMounts`).
+        let mount = FileManager.default.temporaryDirectory.appendingPathComponent("\(mountPrefix)\(getpid())-\(UUID().uuidString)", isDirectory: true)
         guard mkdir(mount.path, 0o700) == 0 else { throw InstallFailure(code: "folder") }
         defer { rmdir(mount.path) }
         guard run("/usr/bin/hdiutil", ["attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount.path, dmg.path]) == 0 else {
@@ -208,20 +211,13 @@ enum UpdateInstall {
     // MARK: Swap and reopen
 
     /// Put the app at `new` where `installed` is: the two swap places in one step (the old one ends up in the temp
-    /// folder, where the new one was), so there's never a moment with no FileKey there. A disk that can't swap gets
-    /// two renames instead, the old one put back if the second fails. Returns where the old one is now. Fails with
-    /// "replace", or "stuck" in the one case that leaves the old copy in the temp folder (it couldn't be put back),
-    /// which then mustn't be removed.
+    /// folder, where the new one was), so there's never a moment with no FileKey there, and a swap that doesn't happen
+    /// changes nothing. Returns where the old one is now. A disk that can't swap isn't offered Install at all
+    /// (`placementProblem`): renaming twice instead could leave the old copy in the temp folder with nothing in its
+    /// place.
     static func swap(_ installed: URL, with new: URL) throws -> URL {
-        if renamex_np(new.path, installed.path, UInt32(RENAME_SWAP)) == 0 { return new }
-        let e = errno
-        guard e == ENOTSUP || e == EINVAL else { throw InstallFailure(code: "replace") }
-        let aside = new.deletingLastPathComponent().appendingPathComponent("previous-\(installed.lastPathComponent)", isDirectory: true)
-        guard rename(installed.path, aside.path) == 0 else { throw InstallFailure(code: "replace") }
-        guard rename(new.path, installed.path) == 0 else {
-            throw InstallFailure(code: rename(aside.path, installed.path) == 0 ? "replace" : "stuck")
-        }
-        return aside
+        guard renamex_np(new.path, installed.path, UInt32(RENAME_SWAP)) == 0 else { throw InstallFailure(code: "replace") }
+        return new
     }
 
     /// Open `app` once this process (`pid`) has quit, from a small script that outlives it. Before that, the old copy
@@ -253,6 +249,51 @@ enum UpdateInstall {
         done
         if [ -n "$5" ]; then exec /usr/bin/open -g "$2"; else exec /usr/bin/open "$2"; fi
         """
+
+    // MARK: What a stopped install leaves
+
+    /// The start of a mount point's name: FileKey-update-<pid>-<UUID>, in the temp folder.
+    static let mountPrefix = "FileKey-update-"
+
+    /// The process an install's mount point was made by, from its name; nil for any other name.
+    static func mountOwner(_ name: String) -> pid_t? {
+        guard name.hasPrefix(mountPrefix) else { return nil }
+        let rest = name.dropFirst(mountPrefix.count)
+        guard let dash = rest.firstIndex(of: "-"), let pid = pid_t(rest[..<dash]), pid > 0,
+              UUID(uuidString: String(rest[rest.index(after: dash)...])) != nil else { return nil }
+        return pid
+    }
+
+    /// What an install stopped by a crash (or a quit that couldn't wait) can leave: its .dmg still open, at a mount point
+    /// in the temp folder. Put away those whose process is gone, open or not, and remove their mount points. Returns how
+    /// many it removed. For the launch, away from the main thread.
+    static func sweepMounts(in folder: URL = FileManager.default.temporaryDirectory) -> Int {
+        let temp = realPath(folder.path)
+        let mounted = Set(mountPoints())
+        var removed = 0
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: temp)) ?? [] {
+            guard let pid = mountOwner(name), kill(pid, 0) == -1, errno == ESRCH else { continue }
+            let path = (temp as NSString).appendingPathComponent(name)
+            if mounted.contains(path), run("/usr/bin/hdiutil", ["detach", "-quiet", "-force", path], seconds: 30) != 0 { continue }
+            if rmdir(path) == 0 { removed += 1 }
+        }
+        return removed
+    }
+
+    /// Where every disk on this Mac is mounted now.
+    static func mountPoints() -> [String] {
+        var list: UnsafeMutablePointer<statfs>?
+        let n = getmntinfo(&list, MNT_NOWAIT)
+        guard n > 0, let list else { return [] }
+        return (0..<Int(n)).map { i in withUnsafeBytes(of: list[i].f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) } }
+    }
+
+    /// `path` with every link resolved (/var to /private/var, say), as the mount table has it.
+    private static func realPath(_ path: String) -> String {
+        guard let resolved = realpath(path, nil) else { return path }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
 
     // MARK: Tools
 
