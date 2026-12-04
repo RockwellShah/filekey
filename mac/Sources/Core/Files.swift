@@ -95,11 +95,11 @@ public enum FileOps {
             defer { try? handle.close() }
             switch classify(firstBytes: try handle.read(upToCount: FK.headerLen) ?? Data(), filename: url.lastPathComponent) {
             case .locked, .unsupported:
-                throw FileKeyError("already_locked", "\(display(url)) is already locked")
+                throw FileKeyError("already_locked", "\(display(url)) is already encrypted")
             case .vaultPackage:
                 throw FileKeyError("vault_package", "\(display(url)) is a FileKey Vault package")
             case .legacyV1:
-                throw FileKeyError("legacy_v1", "\(display(url)) was locked with the original FileKey")
+                throw FileKeyError("legacy_v1", "\(display(url)) was encrypted with the original FileKey")
             case .plain:
                 break
             }
@@ -247,12 +247,12 @@ public enum FileOps {
 
     /// The refusal for a file whose resource fork holds more than a custom icon.
     static func forkRefusal(_ url: URL) -> FileKeyError {
-        FileKeyError("resource_fork", "\(display(url)) \(forkReason). Compress it in Finder first, then lock the zip")
+        FileKeyError("resource_fork", "\(display(url)) \(forkReason). Compress it in Finder first, then encrypt the zip")
     }
 
     /// ...and for a folder with one anywhere inside, `leaf` the file's name.
     static func forkRefusal(_ folder: URL, _ leaf: [UInt8]) -> FileKeyError {
-        FileKeyError("resource_fork", containsMessage(folder, leaf, "which \(forkReason). Compress the folder in Finder first, then lock the zip"))
+        FileKeyError("resource_fork", containsMessage(folder, leaf, "which \(forkReason). Compress the folder in Finder first, then encrypt the zip"))
     }
 
     /// An errno from reading a file's resource fork, worded as other trouble opening a file is.
@@ -329,7 +329,7 @@ public enum FileOps {
         var now = stat()
         let there = fstatat(dest.fd, url.lastPathComponent, &now, 0) == 0 && now.st_dev == held.st_dev && now.st_ino == held.st_ino
         guard zipped.summary == before, after == before, kept, next == zipped.changes.count, there else {
-            throw FileKeyError("source_changed", "\(display(url)) changed while it was being locked. Try again once it's finished changing")
+            throw FileKeyError("source_changed", "\(display(url)) changed while it was being encrypted. Try again once it's finished changing")
         }
         return try lockFile(try FileSource(fd: zipFD), storedName: metadataSafeName(url.lastPathComponent) + ".zip", mimeType: "application/zip",
                             into: dest, identity: identity, cancel: cancel, progress: progress, mode: held.st_mode & 0o7777,
@@ -353,7 +353,7 @@ public enum FileOps {
                                 write: write)
             } catch let e as FileKeyError where e.code == "source_short_read" {
                 // It got shorter while it was read, so it changed.
-                throw FileKeyError("source_changed", "\(displayName) changed while it was being locked. Try again once it's finished saving")
+                throw FileKeyError("source_changed", "\(displayName) changed while it was being encrypted. Try again once it's finished saving")
             }
             try afterRead?()
             try src.checkUnchanged(displayName, inFolder: dest.fd)
@@ -379,7 +379,7 @@ public enum FileOps {
         let head = try requireLocked(url)
         let parsed = try parseHeader(Data(head.prefix(FK.headerLen)))
         guard namespaces.contains(where: { constantTimeEquals($0.tag, parsed.tag) }) else {
-            throw FileKeyError("wrong_namespace", "\(display(url)) was locked for a different FileKey site")
+            throw FileKeyError("wrong_namespace", "\(display(url)) was encrypted for a different FileKey site")
         }
     }
 
@@ -436,7 +436,7 @@ public enum FileOps {
         if foreign, !marked { throw noQuarantine }
         if holdsFolder(opened.metadata) {
             let zipFD = openat(workFD, "pending", O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-            guard zipFD >= 0 else { throw FileKeyError("read_failed", "can't read the unlocked zip back: \(posixMessage(errno))") }
+            guard zipFD >= 0 else { throw FileKeyError("read_failed", "can't read the decrypted zip back: \(posixMessage(errno))") }
             defer { close(zipFD) }
             do {
                 let folder = try unpackFolder(try ZipFile(zipFD), in: work, into: dest, base: folderBase, foreign: foreign,
@@ -454,7 +454,7 @@ public enum FileOps {
     /// Why something from someone else wasn't unlocked: what's in it couldn't be marked as downloaded, which is what
     /// makes macOS check it before it opens.
     static let noQuarantine = FileKeyError("no_quarantine",
-                                           "it's from someone else, and its disk can't mark what's in it as downloaded. Copy it to your Mac and unlock it there")
+                                           "it's from someone else, and its disk can't mark what's in it as downloaded. Copy it to your Mac and decrypt it there")
 
     /// Whether `identity` opens `url`, checked the way SPEC 4.6.2's trial against a known file has it: the header
     /// checks, then the key step for the file's suite, then its metadata, opened and read. Reads only the start
@@ -477,7 +477,7 @@ public enum FileOps {
         case .vaultPackage:
             throw FileKeyError("vault_package", "\(display(url)) is a FileKey Vault package. Open it in FileKey Vault")
         case .legacyV1:
-            throw FileKeyError("legacy_v1", "\(display(url)) was locked with the original FileKey. Unlock it at v1.filekey.app")
+            throw FileKeyError("legacy_v1", "\(display(url)) was encrypted with the original FileKey. Decrypt it at v1.filekey.app")
         case .plain:
             throw FileKeyError("not_locked", "\(display(url)) isn't a FileKey file")
         }
@@ -589,7 +589,7 @@ public enum FileOps {
     /// selected directly or found inside a selected folder.
     static func refusePackage(_ url: URL) throws {
         if (try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isPackageKey]))?.isPackage == true {
-            throw FileKeyError("package", "\(display(url)) is an app, library or other package, and FileKey can't lock those yet")
+            throw FileKeyError("package", "\(display(url)) is an app, library or other package, and FileKey can't encrypt those yet")
         }
     }
 

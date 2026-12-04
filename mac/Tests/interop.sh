@@ -256,7 +256,7 @@ open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(
                               + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 PY
 }
-rfmsg="notes.txt keeps some of its data in a hidden resource fork FileKey can't keep, so it would come back incomplete. Compress it in Finder first, then lock the zip"
+rfmsg="notes.txt keeps some of its data in a hidden resource fork FileKey can't keep, so it would come back incomplete. Compress it in Finder first, then encrypt the zip"
 d="$W/rf" && codes="" && said=0
 for kind in text mixed junk; do
   mkdir -p "$d/$kind" && printf 'notes\n' > "$d/$kind/notes.txt"
@@ -277,7 +277,7 @@ check '[ -s "$d/icon/pic.png/..namedfork/rsrc" ] && [ -s "$d/empty/notes.txt/..n
   "a file whose fork holds only a custom icon (sips adds one, as Finder's Get Info paste does) locks, and unlocks with its data whole and no icon; one whose fork has no resources locks too"
 mkdir -p "$d/F1/Old/sub" && printf a > "$d/F1/Old/a.txt" && printf 'old\n' > "$d/F1/Old/sub/old.txt" && python3 -I "$FORK" "$d/F1/Old/sub/old.txt" TEXT:128
 err=$("$FK" lock "$ALICE" "$d/F1/Old" 2>&1)
-rfmsg2="Old contains old.txt, which keeps some of its data in a hidden resource fork FileKey can't keep, so it would come back incomplete. Compress the folder in Finder first, then lock the zip"
+rfmsg2="Old contains old.txt, which keeps some of its data in a hidden resource fork FileKey can't keep, so it would come back incomplete. Compress the folder in Finder first, then encrypt the zip"
 check '[ "$(swcode <<< "$err")" = resource_fork ] && [[ "$err" == *"$rfmsg2"* ]] && only "$d/F1" Old && clean "$d"' \
   "...and so is a folder with such a file anywhere inside, naming it and saying to compress the folder first, nothing written"
 icon="$(printf 'Icon\r')"
@@ -1216,8 +1216,8 @@ if hdiutil create -quiet -size 64m -fs APFS -volname FKTest "$W/vol.dmg" && mkdi
     "...where the copy there can't be marked as downloaded, a file from someone else is refused (no_quarantine) with nothing left on either disk, and one of yours comes back saying it isn't marked"
   # The top of a disk isn't locked, wherever it's mounted (its zip would be all of the disk).
   err=$("$FK" lock "$ALICE" "$MNT" 2>&1)
-  check '[ "$(swcode <<< "$err")" = not_a_file ] && [[ "$err" == *"FileKey can'"'"'t lock a whole disk"* ]] && [ -z "$(ls -A "$W" | grep "^mnt.*filekey")" ] && clean "$W"' \
-    "a disk's top folder, mounted in a folder of yours, is refused (FileKey can't lock a whole disk), nothing written"
+  check '[ "$(swcode <<< "$err")" = not_a_file ] && [[ "$err" == *"FileKey can'"'"'t encrypt a whole disk"* ]] && [ -z "$(ls -A "$W" | grep "^mnt.*filekey")" ] && clean "$W"' \
+    "a disk's top folder, mounted in a folder of yours, is refused (FileKey can't encrypt a whole disk), nothing written"
   out=$("$FK" unlock "$ALICE" "$V/u/x.bin.filekey" 2>&1)
   check 'hasheq "$(jget "$out" sha256)" "$(TS sha "$V/x.bin")" && [ "$(nsird)" = 0 ] && clean "$V/u"' "staged on the same disk: lands whole, temp folder removed"
   # A folder whose temp folder is on another disk is built in a private folder beside where it goes, so it still
@@ -1737,16 +1737,16 @@ mkdir -p "$W/trial" && printf 'trial\n' > "$W/trial/t.txt"
 TF=$("$FK" lock "$ALICE" "$W/trial/t.txt") && rm "$W/trial/t.txt"
 BC=$(jget "$("$FK" recovery-of "$BOB")" bip39)
 check '[ "$("$FK" recovery-trial "$RW" "$TF")" = opens ] && [ "$("$FK" recovery-trial "$RC" "$TF")" = opens ] && [ "$("$FK" recovery-trial "$BC" "$TF" 2>&1 | swcode)" = auth_failed ] && only "$W/trial" "$(basename "$TF")" && clean "$W/trial"' \
-  "the check against a file before Unlock: the right code opens it (either form), another key's code doesn't (auth_failed), and nothing is written"
+  "the check against a file before Decrypt: the right code opens it (either form), another key's code doesn't (auth_failed), and nothing is written"
 check '[ "$("$FK" recovery-trial "$BC" "$W/ts/ts-shared.bin.shared.filekey")" = opens ] && [ "$("$FK" recovery-trial "$RW" "$W/ts/ts-shared.bin.shared.filekey" 2>&1 | swcode)" != "" ]' \
   "...a file shared with someone (suite 0x01): their recovery code opens it, the sender's doesn't"
-# The check reads only the start of a file, so damage further in shows only when Unlock reads it all.
+# The check reads only the start of a file, so damage further in shows only when Decrypt reads it all.
 trial_damaged() { # trial_damaged <folder> <python edit>
   mkdir -p "$1" && cp "$W/ts/ts-self-200000.bin.filekey" "$1/x.filekey" && patch "$1/x.filekey" "$2"
   [ "$("$FK" recovery-trial "$RW" "$1/x.filekey")" = opens ] && [ "$("$FK" unlock "$ALICE" "$1/x.filekey" 2>&1 | swcode)" = auth_failed ] && only "$1" x.filekey && clean "$1"
 }
 check 'trial_damaged "$W/trial-flip" "b[100000] ^= 1" && trial_damaged "$W/trial-cut" "del b[-100:]"' \
-  "...a file damaged past its start (a byte changed, or the end cut off) passes the check, so Unlock comes on; the unlock then fails (auth_failed) and writes nothing"
+  "...a file damaged past its start (a byte changed, or the end cut off) passes the check, so Decrypt comes on; the unlock then fails (auth_failed) and writes nothing"
 
 echo
 if [ "$FAILS" = 0 ]; then echo "interop: ALL PASS"; else echo "interop: $FAILS FAILURE(S)"; exit 1; fi

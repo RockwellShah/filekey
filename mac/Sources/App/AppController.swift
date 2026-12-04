@@ -1,7 +1,7 @@
 // Menu bar agent: status item, Finder Services, double-click to unlock, the progress window, the Logs window,
 // Recovery Codes (showing the code, and unlocking with one), Check for Updates, Contact Us, Open at Login, and the
 // passkey match check (Option-click the menu bar icon). Nothing stays unlocked: every lock and unlock asks for the
-// passkey (or, for Unlock with Recovery Code…, the code), does its work, and lets go of the key when the work ends.
+// passkey (or, for Decrypt with Recovery Code…, the code), does its work, and lets go of the key when the work ends.
 import AppKit
 #if FILEKEY_TEST_HOOKS
 import AuthenticationServices // the test build's stand-in plays Apple's sheet failing
@@ -9,7 +9,13 @@ import AuthenticationServices // the test build's stand-in plays Apple's sheet f
 import CryptoKit
 import os
 
-enum Mode: String { case lock, unlock }
+/// What a request does to its files. The raw value names it in events and logs for tests; the windows call it
+/// `verb` (FileKey's files are encrypted and decrypted).
+enum Mode: String {
+    case lock, unlock
+
+    var verb: String { self == .lock ? "encrypt" : "decrypt" }
+}
 
 /// Where a request came from. Finder Services and open-document events can be sent by any program
 /// running as this user, not only by Finder, which is one reason every request asks for the passkey.
@@ -35,7 +41,7 @@ enum Origin: String {
     }
 }
 
-/// Where a request's key comes from: the passkey, as a rule, or a recovery code typed in for Unlock with
+/// Where a request's key comes from: the passkey, as a rule, or a recovery code typed in for Decrypt with
 /// Recovery Code….
 enum KeySource { case passkey, recoveryCode }
 
@@ -166,7 +172,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let sheetAnchor = SheetAnchor()
     /// Everything FileKey has done since it started, in memory only. Opens only when asked for.
     let logs = LogsWindow()
-    /// Show Recovery Code…'s window, and Unlock with Recovery Code…'s (RecoveryWindows.swift).
+    /// Show Recovery Code…'s window, and Decrypt with Recovery Code…'s (RecoveryWindows.swift).
     let recoveryWindow = RecoveryCodeWindow()
     let recoveryEntry = RecoveryEntryWindow()
     /// The clipboard for the recovery code's Copy. Test builds use one of their own, so a run never touches the
@@ -190,7 +196,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// the one whose code the recovery code's window shows.
     private var recoveryWantedFor: Data?
     private var recoveryShownFor: Data?
-    /// An Unlock with Recovery Code… request is waiting for its code. One at a time.
+    /// A Decrypt with Recovery Code… request is waiting for its code. One at a time.
     private var recoveryEntryBusy = false
     private let passkey = PasskeyClient()
     private let services = ServiceProvider()
@@ -273,7 +279,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var unseenBatch = 0
     /// Why the last stop happened, for a passkey match check it ended (that check isn't a job).
     private var lastStop: StopReason = .stop
-    /// The Lock Files…, Unlock Files… or Unlock with Recovery Code… chooser while one is open, and which one it is.
+    /// The Encrypt Files…, Decrypt Files… or Decrypt with Recovery Code… chooser while one is open, and which one it is.
     private var chooser: (panel: NSOpenPanel, purpose: ChooserPurpose)?
     /// Runs while any request is working, showing how far each has got.
     private var progressTicker: Task<Void, Never>?
@@ -379,7 +385,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // inactive apps by default. Locking the screen must stop FileKey's work right away, not on its next click.
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(screenLocked(_:)), name: NSNotification.Name("com.apple.screenIsLocked"), object: nil, suspensionBehavior: .deliverImmediately)
         #if FILEKEY_TEST_HOOKS
-        // Test builds only: Tests/services.sh presses Stop, Quit, Check Passkey Match, Lock Files… and Unlock
+        // Test builds only: Tests/services.sh presses Stop, Quit, Check Passkey Match, Encrypt Files… and Decrypt
         // Files… with these instead of clicking, and closes the chooser as its Cancel button would.
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(testStop), name: NSNotification.Name("app.filekey.mac.test.stop"), object: nil, suspensionBehavior: .deliverImmediately)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(testCheckPasskeyMatch), name: NSNotification.Name("app.filekey.mac.test.check"), object: nil, suspensionBehavior: .deliverImmediately)
@@ -414,7 +420,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(testScreenLocked), name: NSNotification.Name("app.filekey.mac.test.screen-locked"), object: nil, suspensionBehavior: .deliverImmediately)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(testSleep), name: NSNotification.Name("app.filekey.mac.test.sleep"), object: nil, suspensionBehavior: .deliverImmediately)
         // ...and Recovery Codes: Show Recovery Code… (its window read back with a hash for the words, its buttons
-        // pressed, and the test build's own clipboard), and Unlock with Recovery Code… (its chooser, a request for
+        // pressed, and the test build's own clipboard), and Decrypt with Recovery Code… (its chooser, a request for
         // named files, a code typed in, its window read back and its buttons pressed), and a pick from the menu.
         // Some notices carry text: a button's or menu item's title, the files (one per line), or what to type.
         let hooks: [(String, Selector)] = [
@@ -459,7 +465,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let (version, build) = appVersion
         say("FileKey for Mac \(version) (build \(build)) started\(testHooksActive ? ", TEST HOOKS ON" : "")")
         if !ledger.ready {
-            say("FileKey can't write to its folder in Application Support, so it can't lock or unlock files.")
+            say("FileKey can't write to its folder in Application Support, so it can't encrypt or decrypt files.")
         }
         // Before "launched", so a test that waits for the launch finds this launch's Open at Login line logged.
         applyOpenAtLoginDefault()
@@ -563,7 +569,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// A locked file opened (a double-click, or any program running open). The person asked for it just now, so
-    /// FileKey asks to come to the front for its passkey prompt as the request arrives, as Lock or Unlock with
+    /// FileKey asks to come to the front for its passkey prompt as the request arrives, as Encrypt or Decrypt with
     /// FileKey from Finder does: on 2026-11-26 (macOS 26.7) a double-click on a locked file left another app in
     /// front, and the prompt waited behind Continue.
     func application(_ sender: NSApplication, open urls: [URL]) {
@@ -618,8 +624,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(item("Stop", #selector(stopAllWork)))
             menu.addItem(.separator())
         }
-        menu.addItem(item("Lock Files…", #selector(chooseFilesToLock), forward: true))
-        menu.addItem(item("Unlock Files…", #selector(chooseFilesToUnlock), forward: true))
+        menu.addItem(item("Encrypt Files…", #selector(chooseFilesToLock), forward: true))
+        menu.addItem(item("Decrypt Files…", #selector(chooseFilesToUnlock), forward: true))
         menu.addItem(.separator())
         // The first lock on a Mac offers to create a passkey by itself; this is for anyone who wants one sooner,
         // or another one.
@@ -632,7 +638,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let recovery = NSMenuItem(title: "Recovery Codes", action: nil, keyEquivalent: "")
         let codes = NSMenu(title: "Recovery Codes")
         codes.addItem(item("Show Recovery Code…", #selector(showRecoveryCode), forward: true))
-        codes.addItem(item("Unlock with Recovery Code…", #selector(chooseFilesForRecoveryCode), forward: true))
+        codes.addItem(item("Decrypt with Recovery Code…", #selector(chooseFilesForRecoveryCode), forward: true))
         recovery.submenu = codes
         menu.addItem(recovery)
         menu.addItem(.separator())
@@ -670,10 +676,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.sendAction(action, to: self, from: sender)
     }
 
-    /// Brings FileKey to the front for something the person just asked for (`via`: a pick from its menu, Lock or
-    /// Unlock with FileKey from Finder, or Continue), before its window or passkey sheet opens. NSApp.activate()
+    /// Brings FileKey to the front for something the person just asked for (`via`: a pick from its menu, Encrypt or
+    /// Decrypt with FileKey from Finder, or Continue), before its window or passkey sheet opens. NSApp.activate()
     /// is only a request, and macOS turns a menu bar app's request down while another app is in front: on macOS
-    /// 26.7, Show Recovery Code… picked from FileKey's own menu, and Lock with FileKey picked from a right-click
+    /// 26.7, Show Recovery Code… picked from FileKey's own menu, and Encrypt with FileKey picked from a right-click
     /// menu with Teams in front, both opened their sheet behind another app, without the keyboard. So this uses
     /// the older call, which brings the app forward regardless and which menu bar apps widely rely on (Apple
     /// marks it as to be deprecated). If a later macOS stops honoring it, the sheet waits with Continue instead.
@@ -905,7 +911,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The sheet opens only once FileKey is in front. Opening it while another app is active orders the window
     /// it hangs from "front conditionally", and macOS puts both beneath that app's windows (on macOS 26.7, with
-    /// Teams active and Lock with FileKey picked from a right-click menu on the desktop, which works without
+    /// Teams active and Encrypt with FileKey picked from a right-click menu on the desktop, which works without
     /// bringing Finder forward): out of sight, without the keyboard. So this waits a moment for FileKey to come
     /// forward (Finder's request, an opened file and a pick from the menu ask for that as they arrive). If macOS
     /// keeps another app in front, the progress window goes on top with Continue, whose click brings FileKey
@@ -1055,8 +1061,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Passkey and the usual sheet. An unlock never does: only the passkey that locked a file opens it.
     private func obtainKey(for urls: [URL], job: Job, mode: Mode, origin: Origin, generation gen: Int) async throws -> RequestKey {
         do {
-            let title = "\(mode == .lock ? "Lock" : "Unlock") \(names(urls))"
-            let (identity, via) = try await withKeyTurn(for: "\(mode == .lock ? "locking" : "unlocking") \(names(urls)), started \(origin.route)",
+            let title = "\(mode == .lock ? "Encrypt" : "Decrypt") \(names(urls))"
+            let (identity, via) = try await withKeyTurn(for: "\(mode == .lock ? "encrypting" : "decrypting") \(names(urls)), started \(origin.route)",
                                                         title: title, place: job.place, generation: gen) { step in
                 guard mode == .lock, !passkeyReady else {
                     let (a, tag) = try await ceremony(step, generation: gen, salt1: FK.prfInputSalt)
@@ -1092,7 +1098,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } catch {
             event("key-failed \(errorTag(error))")
             if gen == generation {
-                let line = keyFailure(error, "Didn't \(mode.rawValue) \(names(urls))")
+                let line = keyFailure(error, "Didn't \(mode.verb) \(names(urls))")
                 say(line)
                 // Cancel on the sheet isn't reported: whoever pressed it knows. Nor is anything after a passkey was
                 // created for this lock: the setup window says it.
@@ -1150,10 +1156,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
               detail: "We built FileKey to make it easy to protect your data with strong encryption.",
               buttons: [.init(title: "Continue", choice: .ok, role: .preferred)],
               centered: true,
-              rows: [.init(symbol: "lock.doc", title: "Lock from Finder",
-                           text: "Right-click any file and choose Lock with FileKey."),
-                     .init(symbol: "cursorarrow.click.2", title: "Double-click to unlock",
-                           text: "Your locked copy sits right next to the original."),
+              rows: [.init(symbol: "lock.doc", title: "Encrypt from Finder",
+                           text: "Right-click any file and choose Encrypt with FileKey. It's near the bottom of the menu, or under Services."),
+                     .init(symbol: "cursorarrow.click.2", title: "Double-click to decrypt",
+                           text: "Your encrypted copy sits right next to the original."),
                      .init(symbol: "menubar.arrow.up.rectangle", title: "Always in your menu bar",
                            text: "Click the lock at the top of your screen.")])
     }
@@ -1372,9 +1378,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func chooseScreen(_ urls: [URL]) -> PasskeySetupWindow.Screen {
         .init(state: "choose", title: Self.setupTitle,
-              headline: "Create a passkey to lock files",
-              detail: "FileKey uses a passkey instead of a password. Create one now to lock \(names(urls)). It's saved in your Passwords app or password manager.",
-              note: "If you already use FileKey on filekey.app or another device, choose Use Existing Passkey and pick that passkey. A new passkey won't open files you've locked there.",
+              headline: "Create a passkey to encrypt files",
+              detail: "FileKey uses a passkey instead of a password. Create one now to encrypt \(names(urls)). It's saved in your Passwords app or password manager.",
+              note: "If you already use FileKey on filekey.app or another device, choose Use Existing Passkey and pick that passkey. A new passkey won't open files you've encrypted there.",
               buttons: [.init(title: "Use Existing Passkey", choice: .existing, role: .leading),
                         .init(title: "Cancel", choice: .cancel, role: .cancel),
                         .init(title: "Create Passkey", choice: .create, role: .preferred)],
@@ -1386,14 +1392,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return .init(state: "offer", title: Self.createTitle,
                          headline: "Create a passkey",
                          detail: "FileKey uses a passkey instead of a password. It's saved in your Passwords app or password manager.",
-                         note: "If you already use FileKey on filekey.app or another device, you don't need a new passkey. Pick that one when you lock.",
+                         note: "If you already use FileKey on filekey.app or another device, you don't need a new passkey. Pick that one when you encrypt.",
                          buttons: [.init(title: "Cancel", choice: .cancel, role: .cancel),
                                    .init(title: "Create Passkey", choice: .create, role: .preferred)],
                          showsName: true)
         }
         return .init(state: "another", title: Self.createTitle,
                      headline: "Create another passkey?",
-                     detail: "You already have a FileKey passkey. Most people need just one. A new passkey won't open files you've locked before.",
+                     detail: "You already have a FileKey passkey. Most people need just one. A new passkey won't open files you've encrypted before.",
                      note: "Name it so you can tell them apart.",
                      buttons: [.init(title: "Cancel", choice: .cancel, role: .cancel),
                                .init(title: "Create Passkey", choice: .create, role: .preferred)],
@@ -1427,7 +1433,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let saved = (error as? FileKeyError)?.code == "no_prf"
         let detail: String
         if saved {
-            detail = "\(errorSentence(error)) Some password managers and older devices don't support FileKey yet. Try again and save it in Apple's Passwords app. You can delete this passkey, since it can't lock files."
+            detail = "\(errorSentence(error)) Some password managers and older devices don't support FileKey yet. Try again and save it in Apple's Passwords app. You can delete this passkey, since it can't encrypt files."
         } else {
             detail = "The passkey wasn't saved. \(errorSentence(error))"
         }
@@ -1441,14 +1447,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func usingScreen(_ urls: [URL]) -> PasskeySetupWindow.Screen {
         .init(state: "using", title: Self.setupTitle,
               headline: "Passkey created",
-              detail: "Now use it to lock \(names(urls)). You'll do this each time you lock or unlock.",
+              detail: "Now use it to encrypt \(names(urls)). You'll do this each time you encrypt or decrypt.",
               buttons: doneButtons, waiting: true)
     }
 
     private func lockingScreen(_ urls: [URL]) -> PasskeySetupWindow.Screen {
         .init(state: "locking", title: Self.setupTitle,
               headline: "Passkey created",
-              detail: "Locking \(names(urls))…",
+              detail: "Encrypting \(names(urls))…",
               buttons: doneButtons, waiting: true)
     }
 
@@ -1457,7 +1463,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
          .init(title: "Done", choice: .done, role: .preferred)]
     }
 
-    private static let recoveryNote = "If you lose this passkey, only its recovery code can open files locked with it. See the code now with Show Recovery Code…, or later under Recovery Codes in the FileKey menu."
+    private static let recoveryNote = "If you lose this passkey, only its recovery code can open files encrypted with it. See the code now with Show Recovery Code…, or later under Recovery Codes in the FileKey menu."
 
     /// How the first lock went, after its passkey was created.
     private func readyScreen(wanted urls: [URL], locked: [String], failure: Error?) -> PasskeySetupWindow.Screen {
@@ -1466,20 +1472,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var detail: String
         if let failure {
             headline = "Your passkey is ready"
-            detail = keyFailure(failure, "Your new passkey is saved, but \(names(urls)) \(wasWere(urls)) locked")
+            detail = keyFailure(failure, "Your new passkey is saved, but \(names(urls)) \(wasWere(urls)) encrypted")
         } else if locked.isEmpty {
             headline = "Your passkey is ready"
-            detail = "Your new passkey is saved, but \(names(urls)) \(wasWere(urls)) locked. The other FileKey window says why."
+            detail = "Your new passkey is saved, but \(names(urls)) \(wasWere(urls)) encrypted. The other FileKey window says why."
         } else if locked.count < n {
             // Not a word about deleting originals: one that didn't lock may be the only copy of what's in it.
             headline = "Your passkey is ready"
-            detail = "Locked \(locked.count) of \(n) items. The other FileKey window says why the rest weren't. Each locked copy ends in .filekey and is next to its original. Double-click a locked copy to unlock it."
+            detail = "Encrypted \(locked.count) of \(n) items. The other FileKey window says why the rest weren't. Each encrypted copy ends in .filekey and is next to its original. Double-click an encrypted copy to decrypt it."
         } else {
-            headline = "Locked with your new passkey"
+            headline = "Encrypted with your new passkey"
             if n == 1, let copy = locked.first {
-                detail = "“\(copy)” is next to the original. You can delete the original if you only want the locked copy. Double-click the locked copy to unlock it."
+                detail = "“\(copy)” is next to the original. You can delete the original if you only want the encrypted copy. Double-click the encrypted copy to decrypt it."
             } else {
-                detail = "Each locked copy ends in .filekey and is next to its original. You can delete the originals if you only want the locked copies. Double-click a locked copy to unlock it."
+                detail = "Each encrypted copy ends in .filekey and is next to its original. You can delete the originals if you only want the encrypted copies. Double-click an encrypted copy to decrypt it."
             }
         }
         return .init(state: "ready", title: Self.setupTitle, headline: headline, detail: detail, note: Self.recoveryNote, buttons: doneButtons)
@@ -1489,11 +1495,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func madeScreen(_ made: CreatedPasskey) -> PasskeySetupWindow.Screen {
         .init(state: "ready", title: Self.createTitle,
               headline: "Your passkey is ready",
-              detail: "It's called “\(made.name)”. Choose it the next time you lock or unlock.",
+              detail: "It's called “\(made.name)”. Choose it the next time you encrypt or decrypt.",
               note: Self.recoveryNote, buttons: doneButtons)
     }
 
-    /// An Unlock with Recovery Code… request's key: the code the person types or pastes in its window, which
+    /// A Decrypt with Recovery Code… request's key: the code the person types or pastes in its window, which
     /// checks it against these files first. Throws if they cancel, a stop closes the window, or another request
     /// is already waiting for a code; nothing is written then. There's no time limit: typing 24 words takes a
     /// while, and the window holds no key until the code is whole.
@@ -1519,7 +1525,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if gen == generation {
                 let cancelled = (error as? FileKeyError)?.code == "cancelled"
                 let why = cancelled ? "the recovery code window was closed" : describePasskeyError(error).trimmingCharacters(in: CharacterSet(charactersIn: "."))
-                let line = "Didn't unlock \(names(urls)) because \(why)."
+                let line = "Didn't decrypt \(names(urls)) because \(why)."
                 say(line)
                 // Cancel isn't reported: whoever pressed it knows. What else gets here (another request already
                 // waiting for a code) refuses a request just made, in full, so the progress window comes forward.
@@ -1896,13 +1902,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Files
 
-    /// What a chooser is for: Lock Files…, Unlock Files…, or Unlock with Recovery Code….
+    /// What a chooser is for: Encrypt Files…, Decrypt Files…, or Decrypt with Recovery Code….
     private enum ChooserPurpose: String { case lock, unlock, recovery }
 
     @objc private func chooseFilesToLock() { choose(.lock) }
     @objc private func chooseFilesToUnlock() { choose(.unlock) }
 
-    /// Unlock with Recovery Code…: the files first, then the window that takes the code. While that window waits
+    /// Decrypt with Recovery Code…: the files first, then the window that takes the code. While that window waits
     /// for a code, this brings it forward instead.
     @objc private func chooseFilesForRecoveryCode() {
         if recoveryEntryBusy {
@@ -1912,8 +1918,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         choose(.recovery)
     }
 
-    /// The Lock Files…, Unlock Files… or Unlock with Recovery Code… chooser. It isn't modal: a modal one holds
-    /// back Finder's requests until it closes, so Lock or Unlock with FileKey from Finder would get no answer and
+    /// The Encrypt Files…, Decrypt Files… or Decrypt with Recovery Code… chooser. It isn't modal: a modal one holds
+    /// back Finder's requests until it closes, so Encrypt or Decrypt with FileKey from Finder would get no answer and
     /// fail after 30 seconds. One is open at a time: asking for it again brings it forward, and asking for
     /// another one closes it first.
     private func choose(_ purpose: ChooserPurpose) {
@@ -1931,14 +1937,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         p.canChooseDirectories = purpose == .lock
         switch purpose {
         case .lock:
-            p.prompt = "Lock"
-            p.message = "Choose files or folders to lock. Locked copies are saved next to them."
+            p.prompt = "Encrypt"
+            p.message = "Choose files or folders to encrypt. Encrypted copies are saved next to them."
         case .unlock:
-            p.prompt = "Unlock"
-            p.message = "Choose .filekey files to unlock. Unlocked copies are saved next to them."
+            p.prompt = "Decrypt"
+            p.message = "Choose .filekey files to decrypt. Decrypted copies are saved next to them."
         case .recovery:
             p.prompt = "Continue"
-            p.message = "Choose .filekey files to unlock with your recovery code. Unlocked copies are saved next to them."
+            p.message = "Choose .filekey files to decrypt with your recovery code. Decrypted copies are saved next to them."
         }
         chooser = (p, purpose)
         event("chooser mode=\(purpose.rawValue)")
@@ -1952,7 +1958,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     #endif
 
     /// A chooser's answer. It's closed now (and no longer the open one, unless another opened meanwhile). What was
-    /// chosen is locked or unlocked as the menu's own request, with a recovery code for Unlock with Recovery Code….
+    /// chosen is locked or unlocked as the menu's own request, with a recovery code for Decrypt with Recovery Code….
     private func chooserAnswered(_ p: NSOpenPanel, _ purpose: ChooserPurpose, _ response: NSApplication.ModalResponse) {
         var response = response, urls = p.urls
         #if FILEKEY_TEST_HOOKS
@@ -1969,13 +1975,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Entry point for Finder Services, open events and the menu. Every request's key comes from the passkey,
-    /// except Unlock with Recovery Code…'s.
+    /// except Decrypt with Recovery Code…'s.
     func process(_ urls: [URL], mode: Mode, origin: Origin, key source: KeySource = .passkey) {
         guard !urls.isEmpty, !quitting else { return }
         // Someone who locks or unlocks has found their way: the welcome window goes, or never comes.
         if welcomeWindow.isOpen { welcomeWindow.close(by: "request") } else if !welcomed { skipWelcome(for: "request") }
         let via = source == .recoveryCode ? " with a recovery code" : ""
-        say("\(origin.label): \(mode.rawValue) \(names(urls))\(via)")
+        say("\(origin.label): \(mode.verb) \(names(urls))\(via)")
         event("request mode=\(mode.rawValue) origin=\(origin.rawValue) count=\(urls.count)\(source == .recoveryCode ? " key=recovery" : "")")
         let job = Job(mode: mode, keySource: source)
         // Its place in line for the passkey sheet, now, so a request that comes after it, with files that check
@@ -2041,7 +2047,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var skipped: [String] = []
         for (url, error) in checks {
             if let error {
-                let line = "Not \(mode == .lock ? "locked" : "unlocked"): \(sentence(refusal(error, url)))"
+                let line = "Not \(mode == .lock ? "encrypted" : "decrypted"): \(sentence(refusal(error, url)))"
                 say(line)
                 skipped.append(line)
                 event("skipped mode=\(mode.rawValue) \(errorTag(error))")
@@ -2057,7 +2063,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !work.isEmpty else { return }
 
         // 2. The key: this request's own passkey sheet. The touch is the consent, so every request asks,
-        //    whichever program sent it, and the Logs window keeps what each was. Or, for Unlock with Recovery
+        //    whichever program sent it, and the Logs window keeps what each was. Or, for Decrypt with Recovery
         //    Code…, the code, typed in and checked against these files.
         job.state = .waitingForKey
         let key: RequestKey
@@ -2140,7 +2146,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // FileKey checks for a stop right up to the moment the finished file is renamed into place; one
                 // that lands during the rename itself comes too late to stop it. The progress window says so,
                 // since whoever stopped it expects nothing.
-                let done = mode == .lock ? "Locked" : "Unlocked"
+                let done = mode == .lock ? "Encrypted" : "Decrypted"
                 if mode == .lock, named { locked.append(FileOps.displayName(out)) }
                 if named {
                     say("\(done) \(name) → \(FileOps.displayName(out)) (\(secs))\(flag.isCancelled ? " (finished anyway, since it was almost done)" : "")")
@@ -2163,8 +2169,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                             ? "  This disk can't mark the files in it as downloaded, so macOS won't warn before they're opened."
                             : "  This disk can't mark the file as downloaded, so macOS won't warn before it's opened.")
                         reportLines([outcome.isFolder
-                            ? "Unlocked \(name), but its disk can't mark the files in it as downloaded, so macOS won't warn before they're opened."
-                            : "Unlocked \(name), but its disk can't mark it as downloaded, so macOS won't warn before it's opened."])
+                            ? "Decrypted \(name), but its disk can't mark the files in it as downloaded, so macOS won't warn before they're opened."
+                            : "Decrypted \(name), but its disk can't mark it as downloaded, so macOS won't warn before it's opened."])
                     } else {
                         let line = "That file's disk can't mark it as downloaded, so macOS won't warn before it's opened."
                         say(line)
@@ -2178,8 +2184,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     event("stopped mode=\(mode.rawValue)")
                 } else {
                     let line = named
-                        ? "Couldn't \(mode.rawValue) \(name): \(sentence(message(error, via: job.keySource)))"
-                        : "Couldn't \(mode.rawValue) a file (\(errorTag(error)))."
+                        ? "Couldn't \(mode.verb) \(name): \(sentence(message(error, via: job.keySource)))"
+                        : "Couldn't \(mode.verb) a file (\(errorTag(error)))."
                     say(line)
                     reportLines([line], keep: !named)
                     event("failed mode=\(mode.rawValue) \(errorTag(error))")
@@ -2280,7 +2286,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let raw = FK.prfInputSalt
             let prehashed = sha256(ascii("WebAuthn PRF") + Data([0x00]) + raw)
             do {
-                try await withKeyTurn(for: "the passkey match check (no files are locked or unlocked)", title: "Check Passkey Match", generation: gen) { step in
+                try await withKeyTurn(for: "the passkey match check (no files are encrypted or decrypted)", title: "Check Passkey Match", generation: gen) { step in
                     say("Passkey match check: choose the passkey you use on filekey.app.")
                     let (a, tag) = try await ceremony(step, generation: gen, salt1: raw, salt2: prehashed)
                     event("check via=\(tag)")
@@ -3079,7 +3085,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         event("recovery-clipboard-test holds=\(held) concealed=\(concealed ? "yes" : "no")")
     }
 
-    /// Tests/services.sh: an Unlock with Recovery Code… request for the files the notice names, one per line, as
+    /// Tests/services.sh: a Decrypt with Recovery Code… request for the files the notice names, one per line, as
     /// the chooser would make it.
     @objc private func testRecoveryUnlock(_ note: Notification) {
         let urls = (note.object as? String ?? "").split(separator: "\n").map { URL(fileURLWithPath: String($0)) }
@@ -3200,7 +3206,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
-/// Finder's Services menu ("Lock with FileKey", "Unlock with FileKey"). Selectors are named in Info.plist.
+/// Finder's Services menu ("Encrypt with FileKey", "Decrypt with FileKey"). Selectors are named in Info.plist.
 @MainActor
 final class ServiceProvider: NSObject {
     weak var controller: AppController?

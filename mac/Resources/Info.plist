@@ -19,7 +19,7 @@
 	<key>CFBundleIconFile</key>
 	<string>FileKey</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.1</string>
+	<string>1.1.1</string>
 	<key>CFBundleVersion</key>
 	<string>__BUILD__</string>
 	<key>LSMinimumSystemVersion</key>
@@ -36,7 +36,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Lock with FileKey__SERVICE_SUFFIX__</string>
+				<string>Encrypt with FileKey__SERVICE_SUFFIX__</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>lockItems</string>
@@ -53,7 +53,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Unlock with FileKey__SERVICE_SUFFIX__</string>
+				<string>Decrypt with FileKey__SERVICE_SUFFIX__</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>unlockItems</string>
@@ -73,7 +73,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>app.filekey.file</string>
 			<key>UTTypeDescription</key>
-			<string>FileKey locked file</string>
+			<string>FileKey encrypted file</string>
 			<key>UTTypeIconFile</key>
 			<string>FileKeyDocument</string>
 			<key>UTTypeConformsTo</key>
@@ -93,7 +93,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>FileKey locked file</string>
+			<string>FileKey encrypted file</string>
 			<key>CFBundleTypeIconFile</key>
 			<string>FileKeyDocument</string>
 			<key>CFBundleTypeRole</key>
@@ -107,14 +107,14 @@
 		</dict>
 	</array>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>FileKey locks and unlocks the files you choose and saves copies next to them.</string>
+	<string>FileKey encrypts and decrypts the files you choose and saves copies next to them.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>FileKey locks and unlocks the files you choose and saves copies next to them.</string>
+	<string>FileKey encrypts and decrypts the files you choose and saves copies next to them.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>FileKey locks and unlocks the files you choose and saves copies next to them.</string>
+	<string>FileKey encrypts and decrypts the files you choose and saves copies next to them.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>FileKey locks and unlocks the files you choose and saves copies next to them.</string>
+	<string>FileKey encrypts and decrypts the files you choose and saves copies next to them.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
-	<string>FileKey locks and unlocks the files you choose and saves copies next to them.</string>
+	<string>FileKey encrypts and decrypts the files you choose and saves copies next to them.</string>
 </dict>
 </plist>

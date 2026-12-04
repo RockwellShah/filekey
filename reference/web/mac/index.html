@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FileKey for Mac</title>
-<meta name="description" content="Lock and unlock files right from Finder, with your passkey. Free, for macOS 15 or later.">
+<meta name="description" content="Encrypt and decrypt files right from Finder, with your passkey. Free, for macOS 15 or later.">
 <!-- The FileKey for Mac download page, in the new front end's look. Self-contained: its styles are its own, and it
      shares only the font, the icons and /blog.js (the theme switch) with the rest of the site.
      Each release: replace FileKey.dmg, set version, build and sha256 in latest.json (Install in the app takes only a
@@ -19,12 +19,12 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="FileKey">
 <meta property="og:title" content="FileKey for Mac">
-<meta property="og:description" content="Lock and unlock files right from Finder, with your passkey. Free, for macOS 15 or later.">
+<meta property="og:description" content="Encrypt and decrypt files right from Finder, with your passkey. Free, for macOS 15 or later.">
 <meta property="og:url" content="https://filekey.app/mac/">
 <meta property="og:image" content="https://filekey.app/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="FileKey for Mac">
-<meta name="twitter:description" content="Lock and unlock files right from Finder, with your passkey. Free, for macOS 15 or later.">
+<meta name="twitter:description" content="Encrypt and decrypt files right from Finder, with your passkey. Free, for macOS 15 or later.">
 <meta name="twitter:image" content="https://filekey.app/og.png">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <!-- The site's CSP allows no inline scripts. /blog.js is the site's light/dark switch: it applies a saved choice
@@ -252,13 +252,13 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 <section class="hero wrap" aria-labelledby="mac-h">
 	<div class="appicon rise" aria-hidden="true"><svg><use href="#i-mark"/></svg></div>
 	<h1 class="rise" style="--i:1" id="mac-h">FileKey for Mac</h1>
-	<p class="lede rise" style="--i:2">Lock and unlock files right from Finder, with your passkey.</p>
+	<p class="lede rise" style="--i:2">Encrypt and decrypt files right from Finder, with your passkey.</p>
 	<div class="hero-btns rise" style="--i:3">
 		<a class="btn btn-primary" href="/mac/FileKey.dmg" download><svg aria-hidden="true"><use href="#i-down"/></svg>Download for Mac</a>
 		<a class="btn btn-ghost" href="/web/"><svg aria-hidden="true"><use href="#i-globe"/></svg>Use in Browser</a>
 	</div>
 	<!-- release: version -->
-	<p class="meta rise" style="--i:4">Free <span class="dot" aria-hidden="true">&middot;</span> Version 1.1 <span class="dot" aria-hidden="true">&middot;</span> macOS 15 or later</p>
+	<p class="meta rise" style="--i:4">Free <span class="dot" aria-hidden="true">&middot;</span> Version 1.1.1 <span class="dot" aria-hidden="true">&middot;</span> macOS 15 or later</p>
 </section>
 
 <div class="shot wrap rise" style="--i:5" aria-hidden="true">
@@ -269,7 +269,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 		</div>
 		<ul class="cm">
 			<li>Open</li><li>Get Info</li><li>Rename</li><li>Duplicate</li><li class="sep"></li>
-			<li class="on"><svg><use href="#i-lock"/></svg>Lock with FileKey</li>
+			<li class="on"><svg><use href="#i-lock"/></svg>Encrypt with FileKey</li>
 		</ul>
 		<svg class="to" viewBox="0 0 40 14"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M2 7h34M30 2l6 5-6 5"/></svg>
 		<div class="fi out">
@@ -287,12 +287,12 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 			<p>Open FileKey.dmg and drag FileKey into Applications. Open it, and a lock appears in your menu bar.</p>
 		</div></li>
 		<li><div>
-			<h3>Lock</h3>
-			<p>Right-click a file or folder in Finder and choose Lock with FileKey. If you don't see it, look under Services. The first time, you'll set up a passkey.</p>
+			<h3>Encrypt</h3>
+			<p>Right-click a file or folder in Finder and choose Encrypt with FileKey. If you don't see it, look under Services. The first time, you'll set up a passkey.</p>
 		</div></li>
 		<li><div>
-			<h3>Unlock</h3>
-			<p>Locked copies end in .filekey and are saved next to the originals. Double-click one to unlock it. Every lock and unlock asks for your passkey.</p>
+			<h3>Decrypt</h3>
+			<p>Encrypted copies end in .filekey and are saved next to the originals. Double-click one to decrypt it. Each time, you'll use your passkey.</p>
 		</div></li>
 	</ol>
 </section>
@@ -301,15 +301,15 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 	<h2 id="questions-h">Questions</h2>
 	<div class="qs">
 		<details class="q"><summary>I already use filekey.app. Which passkey do I use?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
-			<p>The same one. The first time you lock a file, choose Use Existing Passkey. Files you lock on your Mac then open on filekey.app, and the other way round.</p></details>
-		<details class="q"><summary>Can I lock a folder?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
-			<p>Yes. A folder becomes one .filekey file, and unlocking it gives you the folder back. Apps and photo libraries can't be locked yet.</p></details>
+			<p>The same one. The first time you encrypt a file, choose Use Existing Passkey. Files you encrypt on your Mac then open on filekey.app, and the other way round.</p></details>
+		<details class="q"><summary>Can I encrypt a folder?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+			<p>Yes. A folder becomes one .filekey file, and decrypting it gives you the folder back. Apps and photo libraries can't be encrypted yet.</p></details>
 		<details class="q"><summary>What if I lose my passkey?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
-			<p>Save your recovery code now. Click the lock in your menu bar and choose Recovery Codes, then Show Recovery Code. If you ever lose your passkey, choose Unlock with Recovery Code from the same menu.</p></details>
+			<p>Save your recovery code now. Click the lock in your menu bar and choose Recovery Codes, then Show Recovery Code. If you ever lose your passkey, choose Decrypt with Recovery Code from the same menu.</p></details>
 		<details class="q"><summary>How do I update?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
 			<p>Click the lock in your menu bar and choose Check for Updates. If there's a new version, click Install, and FileKey reopens when it's done. If you see Download instead, quit FileKey, download the new version here, and drag it into Applications to replace the old one.</p></details>
 		<details class="q"><summary>Do my files leave my Mac?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
-			<p>No. Files are locked and unlocked on your Mac, and nothing is uploaded. FileKey has no analytics, and it checks for updates only when you ask.</p></details>
+			<p>No. Files are encrypted and decrypted on your Mac, and nothing is uploaded. FileKey has no analytics, and it checks for updates only when you ask.</p></details>
 	</div>
 </section>
 
@@ -318,6 +318,9 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 	<div>
 		<!-- release: a new version's changes go at the top -->
 		<dl class="facts">
+			<div><dt>1.1.1</dt><dd><ul class="changes">
+				<li>Switched "lock" and "unlock" verbiage with "encrypt" and "decrypt" for clarity.</li>
+			</ul></dd></div>
 			<div><dt>1.1</dt><dd><ul class="changes">
 				<li>Check for Updates now installs the new version for you, and FileKey reopens when it's done.</li>
 				<li>A new welcome window shows how to lock and unlock files, and where to find FileKey.</li>
@@ -332,10 +335,10 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 	<div>
 		<!-- release: version and build, size, SHA-256 -->
 		<dl class="facts">
-			<div><dt>Version</dt><dd>1.1 (20261203.0805)</dd></div>
+			<div><dt>Version</dt><dd>1.1.1 (20261204.0855)</dd></div>
 			<div><dt>Requires</dt><dd>macOS 15 or later, on Apple silicon or Intel</dd></div>
 			<div><dt>File</dt><dd>FileKey.dmg, 1.9 MB</dd></div>
-			<div><dt>SHA-256</dt><dd><code class="sha">3b6fc6965eee9dac92ec060ae9c9b436cf29297ff94640c04c44fc112f5d6682</code></dd></div>
+			<div><dt>SHA-256</dt><dd><code class="sha">97f9ce8c48f94420d1e22f23712c3c6c0c58be0115d4562308bd48a2b0841a63</code></dd></div>
 		</dl>
 		<p class="note">To check your copy, run this in Terminal and compare the result with the SHA-256 above. FileKey is notarized by Apple.</p>
 		<pre class="cmd"><code>shasum -a 256 ~/Downloads/FileKey.dmg</code></pre>

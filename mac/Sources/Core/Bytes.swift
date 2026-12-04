@@ -319,7 +319,7 @@ public final class FileSource: ByteSource {
             same = found && atName.st_dev == opened.st_dev && atName.st_ino == opened.st_ino
         }
         guard same else {
-            throw FileKeyError("source_changed", "\(name) changed while it was being locked. Try again once it's finished saving")
+            throw FileKeyError("source_changed", "\(name) changed while it was being encrypted. Try again once it's finished saving")
         }
     }
 }

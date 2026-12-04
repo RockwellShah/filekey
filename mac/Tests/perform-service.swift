@@ -2,9 +2,9 @@
 // Services without clicking through Finder. Also posts the test build's control notifications.
 //
 //   swiftc -O Tests/perform-service.swift -o build-test/perform-service
-//   perform-service "Lock with FileKey (Test)" ~/x.pdf --expect ~/x.pdf.filekey
-//   perform-service "Unlock with FileKey (Test)" ~/u/x.pdf.filekey --expect-none ~/u/x.pdf --wait 5
-//   perform-service "Lock with FileKey (Test)" --text "some words" --wait 1   (no files at all, only text)
+//   perform-service "Encrypt with FileKey (Test)" ~/x.pdf --expect ~/x.pdf.filekey
+//   perform-service "Decrypt with FileKey (Test)" ~/u/x.pdf.filekey --expect-none ~/u/x.pdf --wait 5
+//   perform-service "Encrypt with FileKey (Test)" --text "some words" --wait 1   (no files at all, only text)
 //   perform-service --post app.filekey.mac.test.stop      (Stop; .quit quits; .check runs Check Passkey Match;
 //                                                          .check-updates, .menu, .window and the rest are in
 //                                                          AppController; test builds only)

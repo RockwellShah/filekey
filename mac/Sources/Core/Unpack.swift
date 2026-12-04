@@ -100,7 +100,7 @@ extension FileOps {
         /// The zip open as `fd`, as long as it is now.
         init(_ fd: Int32) throws {
             var st = stat()
-            guard fstat(fd, &st) == 0 else { throw FileKeyError("read_failed", "can't read the unlocked zip back: \(posixMessage(errno))") }
+            guard fstat(fd, &st) == 0 else { throw FileKeyError("read_failed", "can't read the decrypted zip back: \(posixMessage(errno))") }
             self.init(fd: fd, size: UInt64(max(0, st.st_size)))
         }
 
@@ -119,9 +119,9 @@ extension FileOps {
                 let n = pread(fd, base + done, buffer.count - done, off_t(at) + off_t(done))
                 if n < 0 {
                     if errno == EINTR { continue }
-                    throw FileKeyError("read_failed", "can't read the unlocked zip back: \(posixMessage(errno))")
+                    throw FileKeyError("read_failed", "can't read the decrypted zip back: \(posixMessage(errno))")
                 }
-                if n == 0 { throw FileKeyError("read_failed", "the unlocked zip got shorter while it was being unpacked") }
+                if n == 0 { throw FileKeyError("read_failed", "the decrypted zip got shorter while it was being unpacked") }
                 done += n
             }
         }

@@ -60,15 +60,15 @@ enum Wording {
     /// has got.
     static func progressRow(_ s: WorkProgress.Snapshot, mode: Mode) -> ProgressWindow.Row {
         let file = "“\(s.name)”" + (s.count > 1 ? " (\(s.index) of \(s.count))" : "")
-        let verb = mode == .lock ? "Locking" : "Unlocking"
+        let verb = mode == .lock ? "Encrypting" : "Decrypting"
         let size = { (n: UInt64) in ByteCountFormatter.string(fromByteCount: Int64(clamping: n), countStyle: .file) }
         switch s.stage {
         case nil:
             return .init(text: "\(verb) \(file)…", fraction: nil)
         case .zipping:
             // No total yet while the folder is still being looked through.
-            guard s.total > 0 else { return .init(text: "Preparing \(file) to lock…", fraction: nil) }
-            return .init(text: "Preparing \(file) to lock: \(size(s.done)) of \(size(s.total))", fraction: Double(s.done) / Double(s.total))
+            guard s.total > 0 else { return .init(text: "Preparing \(file) to encrypt…", fraction: nil) }
+            return .init(text: "Preparing \(file) to encrypt: \(size(s.done)) of \(size(s.total))", fraction: Double(s.done) / Double(s.total))
         case .working, .copying:
             // Every byte is through: what's left is making sure it's on the disk, then giving it its name.
             if s.done >= s.total { return .init(text: "Saving \(file)…", fraction: 1) }
@@ -111,9 +111,9 @@ enum Wording {
             if source == .recoveryCode {
                 return "this recovery code is for a different passkey, or the file has been changed"
             }
-            return "it was locked with a different passkey, or it has been changed"
+            return "it was encrypted with a different passkey, or it has been changed"
         case "wrong_namespace":
-            return "it was locked for a different FileKey site"
+            return "it was encrypted for a different FileKey site"
         case "truncated", "no_chunks", "incomplete_chunk", "size_mismatch", "size_overrun", "empty_final_mismatch":
             return "the file is incomplete or damaged (\(e.code))"
         case _ where damagedCodes.contains(e.code):

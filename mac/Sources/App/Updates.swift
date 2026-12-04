@@ -143,7 +143,7 @@ final class StayOnFileKey: NSObject, URLSessionTaskDelegate {
 }
 
 /// The small window that says what the check found: a heading, a line under it, and one or two buttons. It
-/// isn't modal, so Finder's Lock and Unlock with FileKey keep working while it's open.
+/// isn't modal, so Finder's Encrypt and Decrypt with FileKey keep working while it's open.
 @MainActor
 final class UpdateWindow: NSObject, NSWindowDelegate {
     let window: NSWindow

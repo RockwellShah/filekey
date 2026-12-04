@@ -449,10 +449,10 @@ private func resourceForkTests() {
         }
         let single = fileKeyError { try FileOps.preflightLock(path("notes.txt")) }
         expect("LK-63", "a file whose resource fork holds data is refused before the passkey, saying why and what to do",
-               single?.code == "resource_fork" && single?.message == "notes.txt keeps some of its data in a hidden resource fork FileKey can't keep, so it would come back incomplete. Compress it in Finder first, then lock the zip")
+               single?.code == "resource_fork" && single?.message == "notes.txt keeps some of its data in a hidden resource fork FileKey can't keep, so it would come back incomplete. Compress it in Finder first, then encrypt the zip")
         let folder = fileKeyError { try FileOps.preflightLock(path("Old")) }
         expect("LK-63", "...and so is a folder with such a file anywhere inside, naming it and saying to compress the folder",
-               folder?.code == "resource_fork" && folder?.message == "Old contains old.txt, which keeps some of its data in a hidden resource fork FileKey can't keep, so it would come back incomplete. Compress the folder in Finder first, then lock the zip")
+               folder?.code == "resource_fork" && folder?.message == "Old contains old.txt, which keeps some of its data in a hidden resource fork FileKey can't keep, so it would come back incomplete. Compress the folder in Finder first, then encrypt the zip")
         expect("LK-63", "...and a link to such a file (a lock follows it to the file)", code("link.txt") == "resource_fork")
         let before = try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted()
         let lockedFile = errorCode { _ = try FileOps.lock(path("notes.txt"), identity: alice) }
@@ -725,8 +725,8 @@ private func lockEdgeTests() {
         var newer = data
         newer[5] = 7
         try newer.write(to: path("newer.dat"))
-        expect("LK-02", "a locked file under another name is refused, by what's in it: \"renamed.bin is already locked\"",
-               refusal("renamed.bin").map { $0.code == "already_locked" && $0.message == "renamed.bin is already locked" } == true)
+        expect("LK-02", "a locked file under another name is refused, by what's in it: \"renamed.bin is already encrypted\"",
+               refusal("renamed.bin").map { $0.code == "already_locked" && $0.message == "renamed.bin is already encrypted" } == true)
         expect("LK-02", "...and so is one with a header this version can't read (an unknown kind of lock)",
                refusal("newer.dat")?.code == "already_locked")
         let again = lockRefusal("renamed.bin"), newerAgain = lockRefusal("newer.dat")
@@ -743,8 +743,8 @@ private func lockEdgeTests() {
         let old = lockRefusal("a.FILEKEY")
         expect("LK-05", "an original FileKey file, named .filekey, .shared_filekey or .shared.filekey in any case, is refused, nothing written",
                ["a.FILEKEY", "b.shared_filekey", "c.Shared.FileKey"].allSatisfy { refusal($0)?.code == "legacy_v1" }
-                   && refusal("a.FILEKEY")?.message == "a.FILEKEY was locked with the original FileKey" && old.code == "legacy_v1" && old.untouched)
-        expect("LK-05", "...but a .filekey with FileKey's magic, cut short in its header, is damaged: refused as already locked",
+                   && refusal("a.FILEKEY")?.message == "a.FILEKEY was encrypted with the original FileKey" && old.code == "legacy_v1" && old.untouched)
+        expect("LK-05", "...but a .filekey with FileKey's magic, cut short in its header, is damaged: refused as already encrypted",
                refusal("cut.filekey")?.code == "already_locked")
 
         // Not a file or folder.
@@ -756,19 +756,19 @@ private func lockEdgeTests() {
                fileKeyError { try FileOps.preflightLock(URL(fileURLWithPath: "/dev/null")) }.map { $0.code == "not_a_file" && $0.message == "null isn't a regular file or folder" } == true)
 
         try FileManager.default.createDirectory(at: path("Thing.app/Contents"), withIntermediateDirectories: true)
-        expect("LK-07", "an app is refused: \"Thing.app is an app, library or other package, and FileKey can't lock those yet\"",
-               refusal("Thing.app")?.message == "Thing.app is an app, library or other package, and FileKey can't lock those yet"
+        expect("LK-07", "an app is refused: \"Thing.app is an app, library or other package, and FileKey can't encrypt those yet\"",
+               refusal("Thing.app")?.message == "Thing.app is an app, library or other package, and FileKey can't encrypt those yet"
                    && lockRefusal("Thing.app").code == "package")
         try FileManager.default.createDirectory(at: path("Work/deep/Inner.app/Contents"), withIntermediateDirectories: true)
         try FileManager.default.createSymbolicLink(atPath: path("WorkLink").path, withDestinationPath: "Work")
-        let inner = "Work contains Inner.app, an app, library or other package, and FileKey can't lock those yet"
+        let inner = "Work contains Inner.app, an app, library or other package, and FileKey can't encrypt those yet"
         expect("LK-08", "a folder with an app deep inside is refused, naming it: \"\(inner)\"",
                refusal("Work").map { $0.code == "package" && $0.message == inner } == true)
         expect("LK-08", "...picked through a link to it too, and the lock itself writes nothing",
                refusal("WorkLink")?.code == "package" && lockRefusal("Work").untouched && lockRefusal("WorkLink").untouched)
 
-        expect("LK-09", "the startup disk (/) is refused at once: \"FileKey can't lock a whole disk\"",
-               fileKeyError { try FileOps.preflightLock(URL(fileURLWithPath: "/")) }.map { $0.code == "not_a_file" && $0.message == "FileKey can't lock a whole disk" } == true)
+        expect("LK-09", "the startup disk (/) is refused at once: \"FileKey can't encrypt a whole disk\"",
+               fileKeyError { try FileOps.preflightLock(URL(fileURLWithPath: "/")) }.map { $0.code == "not_a_file" && $0.message == "FileKey can't encrypt a whole disk" } == true)
 
         try bytes("secret\n").write(to: path("secret.txt"))
         chmod(path("secret.txt").path, 0)

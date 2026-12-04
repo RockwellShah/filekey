@@ -4,7 +4,7 @@
 # time limit (for the passkey match check too), two requests taking turns, Stop ending requests that wait
 # for the key, getting back to a key step left behind (the Dock icon, its bounce and its badge, and leaving the
 # Dock without taking the focus), the passkey sheet opening only with FileKey in front (a request from Finder
-# bringing FileKey forward, and Continue when macOS keeps another app in front), the Lock Files and Unlock Files
+# bringing FileKey forward, and Continue when macOS keeps another app in front), the Encrypt Files and Decrypt Files
 # chooser not holding back Finder's requests,
 # each key step's sheet on its own, from a window that shows nothing, on the screen in use, the progress window
 # (up only for work that takes more than a second, with how far it has got and Stop, closing by itself when the
@@ -52,8 +52,8 @@ LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchService
 PBS=/System/Library/CoreServices/pbs
 SUPPORT="$HOME/Library/Application Support/$BID"
 LEDGER="$SUPPORT/Scratch"
-LOCK_SVC="Lock with FileKey (Test)"
-UNLOCK_SVC="Unlock with FileKey (Test)"
+LOCK_SVC="Encrypt with FileKey (Test)"
+UNLOCK_SVC="Decrypt with FileKey (Test)"
 W="$(mktemp -d "${TMPDIR:-/tmp}/fk-services.XXXXXX")"
 LOGPID=""
 FAILS=0
@@ -132,7 +132,7 @@ new_key() { printf '%s%s' "$TESTKEY" "$1" | xxd -r -p | shasum -a 256 | cut -c1-
 # The menu's items as last read back (menu option=0 or 1), joined by |.
 menu_line() { grep -o "event menu option=$1 items=.*" "$W/events.log" | tail -n 1 | sed 's/^event menu option=. items=//'; }
 # The progress window as it is now, read back from its views (test build only, file names left out), such as
-# "open=yes | title=Lock “*” | parts=request,footer | buttons=Stop | report=0".
+# "open=yes | title=Encrypt “*” | parts=request,footer | buttons=Stop | report=0".
 progress_line() { post_and_wait progress-window "progress-window open=" && grep -o "event progress-window open=.*" "$W/events.log" | tail -n 1 | sed 's/^event progress-window //'; }
 CLOSED="open=no | title=FileKey | parts= | buttons= | report=0"
 # Press the progress window's OK (when it shows), then wait for the window to go.
@@ -257,8 +257,8 @@ check '/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Contents/Inf
 # The icon .filekey files get in Finder, named for the document type and for the type itself (a test build only
 # imports the type, so the real app stays its owner), and the kind Finder gives them.
 plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Contents/Info.plist" 2> /dev/null; }
-check '[ "$(plist CFBundleDocumentTypes:0:CFBundleTypeIconFile)" = FileKeyDocument ] && [ "$(plist UTImportedTypeDeclarations:0:UTTypeIconFile)" = FileKeyDocument ] && [ "$(plist UTImportedTypeDeclarations:0:UTTypeDescription)" = "FileKey locked file" ] && [ "$(plist CFBundleDocumentTypes:0:CFBundleTypeName)" = "FileKey locked file" ] && cmp -s "$APP/Contents/Resources/FileKeyDocument.icns" "$MAC/Resources/FileKeyDocument.icns"' \
-  "the build gives .filekey files FileKey's own icon (FileKeyDocument, for the document type and the type) and calls their kind “FileKey locked file”"
+check '[ "$(plist CFBundleDocumentTypes:0:CFBundleTypeIconFile)" = FileKeyDocument ] && [ "$(plist UTImportedTypeDeclarations:0:UTTypeIconFile)" = FileKeyDocument ] && [ "$(plist UTImportedTypeDeclarations:0:UTTypeDescription)" = "FileKey encrypted file" ] && [ "$(plist CFBundleDocumentTypes:0:CFBundleTypeName)" = "FileKey encrypted file" ] && cmp -s "$APP/Contents/Resources/FileKeyDocument.icns" "$MAC/Resources/FileKeyDocument.icns"' \
+  "the build gives .filekey files FileKey's own icon (FileKeyDocument, for the document type and the type) and calls their kind “FileKey encrypted file”"
 /usr/bin/log stream --style compact --level debug --predicate "subsystem == \"$BID\"" > "$W/events.log" 2>&1 &
 LOGPID=$!
 disown "$LOGPID" # no "Terminated" notice when cleanup stops it
@@ -273,9 +273,9 @@ printf 'hello from services\n' > "$W/$NAME"
 wait_for 'all_freed' 3
 check '[ $rc = 0 ] && [ "$(events "key via=test-hook")" = 1 ] && all_freed' \
   "Lock from Finder asks for the key (the test key here), locks, and frees the key when it's done"
-check '[ "$(logs_have "Finder: lock “$NAME”")" = yes ]' \
+check '[ "$(logs_have "Finder: encrypt “$NAME”")" = yes ]' \
   "...and the Logs window keeps the request, naming its file and the way it came (Finder)"
-check '[ "$(logs_have "Passkey code ")" = yes ] && [ "$(logs_have ", via the fixed test key.")" = yes ] && [ "$(logs_have "Locked $NAME → $NAME.filekey (")" = yes ]' \
+check '[ "$(logs_have "Passkey code ")" = yes ] && [ "$(logs_have ", via the fixed test key.")" = yes ] && [ "$(logs_have "Encrypted $NAME → $NAME.filekey (")" = yes ]' \
   "...the passkey code it used and how it got the key, and what it locked into what, with how long it took"
 for d in u1 u2 u3 u4 u5 u6 u7 u8 u9 u10 u11 u12; do mkdir -p "$W/$d" && cp "$W/$NAME.filekey" "$W/$d/"; done
 "$PS" "$UNLOCK_SVC" "$W/u1/$NAME.filekey" --expect "$W/u1/$NAME" > /dev/null; rc=$?
@@ -310,7 +310,7 @@ key_error() {
   "$PS" "$UNLOCK_SVC" "$d/$NAME.filekey" --expect-none "$d/$NAME" --wait 3 > /dev/null; rc=$?
   defaults delete "$BID" FKTestKeyError
   wait_for '[ "$(progress_line)" = "open=yes | title=FileKey | parts=report,footer | buttons=OK | report=1" ]' 3; told=$?
-  said=$(both_have "Didn't unlock “$NAME.filekey”. $3")
+  said=$(both_have "Didn't decrypt “$NAME.filekey”. $3")
   press_ok
   ke_ok=no
   if [ $rc = 0 ] && [ "$(events "key-failed $2")" = $((failed + 1)) ] && [ ! -e "$d/$NAME" ] && [ $told = 0 ] && [ "$said" = yes ] && all_freed; then ke_ok=yes; fi
@@ -440,7 +440,7 @@ wait "$P1"; rc=$?
 check '[ $idle = 0 ] && [ $rc = 0 ] && [ "$(events "key via=")" = $keys ] && [ "$(events "key-failed")" = $kc ] && [ "$(events "stop by=test jobs=0 waiting=0 checking=1")" = $((sc + 1)) ] && [ "$(logs_have "Stopped 1 job in progress.")" = yes ]' \
   "Stop while a request is still checking its files ends it there, with the rest unchecked: no sheet, nothing written, the menu soon no longer says Working…, and the stop counts it as in progress" \
   "idle=$idle rc=$rc took=${took}s"
-check '[ "$(logs_have "Finder: lock “s1.txt”, “s2.txt”, “s3.txt” and 1 more")" = yes ]' \
+check '[ "$(logs_have "Finder: encrypt “s1.txt”, “s2.txt”, “s3.txt” and 1 more")" = yes ]' \
   "a request of four files is named in the Logs window by its first three, then how many more"
 
 echo "== getting back to a key step left behind"
@@ -538,7 +538,7 @@ defaults delete "$BID" FKTestKeyDelayMs
 defaults delete "$BID" FKTestKeyHold
 
 echo "== the passkey sheet opens only with FileKey in front"
-# Lock or Unlock with FileKey from Finder asks to bring FileKey to the front as the request arrives (macOS turns
+# Encrypt or Decrypt with FileKey from Finder asks to bring FileKey to the front as the request arrives (macOS turns
 # down a menu bar app's usual request), and the sheet waits for FileKey to be in front: opened while another
 # app is active, the window it hangs from goes beneath that app's windows, and the sheet with it.
 defaults write "$BID" FKTestKeyDelayMs -int 500
@@ -609,7 +609,7 @@ shown=$(events "continue-shown"); keys=$(events "key via="); docks=$(events "doc
 "$PS" "$UNLOCK_SVC" "$W/f2/$NAME.filekey" --expect "$W/f2/$NAME" --wait 12 > /dev/null &
 P1=$!
 wait_for '[ "$(events "continue-shown")" -gt $shown ]' 4; waited=$?
-WAITING="open=yes | title=Unlock “*” | parts=request,footer | buttons=Continue,Stop | report=0"
+WAITING="open=yes | title=Decrypt “*” | parts=request,footer | buttons=Continue,Stop | report=0"
 told=$(progress_line)
 post_and_wait front-elsewhere "test-front-elsewhere"; elsewhere=$?
 sleep 1 # the sheet doesn't open meanwhile, though FileKey is in front now
@@ -664,8 +664,8 @@ defaults delete "$BID" FKTestKeptBehind
 defaults delete "$BID" FKTestKeyTimeoutMs
 defaults delete "$BID" FKTestKeyDelayMs
 
-echo "== the Lock Files and Unlock Files chooser"
-# It isn't modal, so one left open doesn't hold back Finder: Lock with FileKey gets its key step and writes its
+echo "== the Encrypt Files and Decrypt Files chooser"
+# It isn't modal, so one left open doesn't hold back Finder: Encrypt with FileKey gets its key step and writes its
 # file while the chooser stays open. (A modal one held every Finder request until it closed.)
 mkdir -p "$W/c1" && cp "$W/$NAME" "$W/c1/"
 opened=$(events "chooser mode=lock"); acks=$(events "test-close-chooser open=lock"); closed=$(events "chooser-closed mode=lock")
@@ -678,7 +678,7 @@ sleep 1
 wait_for '[ "$(events "test-close-chooser open=lock")" -gt $acks ] && [ "$(events "chooser-closed mode=lock")" -gt $closed ]' 5; shut=$?
 wait_for 'all_freed' 3
 check '[ $up = 0 ] && [ $rc = 0 ] && [ $shut = 0 ] && all_freed' \
-  "Lock from Finder still works while the Lock Files chooser is open, and the chooser stays open"
+  "Lock from Finder still works while the Encrypt Files chooser is open, and the chooser stays open"
 # One at a time: asking for the same chooser again brings it forward, and asking for the other one closes it first.
 lock_n=$(events "chooser mode=lock"); unlock_n=$(events "chooser mode=unlock"); lock_closed=$(events "chooser-closed mode=lock")
 "$PS" --post-now "$BID.choose-lock" > /dev/null
@@ -693,27 +693,27 @@ acks=$(events "test-close-chooser open=unlock"); unlock_closed=$(events "chooser
 wait_for '[ "$(events "test-close-chooser open=unlock")" -gt $acks ] && [ "$(events "chooser-closed mode=unlock")" -gt $unlock_closed ]' 5; shut=$?
 check '[ $switched = 0 ] && [ $opened = 1 ] && [ $shut = 0 ]' \
   "one chooser at a time: asking for it again brings it forward, and asking for the other one closes it first"
-# Unlock Files… from the menu: its chooser says what to pick, its button says Unlock, and it takes several files
+# Decrypt Files… from the menu: its chooser says what to pick, its button says Decrypt, and it takes several files
 # but no folders. The files it's answered with (the test answers for it, as its button would) unlock next to
 # themselves after one key step, as the menu's own request.
 mkdir -p "$W/cu" "$W/cu0" && cp "$W/$NAME.filekey" "$W/cu/" && printf 'two\n' > "$W/cu0/two.txt"
 "$MAC/build-test/fkcli" lock "$TESTKEY" "$W/cu0/two.txt" > /dev/null 2>&1 && mv "$W/cu0/two.txt.filekey" "$W/cu/"
 keys=$(events "key via="); reqs=$(events "request mode=unlock origin=menu count=2")
-post_with menu-pick "Unlock Files…" "chooser mode=unlock"; up=$?
+post_with menu-pick "Decrypt Files…" "chooser mode=unlock"; up=$?
 post_and_wait chooser-read "chooser-shows "
 shows=$(latest "chooser-shows ")
 post_with choose-answer "$W/cu/$NAME.filekey
 $W/cu/two.txt.filekey" "test-choose-answer open="
 answered=$(latest "test-choose-answer open=")
 wait_for '[ -e "$W/cu/two.txt" ] && [ -e "$W/cu/$NAME" ] && all_freed' 10; unlocked=$?
-check '[ $up = 0 ] && [ "$shows" = "open=unlock | prompt=Unlock | message=Choose .filekey files to unlock. Unlocked copies are saved next to them. | several=yes | folders=no" ] && [ "$answered" = unlock ] && [ $unlocked = 0 ] && [ "$(events "request mode=unlock origin=menu count=2")" = $((reqs + 1)) ] && [ "$(events "key via=")" = $((keys + 1)) ] && cmp -s "$W/cu/$NAME" "$W/$NAME" && cmp -s "$W/cu/two.txt" "$W/cu0/two.txt"' \
-  "Unlock Files… opens a chooser that says what to pick (its button says Unlock; several files, no folders), and the files it's answered with unlock next to them after one key step" \
+check '[ $up = 0 ] && [ "$shows" = "open=unlock | prompt=Decrypt | message=Choose .filekey files to decrypt. Decrypted copies are saved next to them. | several=yes | folders=no" ] && [ "$answered" = unlock ] && [ $unlocked = 0 ] && [ "$(events "request mode=unlock origin=menu count=2")" = $((reqs + 1)) ] && [ "$(events "key via=")" = $((keys + 1)) ] && cmp -s "$W/cu/$NAME" "$W/$NAME" && cmp -s "$W/cu/two.txt" "$W/cu0/two.txt"' \
+  "Decrypt Files… opens a chooser that says what to pick (its button says Decrypt; several files, no folders), and the files it's answered with decrypt next to them after one key step" \
   "up=$up shows=$shows answered=$answered unlocked=$unlocked keys=$(( $(events "key via=") - keys ))"
-# Lock Files… the same way: its button says Lock, and it takes files and folders. A file and a folder it's answered
+# Encrypt Files… the same way: its button says Encrypt, and it takes files and folders. A file and a folder it's answered
 # with lock next to themselves after one key step.
 mkdir -p "$W/cl/F" && printf 'one\n' > "$W/cl/one.txt" && printf 'in\n' > "$W/cl/F/in.txt"
 keys=$(events "key via="); reqs=$(events "request mode=lock origin=menu count=2")
-post_with menu-pick "Lock Files…" "chooser mode=lock"; up=$?
+post_with menu-pick "Encrypt Files…" "chooser mode=lock"; up=$?
 post_and_wait chooser-read "chooser-shows "
 shows=$(latest "chooser-shows ")
 post_with choose-answer "$W/cl/one.txt
@@ -721,8 +721,8 @@ $W/cl/F" "test-choose-answer open="
 answered=$(latest "test-choose-answer open=")
 wait_for '[ -e "$W/cl/one.txt.filekey" ] && [ -e "$W/cl/F.zip.filekey" ] && all_freed' 10; locked=$?
 opened=no; if "$MAC/build-test/fkcli" unlock "$TESTKEY" "$W/cl/one.txt.filekey" > /dev/null 2>&1 && cmp -s "$W/cl/one (2).txt" "$W/cl/one.txt"; then opened=yes; fi
-check '[ $up = 0 ] && [ "$shows" = "open=lock | prompt=Lock | message=Choose files or folders to lock. Locked copies are saved next to them. | several=yes | folders=yes" ] && [ "$answered" = lock ] && [ $locked = 0 ] && [ "$opened" = yes ] && [ "$(events "request mode=lock origin=menu count=2")" = $((reqs + 1)) ] && [ "$(events "key via=")" = $((keys + 1)) ]' \
-  "Lock Files… opens a chooser that says what to pick (its button says Lock; several files and folders), and a file and a folder it's answered with lock next to them after one key step" \
+check '[ $up = 0 ] && [ "$shows" = "open=lock | prompt=Encrypt | message=Choose files or folders to encrypt. Encrypted copies are saved next to them. | several=yes | folders=yes" ] && [ "$answered" = lock ] && [ $locked = 0 ] && [ "$opened" = yes ] && [ "$(events "request mode=lock origin=menu count=2")" = $((reqs + 1)) ] && [ "$(events "key via=")" = $((keys + 1)) ]' \
+  "Encrypt Files… opens a chooser that says what to pick (its button says Encrypt; several files and folders), and a file and a folder it's answered with encrypt next to them after one key step" \
   "up=$up shows=$shows answered=$answered locked=$locked opened=$opened keys=$(( $(events "key via=") - keys ))"
 
 echo "== each passkey sheet comes down on the screen in use"
@@ -832,7 +832,7 @@ began=$SECONDS
 wait_for 'cleared' 3; gone=$?
 closed_soon; shut=$?
 seen=$(since $n); amounts=$(bars "$seen")
-printf '%s\n' "$seen" | grep -q "^rows=1 | Locking .*: .* of .* bar=[0-9]*$"; text=$?
+printf '%s\n' "$seen" | grep -q "^rows=1 | Encrypting .*: .* of .* bar=[0-9]*$"; text=$?
 up=$(( $(events "progress-window shown") - shown )); kept=$(( $(events "progress-window held by=background") - held ))
 # How long the work had gone on when the window came up (or, with the Mac in use, was kept down): a second at least.
 after=0
@@ -852,17 +852,17 @@ mkdir -p "$W/p2a" "$W/p2b" && head -c 4000000 /dev/urandom > "$W/p2a/$P.bin" && 
 n=$(shown_lines | wc -l)
 "$PS" "$LOCK_SVC" "$W/p2a/$P.bin" --expect "$W/p2a/$P.bin.filekey" --wait 30 > /dev/null &
 PA=$!
-wait_for 'since $n | grep -q "^rows=1 | Locking “\*”: .* of 4 MB bar="' 10
+wait_for 'since $n | grep -q "^rows=1 | Encrypting “\*”: .* of 4 MB bar="' 10
 "$PS" "$LOCK_SVC" "$W/p2b/$P.bin" --expect "$W/p2b/$P.bin.filekey" --wait 30 > /dev/null &
 PB=$!
 wait "$PA"; ra=$?; wait "$PB"; rb=$?
 wait_for 'cleared' 3; gone=$?
 closed_soon
 seen=$(since $n)
-pair=$(printf '%s\n' "$seen" | grep -c "^rows=2 | Locking “\*”: [^|]* of 4 MB bar=[0-9]* | Locking “\*”: [^|]* of 8 MB bar=[0-9]*$")
-swapped=$(printf '%s\n' "$seen" | grep -c "^rows=2 | Locking “\*”: [^|]* of 8 MB")
+pair=$(printf '%s\n' "$seen" | grep -c "^rows=2 | Encrypting “\*”: [^|]* of 4 MB bar=[0-9]* | Encrypting “\*”: [^|]* of 8 MB bar=[0-9]*$")
+swapped=$(printf '%s\n' "$seen" | grep -c "^rows=2 | Encrypting “\*”: [^|]* of 8 MB")
 last=$(printf '%s\n' "$seen" | grep -n "^rows=2 " | tail -n 1 | cut -d: -f1)
-stayed=$(printf '%s\n' "$seen" | tail -n +$((${last:-0} + 1)) | grep -c "^rows=1 | Locking “\*”: .* of 8 MB bar=[0-9]*$")
+stayed=$(printf '%s\n' "$seen" | tail -n +$((${last:-0} + 1)) | grep -c "^rows=1 | Encrypting “\*”: .* of 8 MB bar=[0-9]*$")
 check '[ $ra = 0 ] && [ $rb = 0 ] && [ $gone = 0 ] && [ "$pair" -ge 1 ] && [ "$swapped" = 0 ] && [ "$stayed" -ge 1 ]' \
   "two slow locks at once: a row and a bar for each, the one that started first on top, and the other's row stays once the first's work has ended" \
   "ra=$ra rb=$rb gone=$gone pair=$pair swapped=$swapped stayed=$stayed"
@@ -886,8 +886,8 @@ n=$(shown_lines | wc -l)
 "$PS" "$LOCK_SVC" "$W/p5/$P" --expect "$W/p5/$P.zip.filekey" --wait 20 > /dev/null; rc=$?
 wait_for 'cleared' 3; gone=$?
 stages=$(since $n | sed -n 's/^rows=1 | \([A-Z][a-z]*\) .* bar=\([a-z]*\)[0-9]*$/\1:\2/p' | uniq | tr '\n' ' ')
-case "$stages" in "Preparing:busy Preparing: Locking: "* | "Locking:busy Preparing:busy Preparing: Locking: "*) order=0 ;; *) order=1 ;; esac
-amount=$(since $n | grep -c '^rows=1 | Preparing “\*” to lock: Zero KB of 100 KB bar=0$')
+case "$stages" in "Preparing:busy Preparing: Encrypting: "* | "Encrypting:busy Preparing:busy Preparing: Encrypting: "*) order=0 ;; *) order=1 ;; esac
+amount=$(since $n | grep -c '^rows=1 | Preparing “\*” to encrypt: Zero KB of 100 KB bar=0$')
 check '[ $rc = 0 ] && [ $gone = 0 ] && [ $order = 0 ] && [ "$amount" -ge 1 ]' \
   "a folder shows that it's being looked through (a moving bar), then how much of it is zipped (Zero KB of 100 KB), then how far its lock has got (${stages% })"
 defaults delete "$BID" FKTestSlowMs
@@ -903,7 +903,7 @@ wait_for 'cleared' 3; gone=$?
 stages=$(since $n | sed -n 's/^rows=1 | \([A-Z][a-z]*\) .*/\1/p' | uniq | tr '\n' ' ')
 amounts=$(since $n | grep '^rows=1 | Unpacking ' | sed -n 's/.*: \(.*\) of .*/\1/p' | uniq | tr '\n' ',')
 same=yes; for f in a b c; do cmp -s "$W/p6/$P/$f.bin" "$W/p7/$P/$f.bin" || same=no; done
-case "$stages" in "Unlocking "*"Unpacking Saving ") order=0 ;; *) order=1 ;; esac
+case "$stages" in "Decrypting "*"Unpacking Saving ") order=0 ;; *) order=1 ;; esac
 check '[ $rc = 0 ] && [ $gone = 0 ] && [ $same = yes ] && [ -d "$W/p7/$P" ] && [ ! -e "$W/p7/$P.zip" ] && [ "$(events "done mode=unlock folder=yes")" = $((folders + 1)) ] && [ $order = 0 ] && [ "$amounts" = "Zero KB,100 KB,200 KB," ]' \
   "a locked folder unlocks to the folder: the window shows the unlock, how much of the folder is unpacked (${amounts%,}), then its saving (${stages% })"
 defaults delete "$BID" FKTestSlowMs
@@ -927,18 +927,18 @@ echo "== the menu, the Logs window, Check for Updates and Contact Us"
 window_line() { grep -o "event window-shows .*" "$W/events.log" | tail -n 1 | sed 's/^event window-shows //'; }
 # The Logs window as it is now, such as "visible=no | title=FileKey Logs | parts=log,footer | … | days=1 lines=4".
 logs_line() { post_and_wait window "window-shows" && window_line; }
-RECOVERY="Recovery Codes[Show Recovery Code…,Unlock with Recovery Code…]"
-IDLE="Lock Files…|Unlock Files…|-|Create Passkey…|Logs|$RECOVERY|-|Open filekey.app|Check for Updates…|Contact Us|-|Open at Login|Quit FileKey"
-OPTION="Lock Files…|Unlock Files…|-|Create Passkey…|Logs|Check Passkey Match…|$RECOVERY|-|Open filekey.app|Check for Updates…|Contact Us|-|Open at Login|Quit FileKey"
+RECOVERY="Recovery Codes[Show Recovery Code…,Decrypt with Recovery Code…]"
+IDLE="Encrypt Files…|Decrypt Files…|-|Create Passkey…|Logs|$RECOVERY|-|Open filekey.app|Check for Updates…|Contact Us|-|Open at Login|Quit FileKey"
+OPTION="Encrypt Files…|Decrypt Files…|-|Create Passkey…|Logs|Check Passkey Match…|$RECOVERY|-|Open filekey.app|Check for Updates…|Contact Us|-|Open at Login|Quit FileKey"
 post_and_wait menu "menu option=1"
 check '[ "$(menu_line 0)" = "$IDLE" ] && [ "$(menu_line 1)" = "$OPTION" ]' \
-  "the menu: Lock Files… and Unlock Files…, then Create Passkey…, Logs and Recovery Codes (a submenu with Show Recovery Code… and Unlock with Recovery Code…), then Open filekey.app, Check for Updates… and Contact Us, then Open at Login and Quit, with no line above them; Option-click adds Check Passkey Match… after Logs"
+  "the menu: Encrypt Files… and Decrypt Files…, then Create Passkey…, Logs and Recovery Codes (a submenu with Show Recovery Code… and Decrypt with Recovery Code…), then Open filekey.app, Check for Updates… and Contact Us, then Open at Login and Quit, with no line above them; Option-click adds Check Passkey Match… after Logs"
 # The items that open a window or bring one forward bring FileKey to the front when picked, before anything opens:
 # macOS turns down a menu bar app's usual request to come forward, a pick from its own menu included.
 forward_line() { grep -o "event menu-forward option=$1 items=.*" "$W/events.log" | tail -n 1 | sed 's/^event menu-forward option=. items=//'; }
-FORWARD="Lock Files…,Unlock Files…,Create Passkey…,Logs,Show Recovery Code…,Unlock with Recovery Code…,Check for Updates…"
-check '[ "$(forward_line 0)" = "$FORWARD" ] && [ "$(forward_line 1)" = "Lock Files…,Unlock Files…,Create Passkey…,Logs,Check Passkey Match…,Show Recovery Code…,Unlock with Recovery Code…,Check for Updates…" ]' \
-  "the items that open a window (Lock Files…, Unlock Files…, Create Passkey…, Logs, Check Passkey Match…, both Recovery Codes items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't"
+FORWARD="Encrypt Files…,Decrypt Files…,Create Passkey…,Logs,Show Recovery Code…,Decrypt with Recovery Code…,Check for Updates…"
+check '[ "$(forward_line 0)" = "$FORWARD" ] && [ "$(forward_line 1)" = "Encrypt Files…,Decrypt Files…,Create Passkey…,Logs,Check Passkey Match…,Show Recovery Code…,Decrypt with Recovery Code…,Check for Updates…" ]' \
+  "the items that open a window (Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, both Recovery Codes items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't"
 # A Show Progress left in a menu that stayed open while the work ended has nothing to show, so it doesn't bring
 # FileKey to the front (the answer to a request to come forward is logged half a second after it).
 closed_soon; idle=$?
@@ -1109,8 +1109,8 @@ defaults delete "$BID" FKTestFailQuarantine
 wait_for '[ "$(report_count)" = 2 ]' 3
 # The progress window names each one; the Logs window says it under the line for each unlock.
 why=no
-[ "$(report_has "Unlocked $NAME.filekey, but its disk can't mark it as downloaded, so macOS won't warn before it's opened.")" = yes ] &&
-  [ "$(report_has "Unlocked F.zip.filekey, but its disk can't mark the files in it as downloaded, so macOS won't warn before they're opened.")" = yes ] &&
+[ "$(report_has "Decrypted $NAME.filekey, but its disk can't mark it as downloaded, so macOS won't warn before it's opened.")" = yes ] &&
+  [ "$(report_has "Decrypted F.zip.filekey, but its disk can't mark the files in it as downloaded, so macOS won't warn before they're opened.")" = yes ] &&
   [ "$(logs_have "This disk can't mark the file as downloaded, so macOS won't warn before it's opened.")" = yes ] &&
   [ "$(logs_have "This disk can't mark the files in it as downloaded, so macOS won't warn before they're opened.")" = yes ] && why=yes
 press_ok
@@ -1125,12 +1125,12 @@ wait_for '[ "$(events "skipped mode=lock already_locked")" -gt $skips ]' 5
 # The progress window comes up to say so, and stays until OK.
 REFUSED="open=yes | title=FileKey | parts=report,footer | buttons=OK | report=1"
 wait_for '[ "$(progress_line)" = "$REFUSED" ]' 3; told=$?
-said=$(both_have "Not locked: $NAME.filekey is already locked.")
+said=$(both_have "Not encrypted: $NAME.filekey is already encrypted.")
 press_ok; shut=$?
 check '[ "$(events "skipped mode=lock already_locked")" = $((skips + 1)) ] && [ "$(events "key via=")" = $keys ] && [ ! -e "$W/u1/$NAME.filekey.filekey" ] && [ $told = 0 ] && [ $shut = 0 ]' \
   "Lock on an already-locked file is refused without asking for the key, and the progress window says so until OK"
 check '[ "$said" = yes ]' \
-  "...in the progress window and the Logs window both, naming the file: “Not locked: <name> is already locked.”"
+  "...in the progress window and the Logs window both, naming the file: “Not encrypted: <name> is already encrypted.”"
 # A file whose resource fork holds data (Tests/forkcraft.py makes one) is turned away the same way, saying why and
 # what to do instead.
 mkdir -p "$W/rf" && printf 'old notes\n' > "$W/rf/old.txt" && python3 -I "$HERE/forkcraft.py" "$W/rf/old.txt" TEXT:128
@@ -1138,10 +1138,10 @@ keys=$(events "key via="); skips=$(events "skipped mode=lock resource_fork")
 "$PS" "$LOCK_SVC" "$W/rf/old.txt" --wait 3 > /dev/null
 wait_for '[ "$(events "skipped mode=lock resource_fork")" -gt $skips ]' 5
 wait_for '[ "$(progress_line)" = "$REFUSED" ]' 3; told=$?
-said=$(both_have "Not locked: old.txt keeps some of its data in a hidden resource fork FileKey can't keep, so it would come back incomplete. Compress it in Finder first, then lock the zip.")
+said=$(both_have "Not encrypted: old.txt keeps some of its data in a hidden resource fork FileKey can't keep, so it would come back incomplete. Compress it in Finder first, then encrypt the zip.")
 press_ok; shut=$?
 check '[ "$(events "skipped mode=lock resource_fork")" = $((skips + 1)) ] && [ "$(events "key via=")" = $keys ] && [ ! -e "$W/rf/old.txt.filekey" ] && [ $told = 0 ] && [ $shut = 0 ] && [ "$said" = yes ]' \
-  "Lock on a file whose resource fork holds data is refused without asking for the key, and both windows say why and what to do: “Not locked: <name> keeps some of its data in a hidden resource fork FileKey can't keep, so it would come back incomplete. Compress it in Finder first, then lock the zip.”" \
+  "Lock on a file whose resource fork holds data is refused without asking for the key, and both windows say why and what to do: “Not encrypted: <name> keeps some of its data in a hidden resource fork FileKey can't keep, so it would come back incomplete. Compress it in Finder first, then encrypt the zip.”" \
   "told=$told shut=$shut said=$said"
 mkdir -p "$W/mix" && printf 'mixed\n' > "$W/mix/plain.txt" && cp "$W/$NAME.filekey" "$W/mix/"
 "$PS" "$LOCK_SVC" "$W/mix/plain.txt" "$W/mix/$NAME.filekey" --expect "$W/mix/plain.txt.filekey" > /dev/null; rc=$?
@@ -1175,11 +1175,11 @@ was=$(sums "$W/ref"); keys=$(events "key via="); mark=$(wc -l < "$W/events.log" 
 open -a "$APP" "$W/ref/plain.txt" "$W/ref/vault.filekey" "$W/ref/old.filekey" "$W/ref/newer.filekey" "$W/ref/other-site.filekey"
 wait_for '[ "$(progress_line)" = "open=yes | title=FileKey | parts=report,footer | buttons=OK | report=5" ]' 5; told=$?
 codes=$(events_since "$mark" | grep -o 'event skipped mode=unlock [a-z0-9_]*' | sed 's/.* //' | LC_ALL=C sort | tr '\n' ' ')
-why=$(both_have "Not unlocked: plain.txt isn't a FileKey file." \
-  "Not unlocked: vault.filekey is a FileKey Vault package. Open it in FileKey Vault." \
-  "Not unlocked: old.filekey was locked with the original FileKey. Unlock it at v1.filekey.app." \
-  "Not unlocked: newer.filekey is damaged, or needs a newer version of FileKey." \
-  "Not unlocked: other-site.filekey was locked for a different FileKey site.")
+why=$(both_have "Not decrypted: plain.txt isn't a FileKey file." \
+  "Not decrypted: vault.filekey is a FileKey Vault package. Open it in FileKey Vault." \
+  "Not decrypted: old.filekey was encrypted with the original FileKey. Decrypt it at v1.filekey.app." \
+  "Not decrypted: newer.filekey is damaged, or needs a newer version of FileKey." \
+  "Not decrypted: other-site.filekey was encrypted for a different FileKey site.")
 press_ok; shut=$?
 check '[ $told = 0 ] && [ "$codes" = "legacy_v1 not_locked unsupported_file vault_package wrong_namespace " ] && [ "$why" = yes ] && [ "$(events "key via=")" = $keys ] && [ "$(sums "$W/ref")" = "$was" ] && [ $shut = 0 ]' \
   "Unlock refuses, before the key step, a file that isn't locked, a Vault package, an original FileKey file, one that needs a newer FileKey and one for another site, each with its reason, changing nothing" \
@@ -1199,8 +1199,8 @@ open -a "$APP" "$W/wk/theirs.txt.filekey" "$W/wk/changed.filekey"
 wait_for '[ "$(events "failed mode=unlock auth_failed")" = $((fails + 2)) ] && all_freed' 10; ended=$?
 wait_for '[ "$(report_count)" = 2 ]' 3
 lines=$(report_count)
-why=$(both_have "Couldn't unlock theirs.txt.filekey: it was locked with a different passkey, or it has been changed." \
-  "Couldn't unlock changed.filekey: it was locked with a different passkey, or it has been changed.")
+why=$(both_have "Couldn't decrypt theirs.txt.filekey: it was encrypted with a different passkey, or it has been changed." \
+  "Couldn't decrypt changed.filekey: it was encrypted with a different passkey, or it has been changed.")
 press_ok
 check '[ $ended = 0 ] && [ "$(events "key via=")" = $((keys + 1)) ] && [ "$lines" = 2 ] && [ "$why" = yes ] && [ "$(sums "$W/wk")" = "$was" ] && [ "$(ls -A "$W/wk" | wc -l | tr -d " ")" = 2 ]' \
   "a file locked with another passkey and one changed since it was locked: one key step, then each fails with its reason, and nothing is written" \
@@ -1215,8 +1215,8 @@ wait_for '[ "$(events "failed mode=unlock auth_failed")" = $((fails + 1)) ] && [
 order=$(grep -o "event failed mode=unlock auth_failed\|event done mode=unlock" "$W/events.log" | tail -n 2 | cut -d' ' -f2 | tr '\n' ' ')
 wait_for '[ "$(report_count)" = 2 ]' 3
 lines=$(report_count)
-why=$(both_have "Not unlocked: plain.txt isn't a FileKey file." \
-  "Couldn't unlock theirs.txt.filekey: it was locked with a different passkey, or it has been changed.")
+why=$(both_have "Not decrypted: plain.txt isn't a FileKey file." \
+  "Couldn't decrypt theirs.txt.filekey: it was encrypted with a different passkey, or it has been changed.")
 press_ok
 check '[ $ended = 0 ] && [ "$(events "key via=")" = $((keys + 1)) ] && [ "$order" = "failed done " ] && [ "$lines" = 2 ] && [ "$why" = yes ] && cmp -s "$W/mixu/$NAME" "$W/$NAME" && only_in "$W/mixu" plain.txt "$NAME" "$NAME.filekey" theirs.txt.filekey' \
   "a mixed unlock (a file that isn't locked, one locked with another passkey, then a good one): one key step, the one that fails doesn't stop the good one after it, and the progress window gives the other two their reasons" \
@@ -1231,7 +1231,7 @@ wait_for '[ "$(events "key-failed cancelled")" -gt $declined ] && all_freed' 10;
 defaults delete "$BID" FKTestKeyDecline
 wait_for '[ "$(report_count)" = 1 ]' 3
 lines=$(report_count)
-why=$(both_have "Not unlocked: plain.txt isn't a FileKey file."); told=$(report_has "cancelled")
+why=$(both_have "Not decrypted: plain.txt isn't a FileKey file."); told=$(report_has "cancelled")
 press_ok
 check '[ $ended = 0 ] && [ "$lines" = 1 ] && [ "$why" = yes ] && [ "$told" = no ] && only_in "$W/mixc" plain.txt "$NAME.filekey"' \
   "a mixed unlock cancelled at the key step: the file already turned away stays reported, the cancel adds nothing, and nothing is written" \
@@ -1242,8 +1242,8 @@ mkdir -p "$W/many" && for i in 1 2 3 4 5 6 7 8; do printf 'plain\n' > "$W/many/f
 open -a "$APP" "$W/many/"f*.txt
 wait_for '[ "$(report_count)" = 8 ]' 10; told=$?
 more=$(report_has "…and 2 more. See Logs in the FileKey menu for all of them.")
-shown=0; for i in 1 2 3 4 5 6 7 8; do [ "$(report_has "Not unlocked: f$i.txt isn't a FileKey file.")" = yes ] && shown=$((shown + 1)); done
-all=yes; for i in 1 2 3 4 5 6 7 8; do [ "$(logs_have "Not unlocked: f$i.txt isn't a FileKey file.")" = yes ] || all=no; done
+shown=0; for i in 1 2 3 4 5 6 7 8; do [ "$(report_has "Not decrypted: f$i.txt isn't a FileKey file.")" = yes ] && shown=$((shown + 1)); done
+all=yes; for i in 1 2 3 4 5 6 7 8; do [ "$(logs_have "Not decrypted: f$i.txt isn't a FileKey file.")" = yes ] || all=no; done
 ok_report
 check '[ $told = 0 ] && [ "$shown" = 6 ] && [ "$more" = yes ] && [ "$all" = yes ] && only_in "$W/many" f1.txt f2.txt f3.txt f4.txt f5.txt f6.txt f7.txt f8.txt' \
   "eight files turned away at once: the report shows six, then how many more and where to see them all (Logs), and the Logs window has all eight" \
@@ -1251,8 +1251,8 @@ check '[ $told = 0 ] && [ "$shown" = 6 ] && [ "$more" = yes ] && [ "$all" = yes 
 
 echo "== Recovery Codes"
 # Both are in the Recovery Codes submenu, out of the way. Show Recovery Code… asks for the key like any request
-# (the test key here), then shows the code behind a warning. Unlock with Recovery Code… takes a code typed in
-# instead of a key step, and tries it on the chosen files before Unlock comes on. The words never reach this
+# (the test key here), then shows the code behind a warning. Decrypt with Recovery Code… takes a code typed in
+# instead of a key step, and tries it on the chosen files before Decrypt comes on. The words never reach this
 # run's output or the system log: the windows are read back with a hash in place of the words, and the test
 # build's Copy goes to a clipboard of its own, never the real one.
 RJ=$("$MAC/build-test/fkcli" recovery-of "$(printf '11%.0s' {1..32})")
@@ -1278,10 +1278,10 @@ holds_report() { case "$(progress_line)" in *"| title=FileKey | parts=report,foo
 # "visible=yes | title=Recovery Code | state=words | words=24 | sha=1a2b… | code=B29F 9A14 | buttons=Copy,Done |
 # fits=yes | gap=20 | ax=0", where ax counts the words Accessibility would give out (none, VoiceOver aside).
 rwin() { post_and_wait recovery-window "recovery-window-shows" && latest "recovery-window-shows "; }
-# Unlock with Recovery Code…'s window as it is now (never what's typed in it), such as "visible=yes | title=Unlock
-# with Recovery Code | unlock=off | buttons=Cancel,Unlock | key=yes | secure=on | system=on | gap=20 | ax=0".
+# Decrypt with Recovery Code…'s window as it is now (never what's typed in it), such as "visible=yes | title=Decrypt
+# with Recovery Code | unlock=off | buttons=Cancel,Decrypt | key=yes | secure=on | system=on | gap=20 | ax=0".
 rentry() { post_and_wait recovery-entry "recovery-entry-shows" && latest "recovery-entry-shows "; }
-# Whether Unlock is on, from such a line.
+# Whether Decrypt is on, from such a line.
 unlock_of() { printf '%s' "$1" | sed -n 's/.*| unlock=\([a-z]*\) |.*/\1/p'; }
 ax_of() { local a="${1##*| ax=}"; printf '%s' "${a%% | status=*}"; } # what Accessibility gets, from its read-back
 # The test build's clipboard: a hash of what's on it, and whether it's marked as a secret.
@@ -1365,11 +1365,11 @@ check '[ $failed = 0 ] && [ "$(events "recovery-show-failed cancelled")" = $((de
 # Picked from the menu, the way a click picks it: FileKey asks to come to the front first. Whether macOS lets it
 # when the pick comes from a test rather than a click is up to macOS, so the answer is shown, not checked.
 forwards=$(events "come-forward active=")
-post_with menu-pick "Unlock with Recovery Code…" "chooser mode=recovery"; chose=$?
+post_with menu-pick "Decrypt with Recovery Code…" "chooser mode=recovery"; chose=$?
 wait_for '[ "$(events "come-forward active=")" -gt $forwards ]' 3; came=$?
 post_and_wait choose-close "test-close-chooser open="
 check '[ $chose = 0 ] && [ $came = 0 ] && [ "$(latest "test-close-chooser open=")" = recovery ]' \
-  "Unlock with Recovery Code…, picked from the menu, asks to bring FileKey to the front and opens a chooser for the locked files first (active=$(latest "come-forward active="))"
+  "Decrypt with Recovery Code…, picked from the menu, asks to bring FileKey to the front and opens a chooser for the locked files first (active=$(latest "come-forward active="))"
 mkdir -p "$W/r1" && cp "$W/$NAME.filekey" "$W/r1/"
 viacode=$(events "key via=recovery-code"); keys=$(events "key via=test-hook")
 # Secure typing as macOS has it before the window opens (another app may have it on), to compare with after.
@@ -1378,12 +1378,12 @@ post_with recovery-unlock "$W/r1/$NAME.filekey" "recovery-entry state=empty"; as
 entry=$(rentry)
 quiet_progress=$(progress_line)
 case "$entry" in
-  "visible=yes | title=Unlock with Recovery Code | unlock=off | buttons=Cancel,Unlock | key=yes | secure=on | system=on | gap=20 | ax=0 | status=") ew=0 ;;
-  "visible=yes | title=Unlock with Recovery Code | unlock=off | buttons=Cancel,Unlock | key=no | secure=off | system=$bsys | gap=20 | ax=0 | status=") ew=0 ;;
+  "visible=yes | title=Decrypt with Recovery Code | unlock=off | buttons=Cancel,Decrypt | key=yes | secure=on | system=on | gap=20 | ax=0 | status=") ew=0 ;;
+  "visible=yes | title=Decrypt with Recovery Code | unlock=off | buttons=Cancel,Decrypt | key=no | secure=off | system=$bsys | gap=20 | ax=0 | status=") ew=0 ;;
   *) ew=1 ;;
 esac
 check '[ -n "$bsys" ] && [ $asked = 0 ] && [ $ew = 0 ] && [ "$quiet_progress" = "$CLOSED" ] && [ "$(events "key via=test-hook")" = $keys ]' \
-  "...then a window for the code instead of a key step, Unlock off until a code opens the files, other apps unable to watch the typing while it has the keyboard (as macOS itself reports), and the progress window out of the way (key=${entry#*| key=})"
+  "...then a window for the code instead of a key step, Decrypt off until a code opens the files, other apps unable to watch the typing while it has the keyboard (as macOS itself reports), and the progress window out of the way (key=${entry#*| key=})"
 post_and_wait menu "menu option=1"
 wmenu=$(menu_line 0)
 wforward=$(forward_line 0)
@@ -1396,14 +1396,14 @@ wrong=$(rentry)
 post_with recovery-type "$RWORDS" "recovery-entry state=valid code=$RDISPLAY opens=1/1"; t3=$?
 right=$(rentry)
 check '[ $t1 = 0 ] && [ "$(unlock_of "$partial")" = off ] && [ $t2 = 0 ] && [ "$(unlock_of "$wrong")" = off ] && [ $t3 = 0 ] && [ "$(unlock_of "$right")" = on ] && [ "$(ax_of "$right")" = "$AX0" ]' \
-  "23 words leave Unlock off; another passkey's code (whole and valid) is tried on the file and leaves it off; the right code turns it on, and Accessibility gets dots, not the words (ax=$(ax_of "$right"))"
-post_with recovery-entry-press "Unlock" "test-recovery-entry-press pressed=yes"; pressed=$?
+  "23 words leave Decrypt off; another passkey's code (whole and valid) is tried on the file and leaves it off; the right code turns it on, and Accessibility gets dots, not the words (ax=$(ax_of "$right"))"
+post_with recovery-entry-press "Decrypt" "test-recovery-entry-press pressed=yes"; pressed=$?
 wait_for '[ -e "$W/r1/$NAME" ]' 10
 wait_for 'all_freed' 3
 closed_soon; shut=$?
 closed_entry=$(rentry)
 check '[ $pressed = 0 ] && [ "$(events "recovery-entry closed by=unlock")" = 1 ] && [ "$(events "key via=recovery-code")" = $((viacode + 1)) ] && cmp -s "$W/r1/$NAME" "$W/$NAME" && all_freed && [ $shut = 0 ] && [[ "$closed_entry" == *"| secure=off | system=$bsys |"* ]]' \
-  "Unlock unlocks with the code (the file comes back identical), the key is freed when the work is done, no window is left up, and secure typing is back as it was"
+  "Decrypt decrypts with the code (the file comes back identical), the key is freed when the work is done, no window is left up, and secure typing is back as it was"
 # The code that starts with fkeyrec1, in capitals and split over two lines, for two files: one it opens, and one
 # locked with another key.
 mkdir -p "$W/r2" "$W/r3" && cp "$W/$NAME.filekey" "$W/r2/" && printf 'not this key\n' > "$W/r3/other.txt"
@@ -1414,13 +1414,13 @@ fails=$(events "failed mode=unlock auth_failed")
 post_with recovery-unlock "$W/r2/$NAME.filekey
 $OTHERF" "recovery-entry state=empty"
 post_with recovery-type "$SPLIT" "recovery-entry state=valid code=$RDISPLAY opens=1/2"; typed=$?
-# FileKey in front, as a click on Unlock has it: what didn't happen then comes up in the progress window.
+# FileKey in front, as a click on Decrypt has it: what didn't happen then comes up in the progress window.
 open -a "$APP"; wait_for 'in_front' 3
-post_with recovery-entry-press "Unlock" "test-recovery-entry-press pressed=yes"
+post_with recovery-entry-press "Decrypt" "test-recovery-entry-press pressed=yes"
 wait_for '[ -e "$W/r2/$NAME" ] && [ "$(events "failed mode=unlock auth_failed")" -gt $fails ]' 10
 wait_for 'all_freed' 3
 wait_for '[ "$(progress_line)" = "$REPORTED" ]' 3; told=$?
-why=$(both_have "Couldn't unlock other.txt.filekey: this recovery code is for a different passkey, or the file has been changed.")
+why=$(both_have "Couldn't decrypt other.txt.filekey: this recovery code is for a different passkey, or the file has been changed.")
 press_ok; shut=$?
 check '[ $typed = 0 ] && cmp -s "$W/r2/$NAME" "$W/$NAME" && [ "$(events "failed mode=unlock auth_failed")" = $((fails + 1)) ] && [ ! -e "$W/r3/other.txt" ] && all_freed && [ $told = 0 ] && [ "$why" = yes ] && [ $shut = 0 ]' \
   "the code that starts with fkeyrec1 works too, typed in capitals and split over lines; with a file it doesn't open in the mix, it unlocks the rest, and the progress window says which it couldn't, until OK"
@@ -1437,17 +1437,17 @@ check '[ "$(events "recovery-entry closed by=cancel")" = 1 ] && [ $failed = 0 ] 
 stops=$(events "stop by=test jobs=0 waiting=0 recovery=1")
 post_with recovery-unlock "$W/r4/$NAME.filekey" "recovery-entry state=empty"
 choosers=$(events "chooser mode=recovery"); busies=$(events "key-failed busy")
-post_with menu-pick "Unlock with Recovery Code…" "test-menu-pick found="
+post_with menu-pick "Decrypt with Recovery Code…" "test-menu-pick found="
 sleep 0.5
 forward=no; if [ "$(events "chooser mode=recovery")" = $choosers ] && [ "$(events "key-failed busy")" = $busies ] && [ "$(rentry | cut -d' ' -f1)" = visible=yes ]; then forward=yes; fi
 post_with recovery-unlock "$W/r5/$NAME.filekey" "key-failed busy"; busy=$?
 post_and_wait stop "recovery-entry closed by=test$"; ended=$?
 wait_for 'all_freed' 3
 wait_for '[ "$(progress_line)" = "$REPORTED" ]' 3; told=$?
-said=$(report_has "Didn't unlock “$NAME.filekey” because the recovery code window is open for other files. Finish or cancel it first.")
+said=$(report_has "Didn't decrypt “$NAME.filekey” because the recovery code window is open for other files. Finish or cancel it first.")
 press_ok; shut=$?
 check '[ "$forward" = yes ] && [ $busy = 0 ] && [ $ended = 0 ] && [ "$(events "stop by=test jobs=0 waiting=0 recovery=1")" = $((stops + 1)) ] && [ ! -e "$W/r4/$NAME" ] && [ ! -e "$W/r5/$NAME" ] && [ $told = 0 ] && [ "$said" = yes ] && [ $shut = 0 ]' \
-  "Unlock with Recovery Code… picked again while its window waits only brings the window forward; a second request for a code that comes then is turned away (the progress window says why, until OK), and Stop closes the window and ends the waiting request: nothing is written" \
+  "Decrypt with Recovery Code… picked again while its window waits only brings the window forward; a second request for a code that comes then is turned away (the progress window says why, until OK), and Stop closes the window and ends the waiting request: nothing is written" \
   "forward=$forward busy=$busy ended=$ended told=$told said=$said"
 has_line=$(logs_have "Recovery code for passkey code $RDISPLAY")
 has_words=$(logs_have "$R3")
@@ -1456,7 +1456,7 @@ check '[ "$has_line" = yes ] && [ "$has_words" = no ] && [ "$has_code" = no ] &&
   "the words and the code never reach the Logs window (it says only which passkey code a recovery code was for) or the system log"
 # A code's trial whose result comes in after the code was changed, or after its window closed, changes nothing.
 # FKTestTrialHold holds each trial's result until trial-release, and has it say every file opens, so a result that
-# got through would turn Unlock on.
+# got through would turn Decrypt on.
 mkdir -p "$W/rt" "$W/rt2" && cp "$W/$NAME.filekey" "$W/rt/" && cp "$W/$NAME.filekey" "$W/rt2/"
 defaults write "$BID" FKTestTrialHold -bool true
 valids=$(events "recovery-entry state=valid")
@@ -1469,7 +1469,7 @@ post_with recovery-type "$RWORDS" "recovery-entry state=trial-held"; h2=$?
 post_and_wait trial-release "recovery-entry state=trial-delivered"; d2=$?
 current=$(rentry); v2=$(events "recovery-entry state=valid")
 check '[ $asked = 0 ] && [ $h1 = 0 ] && [ $t1 = 0 ] && [ $d1 = 0 ] && [ "$(unlock_of "$changed")" = off ] && [ $v1 = $valids ] && [ $h2 = 0 ] && [ $d2 = 0 ] && [ "$(unlock_of "$current")" = on ] && [ $v2 = $((valids + 1)) ]' \
-  "a code's trial that finishes after the code was changed is ignored (Unlock stays off for the 23 words typed since), and one still for the code typed turns Unlock on"
+  "a code's trial that finishes after the code was changed is ignored (Decrypt stays off for the 23 words typed since), and one still for the code typed turns Decrypt on"
 post_with recovery-type "$RWORDS" "recovery-entry state=trial-held"; h3=$?
 post_with recovery-entry-press "Cancel" "recovery-entry closed by="
 post_with recovery-unlock "$W/rt2/$NAME.filekey" "recovery-entry state=empty"; again=$?
@@ -1488,7 +1488,7 @@ gone=$(rentry)
 post_with recovery-entry-press "Cancel" "recovery-entry closed by="
 ONE_UNREAD="This file couldn't be checked. It may have been moved, or be damaged."
 check '[ $asked = 0 ] && [ $typed = 0 ] && [ "$(unlock_of "$gone")" = off ] && [ "${gone##*| status=}" = "$ONE_UNREAD" ] && [ ! -e "$W/rg/$NAME" ]' \
-  "a file moved after it was chosen can't be checked: the window says so, not that the code doesn't open it, and Unlock stays off" \
+  "a file moved after it was chosen can't be checked: the window says so, not that the code doesn't open it, and Decrypt stays off" \
   "gone=$gone"
 mkdir -p "$W/rg2/away" && cp "$W/$NAME.filekey" "$W/rg2/a.filekey" && cp "$W/$NAME.filekey" "$W/rg2/b.filekey"
 post_with recovery-unlock "$W/rg2/a.filekey"$'\n'"$W/rg2/b.filekey" "recovery-entry state=empty"; asked=$?
@@ -1598,7 +1598,7 @@ spress "Create Passkey"; pressed=$?
 wait_for '[ "$(events "test-sheet up")" -gt $sheets ]' 3
 saving=$(swin)
 wait_for '[ "$(shows ready)" -gt $readies ]' 10; done_up=$?
-ready=$(swin "$NAME.filekey"); locked_head=$(swin "Locked with your new passkey")
+ready=$(swin "$NAME.filekey"); locked_head=$(swin "Encrypted with your new passkey")
 wait "$P1"; rc=$?
 wait_for 'all_freed' 3
 order=$(grep -o "event setup-window shown state=[a-z]*" "$W/events.log" | tail -n +$((n + 1)) | sed 's/.*state=//' | tr '\n' ' ')
@@ -1733,7 +1733,7 @@ defaults delete "$BID" FKTestKeyDecline
 wait_for 'all_freed' 3
 closed_soon; quiet=$?
 check '[ $up = 0 ] && [ "$told" = "$READY | mentions=yes" ] && [ $pressed = 0 ] && [ $rc = 0 ] && ready_set && [ $quiet = 0 ]' \
-  "a passkey made, then Cancel on its sheet for the lock: nothing is written, and the setup window says the passkey is ready but the file wasn't locked (nothing for the progress window)"
+  "a passkey made, then Cancel on its sheet for the lock: nothing is written, and the setup window says the passkey is ready but the file wasn't encrypted (nothing for the progress window)"
 # ...and one whose sheet for the lock goes unanswered: the same screen, saying why.
 defaults write "$BID" FKPasskeyReady -bool false
 defaults write "$BID" FKTestKeyTimeoutMs -int 1500
@@ -1745,7 +1745,7 @@ P1=$!
 wait_for '[ "$(shows choose)" -gt $chooses ]' 5
 spress "Create Passkey"
 wait_for '[ "$(shows ready)" -gt $readies ]' 6; up=$?
-told=$(swin "but “$NAME” wasn't locked because the passkey prompt closed after 1.5 seconds with no answer.")
+told=$(swin "but “$NAME” wasn't encrypted because the passkey prompt closed after 1.5 seconds with no answer.")
 spress Done; pressed=$?
 wait "$P1"; rc=$?
 defaults delete "$BID" FKTestKeyTimeoutMs; defaults delete "$BID" FKTestKeyDelayMs
@@ -1769,7 +1769,7 @@ wait_for '[ "$(shows locking)" -gt $lockings ]' 10; locking=$?
 sleep 0.4
 printf 'more\n' >> "$W/set10/$NAME.bin"
 wait_for '[ "$(shows ready)" -gt $readies ]' 10; done_up=$?
-count=$(swin "1 of 2 items"); advice=$(swin "delete"); all_set=$(swin "Locked with your new passkey")
+count=$(swin "1 of 2 items"); advice=$(swin "delete"); all_set=$(swin "Encrypted with your new passkey")
 spress Done; pressed=$?
 wait "$P1"; rc=$?
 wait_for 'all_freed' 3
@@ -2190,16 +2190,16 @@ late_lock() { # late_lock <dir> <notice> <event it ends with>: lock a.txt and b.
      && [ ! -e "$W/$1/b.txt.filekey" ]; then whole=0; fi
 }
 late_lock late stop "stop by=test "
-said=$(report_has "Locked a.txt anyway, since it was almost done.")
+said=$(report_has "Encrypted a.txt anyway, since it was almost done.")
 logged=$(logs_have "(finished anyway, since it was almost done)")
 lines=$(report_count)
 press_ok
 check '[ $whole = 0 ] && [ "$said" = yes ] && [ "$logged" = yes ] && [ "$lines" = 1 ]' \
   "a Stop just after a file is renamed into place: it stays, whole, the next file never starts, and the progress window says it finished anyway"
 late_lock late2 screen-locked "cleared by=test-screen"
-said=$(report_has "Locked a file anyway, since it was almost done when the screen locked.")
+said=$(report_has "Encrypted a file anyway, since it was almost done when the screen locked.")
 named=$(report_has "a.txt"); lnamed=$(logs_have "a.txt")
-logged=$(logs_have "Locked a file anyway, since it was almost done when the screen locked.")
+logged=$(logs_have "Encrypted a file anyway, since it was almost done when the screen locked.")
 lines=$(report_count)
 press_ok
 check '[ $whole = 0 ] && [ "$said" = yes ] && [ "$named" = no ] && [ "$lnamed" = no ] && [ "$logged" = yes ] && [ "$lines" = 2 ]' \
@@ -2228,16 +2228,16 @@ late_unlock() { # late_unlock <dir> <notice> <event it ends with>: unlock both t
      && [ ! -e "$W/$1/u/b.txt" ] && [ "$(ls "$W/$1/u" | tr '\n' '|')" = "a.txt|a.txt.filekey|b.txt.filekey|" ]; then whole=0; fi
 }
 late_unlock ulate stop "stop by=test "
-said=$(report_has "Unlocked a.txt.filekey anyway, since it was almost done.")
+said=$(report_has "Decrypted a.txt.filekey anyway, since it was almost done.")
 logged=$(logs_have "(finished anyway, since it was almost done)")
 lines=$(report_count)
 press_ok
 check '[ $whole = 0 ] && [ "$said" = yes ] && [ "$logged" = yes ] && [ "$lines" = 1 ]' \
   "a Stop just after an unlocked file is renamed into place: it stays, whole, the next file never starts, and the progress window says it finished anyway"
 late_unlock ulate2 screen-locked "cleared by=test-screen"
-said=$(report_has "Unlocked a file anyway, since it was almost done when the screen locked.")
+said=$(report_has "Decrypted a file anyway, since it was almost done when the screen locked.")
 named=$(report_has "a.txt"); lnamed=$(logs_have "a.txt")
-logged=$(logs_have "Unlocked a file anyway, since it was almost done when the screen locked.")
+logged=$(logs_have "Decrypted a file anyway, since it was almost done when the screen locked.")
 lines=$(report_count)
 press_ok
 check '[ $whole = 0 ] && [ "$said" = yes ] && [ "$named" = no ] && [ "$lnamed" = no ] && [ "$logged" = yes ] && [ "$lines" = 2 ]' \
@@ -2402,7 +2402,7 @@ cover
 wait_for 'front_is "$COVER_BID"' 5; covered=$?
 first_launch
 welcome_up $shown; up=$?
-first=$(wwin "Lock with FileKey")
+first=$(wwin "Encrypt with FileKey")
 active=$(latest "welcome active=")
 used=no; [ "$(idle_s)" -lt $((SECONDS - began)) ] && used=yes
 check '[ $up = 0 ] && [ "$first" = "$WELCOME | mentions=yes" ] && [ "$active" = no ] && welcomed_set && { { [ $covered = 0 ] && front_is "$COVER_BID"; } || [ $used = yes ]; }' \
@@ -2475,10 +2475,10 @@ vias=$(events "key via="); drops=$(events "key-dropped")
 "$PS" "$LOCK_SVC" "$W/wr/$NAME" --expect "$W/wr/$NAME.filekey" > /dev/null; rc=$?
 wait_for '[ "$(events "key-dropped")" -gt $drops ]' 3
 check '[ $up = 0 ] && [ $rc = 0 ] && [ "$(latest "welcome-window closed by=")" = request ] && [ "$(events "setup-window shown")" = $setups ] && [ "$(events "key via=")" = $((vias + 1)) ] && [ "$(events "key-dropped")" = $((drops + 1)) ]' \
-  "Lock with FileKey from Finder while the welcome window is up closes it, and the lock goes on as usual" \
+  "Encrypt with FileKey from Finder while the welcome window is up closes it, and the lock goes on as usual" \
   "up=$up rc=$rc by=$(latest "welcome-window closed by=") keys=$(( $(events "key via=") - vias )) freed=$(( $(events "key-dropped") - drops ))"
 
-# Something of FileKey's begun in the moment before the window would open (Lock Files… picked at once): no welcome
+# Something of FileKey's begun in the moment before the window would open (Encrypt Files… picked at once): no welcome
 # window, then or later.
 shown=$(events "welcome-window shown state=welcome"); skips=$(events "welcome skipped for=busy"); choosers=$(events "chooser mode=lock")
 first_launch
@@ -2488,7 +2488,7 @@ wait_for '[ "$(events "welcome skipped for=busy")" -gt $skips ]' 3; skipped=$?
 post_and_wait choose-close "test-close-chooser open="
 sleep 1
 check '[ $opened = 0 ] && [ $skipped = 0 ] && [ "$(events "welcome-window shown state=welcome")" = $shown ] && welcomed_set' \
-  "a first launch where something of FileKey's began first (Lock Files… picked at once) shows no welcome window, then or later" \
+  "a first launch where something of FileKey's began first (Encrypt Files… picked at once) shows no welcome window, then or later" \
   "opened=$opened skipped=$skipped"
 
 echo "== Open at Login"
