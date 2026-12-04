@@ -149,20 +149,20 @@ extension FileOps {
                 guard decodeUTF8Strict(Data(leaf)) != nil else {
                     throw FileKeyError("unreadable_name", containsMessage(folder, leaf, "whose name FileKey can't read"))
                 }
-                guard nameFitsSomeDisk(leaf) else { throw FileKeyError("name_too_long", containsMessage(folder, leaf, "whose name is too long to lock")) }
-                guard parts <= maxZipDepth else { throw FileKeyError("too_deep", containsMessage(folder, leaf, "which is nested too deep to lock")) }
+                guard nameFitsSomeDisk(leaf) else { throw FileKeyError("name_too_long", containsMessage(folder, leaf, "whose name is too long to encrypt")) }
+                guard parts <= maxZipDepth else { throw FileKeyError("too_deep", containsMessage(folder, leaf, "which is nested too deep to encrypt")) }
                 var name = prefix + leaf
                 if kind == .folder { name.append(0x2F) }
                 guard name.count <= maxZipNameBytes else {
-                    throw FileKeyError("name_too_long", containsMessage(folder, leaf, "whose path is too long to lock"))
+                    throw FileKeyError("name_too_long", containsMessage(folder, leaf, "whose path is too long to encrypt"))
                 }
                 if kind == .link, st.st_size > maxLinkBytes {
-                    throw FileKeyError("name_too_long", containsMessage(folder, leaf, "a link too long to lock"))
+                    throw FileKeyError("name_too_long", containsMessage(folder, leaf, "a link too long to encrypt"))
                 }
                 let childPath = path + "/" + String(decoding: leaf, as: UTF8.self)
                 if check {
                     if kind == .folder, isPackageFolder(dirFD, leaf, path: childPath) {
-                        throw FileKeyError("package", containsMessage(folder, leaf, "an app, library or other package, and FileKey can't lock those yet"))
+                        throw FileKeyError("package", containsMessage(folder, leaf, "an app, library or other package, and FileKey can't encrypt those yet"))
                     }
                     if kind != .link {
                         let e = withCName(leaf) { faccessat(dirFD, $0, kind == .folder ? R_OK | X_OK : R_OK, 0) == 0 ? 0 : errno }
@@ -188,8 +188,8 @@ extension FileOps {
         }
 
         let topName = Array(folder.lastPathComponent.utf8)
-        guard !topName.isEmpty, !topName.contains(0x2F) else { throw FileKeyError("not_a_file", "FileKey can't lock a whole disk") }
-        guard nameFitsSomeDisk(topName) else { throw FileKeyError("name_too_long", "\(display(folder))'s name is too long to lock") }
+        guard !topName.isEmpty, !topName.contains(0x2F) else { throw FileKeyError("not_a_file", "FileKey can't encrypt a whole disk") }
+        guard nameFitsSomeDisk(topName) else { throw FileKeyError("name_too_long", "\(display(folder))'s name is too long to encrypt") }
         if check {
             let allowed = if let root { faccessat(root, ".", R_OK | X_OK, 0) == 0 } else { access(folder.path, R_OK | X_OK) == 0 }
             if !allowed { throw failure(errno, nil) }
@@ -204,7 +204,7 @@ extension FileOps {
         guard fstat(topFD, &top) == 0 else { throw failure(errno, nil) }
         // Nor the top of any other disk: its zip would be all of the disk, and the folder it's in (/Volumes) can't
         // take the locked copy anyway.
-        guard !isDiskTop(fd: topFD) else { throw FileKeyError("not_a_file", "FileKey can't lock a whole disk") }
+        guard !isDiskTop(fd: topFD) else { throw FileKeyError("not_a_file", "FileKey can't encrypt a whole disk") }
         try add(.folder, topName + [0x2F], top, -1, [])
         try walkIn(topFD, topName + [0x2F], folder.path, nil, parts: 2)
         try cancel?.check()
@@ -276,7 +276,7 @@ extension FileOps {
     }
 
     static func tooManyItems(_ folder: URL) -> FileKeyError {
-        FileKeyError("too_many_items", "\(display(folder)) has too many items to lock as one folder. Lock the folders in it one at a time")
+        FileKeyError("too_many_items", "\(display(folder)) has too many items to encrypt as one folder. Encrypt the folders in it one at a time")
     }
 
     /// Why the folder being locked itself can't be looked through: gone or replaced (it changed), not allowed, or else.
@@ -287,7 +287,7 @@ extension FileOps {
     }
 
     static func changedError(_ folder: URL) -> FileKeyError {
-        FileKeyError("source_changed", "\(display(folder)) changed while it was being locked. Try again once it's finished changing")
+        FileKeyError("source_changed", "\(display(folder)) changed while it was being encrypted. Try again once it's finished changing")
     }
 
     /// What an errno from opening or reading `leaf`, in `folder` or a folder in it, means: gone or replaced since it was
@@ -522,7 +522,7 @@ extension FileOps {
         }
         guard n >= 0 else { throw itemFailure(e, item.leaf, in: folder) }
         guard n > 0 else { throw changedError(folder) }
-        guard n <= maxLinkBytes else { throw FileKeyError("name_too_long", containsMessage(folder, item.leaf, "a link too long to lock")) }
+        guard n <= maxLinkBytes else { throw FileKeyError("name_too_long", containsMessage(folder, item.leaf, "a link too long to encrypt")) }
         return target[0..<n].map { UInt8(bitPattern: $0) }
     }
 

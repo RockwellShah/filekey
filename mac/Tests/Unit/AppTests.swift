@@ -55,11 +55,11 @@ private func reasonTests() {
         Wording.message(FileKeyError(code, message), via: via)
     }
     expect("UL-18 AP-72", "a file another passkey locked (or that was changed) says so",
-           why("auth_failed") == "it was locked with a different passkey, or it has been changed" && why("hpke_setup_failed") == why("auth_failed"))
+           why("auth_failed") == "it was encrypted with a different passkey, or it has been changed" && why("hpke_setup_failed") == why("auth_failed"))
     expect("UL-18", "...with a recovery code, it says the code is for a different passkey",
            why("auth_failed", via: .recoveryCode) == "this recovery code is for a different passkey, or the file has been changed")
     expect("UL-15", "a file locked for another FileKey site says so",
-           why("wrong_namespace") == "it was locked for a different FileKey site")
+           why("wrong_namespace") == "it was encrypted for a different FileKey site")
     let incomplete = ["truncated", "no_chunks", "incomplete_chunk", "size_mismatch", "size_overrun", "empty_final_mismatch"]
     expect("UL-19", "a file cut short says it's incomplete or damaged, with the reason's code",
            incomplete.allSatisfy { why($0, "the format's own words") == "the file is incomplete or damaged (\($0))" })
@@ -79,9 +79,9 @@ private func reasonTests() {
 private func refusalTests() {
     let file = url("Report.pdf.filekey")
     expect("LK-03 UL-16 AP-73", "a file refused before the passkey is named once: a message that names it is used as it is",
-           Wording.refusal(FileKeyError("already_locked", "Report.pdf.filekey is already locked"), file) == "Report.pdf.filekey is already locked")
+           Wording.refusal(FileKeyError("already_locked", "Report.pdf.filekey is already encrypted"), file) == "Report.pdf.filekey is already encrypted")
     expect("LK-03 UL-16 AP-73", "...and any other gets the name in front",
-           Wording.refusal(FileKeyError("wrong_namespace", "x"), file) == "Report.pdf.filekey: it was locked for a different FileKey site")
+           Wording.refusal(FileKeyError("wrong_namespace", "x"), file) == "Report.pdf.filekey: it was encrypted for a different FileKey site")
     expect("AP-21", "a line of the report ends with a full stop, never two",
            Wording.sentence("Locked “a”") == "Locked “a”." && Wording.sentence("Done.") == "Done." && Wording.sentence("Really?") == "Really?"
                && Wording.sentence("") == "")
@@ -94,14 +94,14 @@ private func progressRowTests() {
     }
     let gb = row(.working, 1_200_000_000, 4_000_000_000, index: 2, count: 3)
     expect("AP-19 LK-61", "a lock's row names the file, which of the request's files it is, and how far it has got",
-           gb.text.hasPrefix("Locking “Video.mov” (2 of 3): ") && gb.text.contains("GB of ") && abs((gb.fraction ?? 0) - 0.3) < 1e-9)
-    expect("AP-19 UL-42", "...a request of one file doesn't say \"1 of 1\", and an unlock says Unlocking",
-           row(.working, 5, 10, mode: .unlock).text.hasPrefix("Unlocking “Video.mov”: "))
+           gb.text.hasPrefix("Encrypting “Video.mov” (2 of 3): ") && gb.text.contains("GB of ") && abs((gb.fraction ?? 0) - 0.3) < 1e-9)
+    expect("AP-19 UL-42", "...a request of one file doesn't say \"1 of 1\", and an unlock says Decrypting",
+           row(.working, 5, 10, mode: .unlock).text.hasPrefix("Decrypting “Video.mov”: "))
     expect("AP-19 LK-59", "...before the work reports, the row says what it's doing, with no bar to go by",
-           row(nil, 0, 0).text == "Locking “Video.mov”…" && row(nil, 0, 0).fraction == nil)
+           row(nil, 0, 0).text == "Encrypting “Video.mov”…" && row(nil, 0, 0).fraction == nil)
     expect("AP-19 LK-60", "a folder first says it's being prepared, then how much of it is zipped",
-           row(.zipping, 0, 0, name: "Photos").text == "Preparing “Photos” to lock…" && row(.zipping, 0, 0).fraction == nil
-               && row(.zipping, 50, 100, name: "Photos").text.hasPrefix("Preparing “Photos” to lock: ") && row(.zipping, 50, 100).fraction == 0.5)
+           row(.zipping, 0, 0, name: "Photos").text == "Preparing “Photos” to encrypt…" && row(.zipping, 0, 0).fraction == nil
+               && row(.zipping, 50, 100, name: "Photos").text.hasPrefix("Preparing “Photos” to encrypt: ") && row(.zipping, 50, 100).fraction == 0.5)
     expect("AP-19 LK-61", "once every byte is through, the row says Saving, with a full bar",
            row(.working, 10, 10).text == "Saving “Video.mov”…" && row(.working, 10, 10).fraction == 1
                && row(.unpacking, 7, 7).text == "Saving “Video.mov”…" && row(.copying, 3, 3).fraction == 1)
@@ -111,33 +111,33 @@ private func progressRowTests() {
 
 @MainActor
 private func keyFailureTests() {
-    let what = "Didn't lock “a.txt”"
+    let what = "Didn't encrypt “a.txt”"
     func failure(_ error: Error, limit: TimeInterval = 60) -> String { Wording.keyFailure(error, what, limit: limit) }
     let cancelled = NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.canceled.rawValue)
     expect("PK-07", "a passkey prompt cancelled (Cancel or Escape) says so",
-           failure(cancelled) == "Didn't lock “a.txt” because the passkey prompt was cancelled."
-               && failure(FileKeyError("cancelled", "Stopped")) == "Didn't lock “a.txt” because the passkey prompt was cancelled.")
+           failure(cancelled) == "Didn't encrypt “a.txt” because the passkey prompt was cancelled."
+               && failure(FileKeyError("cancelled", "Stopped")) == "Didn't encrypt “a.txt” because the passkey prompt was cancelled.")
     expect("PK-08", "a prompt left for a minute says it closed with no answer",
-           failure(FileKeyError("timeout", "No answer in time")) == "Didn't lock “a.txt” because the passkey prompt closed after a minute with no answer.")
+           failure(FileKeyError("timeout", "No answer in time")) == "Didn't encrypt “a.txt” because the passkey prompt closed after a minute with no answer.")
     expect("PK-13", "...Continue not clicked in time, or FileKey never getting to the front, each say so",
-           failure(FileKeyError("timeout", Wording.continueNotClicked)) == "Didn't lock “a.txt” because the Continue button wasn't clicked within a minute."
-               && failure(FileKeyError("timeout", Wording.neverInFront)) == "Didn't lock “a.txt” because the passkey prompt couldn't open within a minute.")
+           failure(FileKeyError("timeout", Wording.continueNotClicked)) == "Didn't encrypt “a.txt” because the Continue button wasn't clicked within a minute."
+               && failure(FileKeyError("timeout", Wording.neverInFront)) == "Didn't encrypt “a.txt” because the passkey prompt couldn't open within a minute.")
     expect("PK-08", "...a time limit other than a minute (test builds) is given in seconds",
-           failure(FileKeyError("timeout", "No answer in time"), limit: 2.5) == "Didn't lock “a.txt” because the passkey prompt closed after 2.5 seconds with no answer.")
+           failure(FileKeyError("timeout", "No answer in time"), limit: 2.5) == "Didn't encrypt “a.txt” because the passkey prompt closed after 2.5 seconds with no answer.")
     expect("PK-26", "passkey setup cancelled says so",
-           failure(FileKeyError("cancelled", Wording.setupCancelled)) == "Didn't lock “a.txt” because passkey setup was cancelled.")
+           failure(FileKeyError("cancelled", Wording.setupCancelled)) == "Didn't encrypt “a.txt” because passkey setup was cancelled.")
     let unlinked = NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.failed.rawValue,
                            userInfo: [NSLocalizedDescriptionKey: "Application is not associated with domain"])
     expect("PK-36", "a copy of FileKey not linked to filekey.app says so, with the error's number",
-           failure(unlinked) == "Didn't lock “a.txt”. This copy of FileKey isn't linked to filekey.app yet (error \(unlinked.code)).")
+           failure(unlinked) == "Didn't encrypt “a.txt”. This copy of FileKey isn't linked to filekey.app yet (error \(unlinked.code)).")
     let failed = NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.failed.rawValue)
     expect("PK-36", "...any other error from Apple's sheet says the prompt couldn't finish, with its number, and to try again",
-           failure(failed) == "Didn't lock “a.txt”. The passkey prompt couldn't finish (error 1004). Try again."
-               && failure(NSError(domain: "x", code: 7)) == "Didn't lock “a.txt”. The passkey prompt couldn't finish (error 7). Try again.")
+           failure(failed) == "Didn't encrypt “a.txt”. The passkey prompt couldn't finish (error 1004). Try again."
+               && failure(NSError(domain: "x", code: 7)) == "Didn't encrypt “a.txt”. The passkey prompt couldn't finish (error 7). Try again.")
     expect("PK-36", "...an answer FileKey can't use says so, as a sentence of its own",
-           failure(PasskeyClient.unexpectedAnswer) == "Didn't lock “a.txt”. The passkey prompt gave an answer FileKey can't use. Try again.")
+           failure(PasskeyClient.unexpectedAnswer) == "Didn't encrypt “a.txt”. The passkey prompt gave an answer FileKey can't use. Try again.")
     expect("PK-35", "a passkey that can't give FileKey its key (no PRF) says so, and where to keep one that can",
-           failure(PasskeyClient.noPRF) == "Didn't lock “a.txt”. This passkey doesn't work with FileKey. Try one saved in Apple's Passwords app.")
+           failure(PasskeyClient.noPRF) == "Didn't encrypt “a.txt”. This passkey doesn't work with FileKey. Try one saved in Apple's Passwords app.")
 }
 
 private func stopLineTests() {
@@ -456,9 +456,9 @@ private func recoveryClipboardTests() {
 // MARK: The sheet's bottom line, the report's length, the passkey name box, the PRF input, the recovery code box
 
 private func sheetLineTests() {
-    let what = "locking “a.txt”, started \(Origin.finder.route)"
+    let what = "encrypting “a.txt”, started \(Origin.finder.route)"
     expect("PK-20 AP-20", "the progress window's bottom line says what the passkey prompt is for, and how it was asked",
-           Wording.requestLine(what, waiting: 0, needsContinue: false) == "This passkey prompt is for locking “a.txt”, started through the right-click menu.")
+           Wording.requestLine(what, waiting: 0, needsContinue: false) == "This passkey prompt is for encrypting “a.txt”, started through the right-click menu.")
     expect("PK-20 AP-20", "...and how many requests wait behind it",
            Wording.requestLine(what, waiting: 1, needsContinue: false).hasSuffix("right-click menu. Another one is waiting.")
                && Wording.requestLine(what, waiting: 3, needsContinue: false).hasSuffix("right-click menu. 3 others are waiting."))
@@ -467,7 +467,7 @@ private func sheetLineTests() {
 }
 
 private func reportCapTests() {
-    let lines = (1...8).map { "Not locked: f\($0).txt is already locked." }
+    let lines = (1...8).map { "Not encrypted: f\($0).txt is already encrypted." }
     let shown = Wording.reportShown(lines)
     expect("AP-23", "the report shows at most six lines, then how many more there are and where to see them all",
            shown.count == 7 && Array(shown.prefix(6)) == Array(lines.prefix(6))
@@ -524,7 +524,7 @@ private func passkeyRequestTests() {
 
 @MainActor
 private func recoveryBoxTests() {
-    // The box in Unlock with Recovery Code…'s own window, as that window sets it up.
+    // The box in Decrypt with Recovery Code…'s own window, as that window sets it up.
     let entry = RecoveryEntryWindow()
     let box = entry.textView
     expect("RC-21", "the recovery code box takes plain text with no help from spelling, grammar, completion, text replacement, data detection, inline predictions or Writing Tools, and keeps no undo",
@@ -585,20 +585,20 @@ private func statusIconTests() {
     logs.pasteboard = board
     board.clearContents()
     board.setString("something else", forType: .string)
-    logs.log("Finder: lock “a.txt”")
-    logs.log("Locked a.txt → a.txt.filekey (0.1s)")
+    logs.log("Finder: encrypt “a.txt”")
+    logs.log("Encrypted a.txt → a.txt.filekey (0.1s)")
     logs.copyAll()
     let text = board.string(forType: .string) ?? ""
     let lines = text.split(separator: "\n").map(String.init)
     expect("AP-39", "Copy All puts the whole log on the clipboard as plain text, in place of what was there: the day's heading and every line",
-           lines.count == 3 && lines[1].hasSuffix("  Finder: lock “a.txt”") && lines[2].hasSuffix("  Locked a.txt → a.txt.filekey (0.1s)")
+           lines.count == 3 && lines[1].hasSuffix("  Finder: encrypt “a.txt”") && lines[2].hasSuffix("  Encrypted a.txt → a.txt.filekey (0.1s)")
                && (board.types ?? []).contains(.string) && (board.types ?? []).allSatisfy { [.string, .init("NSStringPboardType")].contains($0) }
                && !text.contains("something else"))
 }
 
 @MainActor private func progressKeyTests() {
     let progress = ProgressWindow()
-    progress.showReport(["Didn't lock “a.txt” because the passkey prompt was cancelled."])
+    progress.showReport(["Didn't encrypt “a.txt” because the passkey prompt was cancelled."])
     progress.setButtons(stop: false, ok: true)
     func views(_ v: NSView?) -> [NSView] { guard let v else { return [] }; return [v] + v.subviews.flatMap(views) }
     let all = views(progress.window.contentView)
@@ -623,15 +623,15 @@ private func statusIconTests() {
         return content.bounds.contains(b.convert(b.bounds, to: content))
     }
     let long = String(repeating: "a long file name ", count: 12)
-    progress.showProgress((1...30).map { ProgressWindow.Row(text: "Locking “\(long)\($0)”: 1 MB of 4 MB", fraction: 0.25) })
-    progress.showReport((1...8).map { "Couldn't unlock “\(long)\($0)”, “\(long)b” and “\(long)c”: nobody answered the passkey sheet in time." })
+    progress.showProgress((1...30).map { ProgressWindow.Row(text: "Encrypting “\(long)\($0)”: 1 MB of 4 MB", fraction: 0.25) })
+    progress.showReport((1...8).map { "Couldn't decrypt “\(long)\($0)”, “\(long)b” and “\(long)c”: nobody answered the passkey sheet in time." })
     progress.setButtons(stop: true, ok: false)
     let crowded = progress.fitsScreen
     expect("AP-11 AP-23", "with more progress rows and report lines than the screen holds, the window stays on the screen, they scroll, and Stop still shows",
            crowded.onScreen && crowded.scrolls && inView("Stop"))
     if let dir = ProcessInfo.processInfo.environment["FK_UNIT_SNAPSHOTS"] { snapshot(progress.window, to: "\(dir)/progress-crowded.png") }
     progress.showProgress([])
-    progress.showReport(["Didn't lock “a.txt” because the passkey prompt was cancelled."])
+    progress.showReport(["Didn't encrypt “a.txt” because the passkey prompt was cancelled."])
     progress.setButtons(stop: false, ok: true)
     let calm = progress.fitsScreen
     expect("AP-23", "...and with one line, nothing scrolls: the window is just tall enough for it and OK",

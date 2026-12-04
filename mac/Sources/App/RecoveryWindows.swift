@@ -1,5 +1,5 @@
 // Recovery codes, under Recovery Codes in FileKey's menu, out of the way: most people never need them. Show
-// Recovery Code… asks for the passkey, then shows the code behind a warning the person clicks past. Unlock with
+// Recovery Code… asks for the passkey, then shows the code behind a warning the person clicks past. Decrypt with
 // Recovery Code… is for a lost passkey: it takes a code, typed or pasted, for files chosen first, and checks the
 // code against those files before anything is unlocked.
 //
@@ -192,7 +192,7 @@ final class RecoveryCodeWindow: NSObject, NSWindowDelegate {
             detail.stringValue = "Write down these \(n) words in order and keep them safe. FileKey doesn't keep a copy."
         } else {
             headline.stringValue = "Show your recovery code?"
-            detail.stringValue = "Anyone with this recovery code can open everything locked with this passkey. You can't cancel or change it. Make sure no one can see or record your screen."
+            detail.stringValue = "Anyone with this recovery code can open everything encrypted with this passkey. You can't cancel or change it. Make sure no one can see or record your screen."
         }
         for (i, cell) in cells.enumerated() {
             let word = i < n ? (isRevealed ? words[i] : Self.hidden) : ""
@@ -200,7 +200,7 @@ final class RecoveryCodeWindow: NSObject, NSWindowDelegate {
             // What Accessibility gets: the cell as it shows with the words hidden.
             cell.masked = Self.cellText(number: i + 1, word: i < n ? Self.hidden : "", hidden: true).string
         }
-        let text = NSMutableAttributedString(string: "Recovery code for filekey.app, passkey code \(passkeyCode). If you lose your passkey, choose Recovery Codes > Unlock with Recovery Code… in FileKey's menu, or use the ", attributes: Self.noteStyle)
+        let text = NSMutableAttributedString(string: "Recovery code for filekey.app, passkey code \(passkeyCode). If you lose your passkey, choose Recovery Codes > Decrypt with Recovery Code… in FileKey's menu, or use the ", attributes: Self.noteStyle)
         var link = Self.noteStyle
         link[.link] = URL(string: "https://filekey.app/recover.html")!
         text.append(NSAttributedString(string: "offline recovery tool", attributes: link))
@@ -311,7 +311,7 @@ final class RecoveryCodeWindow: NSObject, NSWindowDelegate {
     #endif
 }
 
-// MARK: Unlock with Recovery Code…
+// MARK: Decrypt with Recovery Code…
 
 /// Takes a recovery code for the files chosen, typed or pasted: the 24 words or the fkeyrec1… code. It says how
 /// the code stands as it's typed, then whose it is (the passkey code that goes with it, as filekey.app shows it)
@@ -355,7 +355,7 @@ final class RecoveryEntryWindow: NSObject, NSWindowDelegate, NSTextViewDelegate 
     let textView = RecoveryTextView(frame: NSRect(x: 0, y: 0, width: 480, height: 90))
     private let status = NSTextField(wrappingLabelWithString: "")
     private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
-    private let unlockButton = NSButton(title: "Unlock", target: nil, action: nil)
+    private let unlockButton = NSButton(title: "Decrypt", target: nil, action: nil)
     private let column = NSStackView()
 
     private static let width: CGFloat = 520
@@ -365,7 +365,7 @@ final class RecoveryEntryWindow: NSObject, NSWindowDelegate, NSTextViewDelegate 
     override init() {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 300),
                           styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = "Unlock with Recovery Code"
+        window.title = "Decrypt with Recovery Code"
         window.isReleasedWhenClosed = false
         window.collectionBehavior.insert(.moveToActiveSpace)
         window.sharingType = .none
@@ -462,7 +462,7 @@ final class RecoveryEntryWindow: NSObject, NSWindowDelegate, NSTextViewDelegate 
         precondition(waiting == nil, "one recovery code at a time")
         files = urls
         namespace = ns
-        detail.stringValue = "Type or paste the 24 words, or the code that starts with fkeyrec1, to unlock \(names)."
+        detail.stringValue = "Type or paste the 24 words, or the code that starts with fkeyrec1, to decrypt \(names)."
         textView.string = ""
         fit()
         return try await withCheckedThrowingContinuation { (c: CheckedContinuation<Identity, Error>) in
@@ -584,7 +584,7 @@ final class RecoveryEntryWindow: NSObject, NSWindowDelegate, NSTextViewDelegate 
             say(n == 1 ? "This file couldn't be checked. It may have been moved, or be damaged."
                        : "These files couldn't be checked. They may have been moved, or be damaged.", tone: .bad)
         } else if opens == 0 {
-            say("This is the recovery code for passkey code \(code), but it doesn't open \(n == 1 ? "this file" : "any of these files"). \(n == 1 ? "It" : "They") may have been locked with a different passkey.", tone: .bad)
+            say("This is the recovery code for passkey code \(code), but it doesn't open \(n == 1 ? "this file" : "any of these files"). \(n == 1 ? "It" : "They") may have been encrypted with a different passkey.", tone: .bad)
         } else {
             ready = identity
             unlockButton.isEnabled = true
@@ -683,7 +683,7 @@ final class RecoveryEntryWindow: NSObject, NSWindowDelegate, NSTextViewDelegate 
 
     #if FILEKEY_TEST_HOOKS
     /// Test builds only: what the window shows, read back from its views, never the words, such as `visible=yes |
-    /// title=Unlock with Recovery Code | unlock=off | buttons=Cancel,Unlock | key=yes | secure=on | system=on |
+    /// title=Decrypt with Recovery Code | unlock=off | buttons=Cancel,Decrypt | key=yes | secure=on | system=on |
     /// gap=20 | ax=0`. secure is what this window asked for; system is what macOS says is in force, for any app. ax:
     /// how many of the words typed Accessibility would give out.
     var shown: String {
