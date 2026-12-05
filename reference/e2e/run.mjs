@@ -50,7 +50,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     // 2000x1050; gen-og.mjs enforces that at build time, this enforces it at serve time).
     console.log("== Static assets (staging) ==");
     try {
-      const assets = ["/favicon.ico", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/og.png"];
+      const assets = ["/favicon.ico", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/og.png", "/mac/og.png"];
       const checks = [];
       let ogDetail = "";
       for (const path of assets) {
@@ -60,12 +60,12 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
         let ok = res.status === 200 && type.startsWith("image/");
         // The icons ship with a vercel.json Cache-Control rule; assert it actually matched
         // (a silently non-matching path pattern would leave them on max-age=0 forever).
-        if (path !== "/og.png") ok = ok && cc.includes("max-age=86400");
-        const PNG_DIMS = { "/og.png": [2000, 1050], "/apple-touch-icon.png": [180, 180], "/icon-192.png": [192, 192], "/icon-512.png": [512, 512] };
+        if (!path.endsWith("/og.png")) ok = ok && cc.includes("max-age=86400");
+        const PNG_DIMS = { "/og.png": [2000, 1050], "/mac/og.png": [2000, 1050], "/apple-touch-icon.png": [180, 180], "/icon-192.png": [192, 192], "/icon-512.png": [512, 512] };
         if (PNG_DIMS[path] && ok) {
           const b = Buffer.from(await res.arrayBuffer());
           const w = b.length >= 24 ? b.readUInt32BE(16) : 0, h = b.length >= 24 ? b.readUInt32BE(20) : 0;
-          if (path === "/og.png") ogDetail = `, og ${w}x${h}`;
+          if (path.endsWith("/og.png")) ogDetail += `, ${path === "/og.png" ? "og" : "mac og"} ${w}x${h}`;
           ok = w === PNG_DIMS[path][0] && h === PNG_DIMS[path][1];
         }
         checks.push({ path, ok, why: `${res.status} ${type}${cc ? " cc=" + cc : ""}` });
@@ -109,6 +109,37 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       record("site layout: homepage at /, app at /web/, Mac download + update file at /mac/", true, fails.length === 0, fails.join("; ") || `${latest.version} build ${latest.build}, dmg ${dmg.length} bytes`);
     } catch (e) {
       record("site layout: homepage at /, app at /web/, Mac download + update file at /mac/", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
+    }
+
+    // The Mac page's video, read from the page itself. It has to answer a Range request with a 206 of video/mp4
+    // (Safari plays nothing without one), with its index (moov) ahead of the media so playing starts at once,
+    // and its poster, the first thing on screen there, has to be a real image.
+    console.log("== Mac page video (staging) ==");
+    try {
+      const get = (p, o = {}) => fetch(STAGING + p, { signal: AbortSignal.timeout(30000), ...o });
+      const fails = [];
+      const macPage = await (await get("/mac/")).text();
+      const video = (macPage.match(/<video\b[^>]*>/) || [""])[0];
+      const src = (video.match(/\ssrc="([^"]+)"/) || [])[1], poster = (video.match(/\sposter="([^"]+)"/) || [])[1];
+      let detail = "";
+      if (!src || !poster) fails.push(`/mac/ has no video with a poster (${video.slice(0, 80) || "no <video>"})`);
+      else {
+        const head = await get(src, { headers: { Range: "bytes=0-63" } });
+        const type = head.headers.get("content-type") || "", range = head.headers.get("content-range") || "";
+        const b = Buffer.from(await head.arrayBuffer());
+        const total = Number((range.match(/\/(\d+)$/) || [])[1]);
+        const ftyp = b.length >= 8 ? b.readUInt32BE(0) : 0;
+        const next = b.length >= ftyp + 8 ? b.subarray(ftyp + 4, ftyp + 8).toString("latin1") : "";
+        if (head.status !== 206 || !type.startsWith("video/mp4") || !(total > 1e6)) fails.push(`${src}: ${head.status} ${type || "no type"} ${range || "no Content-Range"}`);
+        else if (b.subarray(4, 8).toString("latin1") !== "ftyp" || next !== "moov") fails.push(`${src}: index not up front (boxes ${b.subarray(4, 8).toString("latin1")}, ${next || "?"})`);
+        const img = await get(poster);
+        const itype = img.headers.get("content-type") || "", ibytes = (await img.arrayBuffer()).byteLength;
+        if (!img.ok || !itype.startsWith("image/") || ibytes < 10000) fails.push(`${poster}: ${img.status} ${itype || "no type"} ${ibytes} bytes`);
+        detail = `${src} ${total} bytes, poster ${ibytes} bytes`;
+      }
+      record("Mac page video: range requests, index up front, poster", true, fails.length === 0, fails.join("; ") || detail);
+    } catch (e) {
+      record("Mac page video: range requests, index up front, poster", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
     // The scripts must revalidate on every load, so a deploy reaches returning visitors at once instead of
@@ -276,6 +307,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
   const EXPECTED_CRITICAL = [
     "static assets served (icons + og card)",
     "site layout: homepage at /, app at /web/, Mac download + update file at /mac/",
+    "Mac page video: range requests, index up front, poster",
     "scripts revalidate on every load (Cache-Control: no-cache)",
     "staging self round-trip: small",
     "staging self round-trip: empty file",

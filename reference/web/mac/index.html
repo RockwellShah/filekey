@@ -6,7 +6,7 @@
 <title>FileKey for Mac</title>
 <meta name="description" content="Encrypt and decrypt files right from Finder, with your passkey. Free and open source.">
 <!-- The FileKey for Mac download page, in the new front end's look. Self-contained: its styles are its own, and it
-     shares only the font, the icons and /blog.js (the theme switch) with the rest of the site.
+     shares only the font, the icons and /blog.js (the theme switch and the video's Watch button) with the rest of the site.
      Each release: replace FileKey.dmg, set version, build and sha256 in latest.json (Install in the app takes only a
      download with that SHA-256), update the version, build, size and SHA-256 on this page, and add a new version's
      changes to What's new (each one is marked "release:" below). -->
@@ -21,14 +21,14 @@
 <meta property="og:title" content="FileKey for Mac">
 <meta property="og:description" content="Encrypt and decrypt files right from Finder, with your passkey. Free and open source.">
 <meta property="og:url" content="https://filekey.app/mac/">
-<meta property="og:image" content="https://filekey.app/og.png">
+<meta property="og:image" content="https://filekey.app/mac/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="FileKey for Mac">
 <meta name="twitter:description" content="Encrypt and decrypt files right from Finder, with your passkey. Free and open source.">
-<meta name="twitter:image" content="https://filekey.app/og.png">
+<meta name="twitter:image" content="https://filekey.app/mac/og.png">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <!-- The site's CSP allows no inline scripts. /blog.js is the site's light/dark switch: it applies a saved choice
-     before first paint and wires up #themeBtn. -->
+     before first paint and wires up #themeBtn. It also wires the video's Watch button. -->
 <script src="/blog.js"></script>
 <style>
 /* Tokens: the new front end's (Inter, one accent, hairline borders). Light by default, dark through the OS
@@ -117,24 +117,19 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 .meta{margin:16px 0 0;font-size:14px;color:var(--text);}
 .meta .dot{margin:0 3px;color:var(--faint);}
 
-/* ---- The picture: a file picked in Finder, its right-click menu, and the locked copy beside it. Decorative. ---- */
-.shot{max-width:760px;margin-top:clamp(48px,8vh,80px);}
-.vis{display:flex;align-items:center;justify-content:center;gap:clamp(16px,3.4vw,30px);height:clamp(208px,24vw,236px);padding:0 16px;border:1px solid var(--border);border-radius:18px;background:var(--surface);overflow:hidden;}
-.fi{display:flex;flex-direction:column;align-items:center;gap:8px;}
-.fi.src{transform:translateY(-22px);}
-.doc{width:44px;height:55px;display:block;filter:drop-shadow(0 1px 2px #0000001a);}
-.doc .pg{fill:var(--raise);stroke:var(--border-strong);}
-.doc .fold{fill:none;stroke:var(--border-strong);}
-.doc .tx{fill:none;stroke:var(--faint);stroke-width:2;stroke-linecap:round;}
-.doc .lk{color:var(--accent);}
-.fname{padding:2px 6px;border-radius:4px;font-size:11.5px;font-weight:500;line-height:1.3;color:var(--ink);white-space:nowrap;}
-.fname.sel{background:var(--accent);color:#fff;}
-.cm{list-style:none;margin:0;padding:5px;width:172px;border-radius:9px;background:var(--raise);box-shadow:var(--pop);font-size:12.5px;line-height:1.2;color:var(--ink);text-align:left;transform:translateY(20px);}
-.cm li{padding:5px 9px;border-radius:5px;white-space:nowrap;}
-.cm .sep{height:1px;margin:4px 8px;padding:0;border-radius:0;background:var(--border);}
-.cm .on{display:flex;align-items:center;gap:7px;background:var(--accent);color:#fff;font-weight:500;}
-.cm .on svg{width:10px;height:12px;flex:none;}
-.to{width:40px;height:14px;flex:none;color:var(--faint);}
+/* ---- The video: the FileKey for Mac film (41 seconds) in a white frame. Nothing loads until it's played; the
+   poster is its right-click moment. /blog.js puts the Watch button over it in place of the native controls,
+   which come back once it plays (and stay throughout if scripts don't run). ---- */
+.film{max-width:1008px;margin-top:clamp(48px,8vh,80px);}
+.film-box{position:relative;aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:#fff;border:1px solid var(--border);box-shadow:var(--tile);}
+.film-box video{display:block;width:100%;height:100%;object-fit:cover;background:#fff;}
+.film-box video:focus-visible{outline-offset:-3px;border-radius:17px;} /* the frame clips anything drawn outside it */
+.film-play{position:absolute;left:20px;bottom:20px;display:flex;align-items:center;gap:8px;height:44px;padding:0 18px 0 14px;border:0;border-radius:999px;background:#0d0d0dcc;color:#fff;font:600 15px/1 'Inter',system-ui,sans-serif;letter-spacing:-.01em;cursor:pointer;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 6px 20px #00000029;transition:transform .15s ease,background .15s ease;}
+.film-play:hover{transform:translateY(-1px);background:#0d0d0de6;}
+.film-play:focus-visible{border-radius:999px;}
+.film-play svg{width:18px;height:18px;flex:none;fill:currentColor;}
+.film-play .len{font-weight:500;color:#ffffffa6;font-variant-numeric:tabular-nums;}
+.film-play[hidden],.film-box.playing .film-play{display:none;}
 
 /* ---- Sections: heading on the left, held in view while its list scrolls by; the list on the right. ---- */
 .split{margin-top:clamp(88px,14vh,160px);display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(32px,7vw,104px);align-items:start;scroll-margin-top:88px;}
@@ -192,8 +187,8 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 }
 @keyframes rise{from{opacity:0;transform:translateY(12px);}}
 @media (prefers-reduced-motion:reduce){
-	.btn,.skip,.q summary svg{transition:none;}
-	.btn:hover{transform:none;}
+	.btn,.skip,.q summary svg,.film-play{transition:none;}
+	.btn:hover,.film-play:hover{transform:none;}
 }
 
 /* ---- Narrow ---- */
@@ -218,16 +213,17 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 	.facts div{grid-template-columns:minmax(0,1fr);gap:2px;}
 }
 @media (max-width:600px){
-	.to,.fi.out{display:none;} /* the locked copy needs the room; the steps say where it goes */
-	.fi.src{transform:translateY(-16px);}
-	.cm{transform:translateY(10px);}
+	.film-box{border-radius:14px;}
+	.film-box video:focus-visible{border-radius:13px;}
+	.film-play{left:12px;bottom:12px;height:38px;gap:6px;padding:0 13px 0 10px;font-size:14px;}
+	.film-play svg{width:16px;height:16px;}
+	.film-play .lbl{display:none;} /* phones: just the play mark and the length; the button's label says the rest */
 }
 </style>
 </head>
 <body>
 <svg class="sprite" aria-hidden="true" focusable="false">
 	<symbol id="i-mark" viewBox="0 0 22 27"><path fill="currentColor" d="M21.9873 8.81596C21.9827 8.75523 21.9678 8.69679 21.9506 8.63607C21.9334 8.57648 21.9174 8.51919 21.8899 8.46419C21.8807 8.44471 21.8796 8.42409 21.8693 8.40461C19.9924 5.27768 17.349 2.63298 14.2221 0.757408C14.2037 0.74595 14.182 0.74595 14.1625 0.735638C14.1086 0.708138 14.0525 0.692095 13.9929 0.674909C13.931 0.657721 13.8715 0.64168 13.8084 0.638242C13.7878 0.638242 13.7706 0.62793 13.75 0.62793H5.5C2.46693 0.62793 0 3.09492 0 6.12793V20.7946C0 23.8277 2.46699 26.2946 5.5 26.2946H16.5C19.5331 26.2946 22 23.8276 22 20.7946V8.87793C22 8.85616 21.9896 8.83773 21.9873 8.81596ZM19.3748 7.96116H18.3332C16.312 7.96116 14.6666 6.31573 14.6666 4.29449V3.25292C16.4793 4.55459 18.073 6.14839 19.3748 7.96116ZM16.4999 24.4612H5.49992C3.47867 24.4612 1.83325 22.8157 1.83325 20.7945V6.12783C1.83325 4.10658 3.47867 2.46116 5.49992 2.46116H12.8332V4.29449C12.8332 7.32756 15.3002 9.79449 18.3332 9.79449H20.1666V20.7945C20.1666 22.8157 18.5212 24.4612 16.4999 24.4612ZM14.6666 14.5462V12.5444C14.6666 10.5232 13.0212 8.87777 10.9999 8.87777C8.97867 8.87777 7.33325 10.5232 7.33325 12.5444V14.5462C6.26877 14.9266 5.49992 15.9338 5.49992 17.1278V19.8778C5.49992 21.3937 6.73397 22.6278 8.24992 22.6278H13.7499C15.2659 22.6278 16.4999 21.3937 16.4999 19.8778V17.1278C16.4999 15.9338 15.7311 14.9266 14.6666 14.5462ZM9.16658 12.5444C9.16658 11.5338 9.98929 10.7111 10.9999 10.7111C12.0105 10.7111 12.8332 11.5338 12.8332 12.5444V14.3778H9.16658V12.5444ZM14.6666 19.8778C14.6666 20.3831 14.2552 20.7944 13.7499 20.7944H8.24992C7.74459 20.7944 7.33325 20.3831 7.33325 19.8778V17.1278C7.33325 16.6224 7.74459 16.2111 8.24992 16.2111H13.7499C14.2552 16.2111 14.6666 16.6224 14.6666 17.1278V19.8778Z"/></symbol>
-	<symbol id="i-lock" viewBox="0 0 13 16"><path fill="currentColor" d="M10.4867 6.88902V4.77531C10.4867 2.64104 8.7493 0.903607 6.61503 0.903607C4.48076 0.903607 2.74332 2.64104 2.74332 4.77531V6.88902C1.61932 7.29072 0.807471 8.35423 0.807471 9.61495V12.5187C0.807471 14.1194 2.11053 15.4225 3.71125 15.4225H9.51881C11.1195 15.4225 12.4226 14.1194 12.4226 12.5187V9.61495C12.4226 8.35423 11.6107 7.29072 10.4867 6.88902ZM4.67918 4.77531C4.67918 3.70818 5.5479 2.83946 6.61503 2.83946C7.68217 2.83946 8.55088 3.70818 8.55088 4.77531V6.71117H4.67918V4.77531ZM10.4867 12.5187C10.4867 13.0523 10.0524 13.4867 9.51881 13.4867H3.71125C3.17767 13.4867 2.74332 13.0523 2.74332 12.5187V9.61495C2.74332 9.08137 3.17767 8.64702 3.71125 8.64702H9.51881C10.0524 8.64702 10.4867 9.08137 10.4867 9.61495V12.5187Z"/></symbol>
 	<symbol id="i-down" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
 	<symbol id="i-globe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></g></symbol>
 	<symbol id="i-out" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 17 17 7M8 7h9v9"/></symbol>
@@ -261,21 +257,10 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 	<p class="meta rise" style="--i:4">Free <span class="dot" aria-hidden="true">&middot;</span> Version 1.1.1 <span class="dot" aria-hidden="true">&middot;</span> macOS 15 or later</p>
 </section>
 
-<div class="shot wrap rise" style="--i:5" aria-hidden="true">
-	<div class="vis">
-		<div class="fi src">
-			<svg class="doc" viewBox="0 0 40 50"><path class="pg" d="M5 1h22l12 12v32a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4V5a4 4 0 0 1 4-4z"/><path class="fold" d="M27 1v8a4 4 0 0 0 4 4h8"/><path class="tx" d="M9 24h22M9 30h22M9 36h14"/></svg>
-			<span class="fname sel">lease.pdf</span>
-		</div>
-		<ul class="cm">
-			<li>Open</li><li>Get Info</li><li>Rename</li><li>Duplicate</li><li class="sep"></li>
-			<li class="on"><svg><use href="#i-lock"/></svg>Encrypt with FileKey</li>
-		</ul>
-		<svg class="to" viewBox="0 0 40 14"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M2 7h34M30 2l6 5-6 5"/></svg>
-		<div class="fi out">
-			<svg class="doc" viewBox="0 0 40 50"><path class="pg" d="M5 1h22l12 12v32a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4V5a4 4 0 0 1 4-4z"/><path class="fold" d="M27 1v8a4 4 0 0 0 4 4h8"/><use class="lk" href="#i-lock" x="13" y="21" width="14" height="17"/></svg>
-			<span class="fname">lease.pdf.filekey</span>
-		</div>
+<div class="film wrap rise" style="--i:5">
+	<div class="film-box">
+		<video src="/mac/video.mp4" poster="/mac/video-poster.jpg" preload="none" playsinline controls aria-label="How FileKey for Mac works"></video>
+		<button class="film-play" type="button" hidden aria-label="Watch the video, 41 seconds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z"/></svg><span class="lbl">Watch the video</span><span class="len">0:41</span></button>
 	</div>
 </div>
 
