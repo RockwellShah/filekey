@@ -7,6 +7,7 @@
 // The button is a two-way toggle: it always flips to the opposite of what is on screen, so every tap
 // makes a visible change. (The earlier auto -> light -> dark cycle had two states that looked the
 // same on most machines, which read as a broken switch.)
+// It also wires the Mac page's video (.film-box): see wireFilm below.
 (function () {
   var el = document.documentElement;
   var KEY = "filekey-theme", LEGACY = "fk-theme"; // LEGACY: the blog's old key, read once as a fallback
@@ -60,6 +61,35 @@
     // A choice made in another tab (the app's Light / Dark / Auto menu, or another page) applies here too.
     addEventListener("storage", function (e) { if (e.key === KEY || e.key === LEGACY) { mem = null; apply(saved()); render(); } });
   }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire);
-  else wire();
+
+  // The Mac page's video. The markup gives it native controls and a hidden Watch button, so with no script it
+  // still plays. Here the Watch button stands in for the controls until the first play (nothing downloads before
+  // then: preload="none"), the controls take over while it plays, and at the end it goes back to the poster.
+  function wireFilm() {
+    var boxes = document.querySelectorAll(".film-box");
+    for (var i = 0; i < boxes.length; i++) (function (box) {
+      var v = box.querySelector("video"), b = box.querySelector(".film-play");
+      if (!v || !b) return;
+      v.controls = false;
+      b.hidden = false;
+      b.addEventListener("click", function () {
+        box.classList.add("playing");
+        v.controls = true;
+        var p = v.play();
+        if (p && p.catch) p.catch(function () {}); // a failed start leaves the native controls to retry with
+        try { v.focus({ preventScroll: true }); } catch (e) {} // keyboard users land on the playing video
+      });
+      v.addEventListener("ended", function () {
+        var had = document.activeElement === v;
+        box.classList.remove("playing");
+        v.controls = false;
+        v.load(); // back to the poster
+        if (had) try { b.focus({ preventScroll: true }); } catch (e) {}
+      });
+    })(boxes[i]);
+  }
+
+  function init() { wire(); wireFilm(); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
 })();

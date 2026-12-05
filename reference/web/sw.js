@@ -44,8 +44,10 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   // Let cross-origin requests (e.g. the web font) go straight to the network.
   if (url.origin !== self.location.origin) return;
-  // The Mac download (/mac/FileKey.dmg, about 2 MB) is never worth keeping offline: pass it straight through.
-  if (url.pathname.endsWith(".dmg")) return;
+  // The Mac download (/mac/FileKey.dmg, about 2 MB) and the Mac page's video (/mac/video.mp4, about 12 MB) are
+  // never worth keeping offline: pass them straight through. The video also needs its Range header, which the
+  // copy made below (new Request(req, {...}) on a no-cors request) would drop, so it would arrive whole every time.
+  if (/\.(dmg|mp4)$/.test(url.pathname)) return;
   const fresh = req.mode !== "navigate" && req.cache === "default" ? new Request(req, { cache: "no-cache" }) : req;
   event.respondWith(
     fetch(fresh)
