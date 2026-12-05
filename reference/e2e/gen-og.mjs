@@ -1,6 +1,6 @@
 // Renders og-card.html into web/og.png (2000×1050), the social share card the
-// whole site serves at /og.png (the homepage, the Mac page and the legal pages all point at it).
-// The card self-fits (it scales the logo row to the tagline width after fonts load),
+// whole site serves at /og.png (the homepage, the Mac page, the web app and the legal pages all point at it).
+// The card self-fits (it scales the logo + wordmark to its share of the card width after fonts load),
 // so we wait for its data-fitted signal and refuse to render if Inter didn't load —
 // a fallback-font wordmark is exactly the bug this script exists to prevent.
 // Re-run after changing og-card.html:
@@ -29,19 +29,20 @@ if (!browser) { console.error("gen-og: no Chromium/Chrome binary found"); proces
 const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: OUT_W / 1200 });
 await page.goto(pathToFileURL(join(root, "og-card.html")).href, { waitUntil: "load" });
 await page.waitForSelector("html[data-fitted]", { state: "attached" });
-if (!(await page.evaluate(() => document.fonts.check("680 100px Inter")))) {
+if (!(await page.evaluate(() => document.fonts.check("600 100px Inter")))) {
   console.error("gen-og: Inter did not load (check the @font-face path in og-card.html)");
   await browser.close();
   process.exit(1);
 }
-// The card's fit script scales the lockup to span the tagline; a blank or unfitted
-// render (zero-width row, broken SVG) must never be written silently.
+// The card's fit script scales the lockup to its data-width share of the card; a blank or
+// unfitted render (zero-width row, broken SVG) must never be written silently.
 const fit = await page.evaluate(() => {
-  const row = document.querySelector(".row"), tag = document.querySelector(".tag");
-  return { row: row ? row.offsetWidth : 0, tag: tag ? tag.offsetWidth : 0 };
+  const row = document.querySelector(".row"), logo = document.querySelector(".logo");
+  const want = row ? parseFloat(row.dataset.width) * document.body.clientWidth : 0;
+  return { row: row ? row.offsetWidth : 0, logo: logo ? logo.getBoundingClientRect().width : 0, want };
 });
-if (!fit.row || !fit.tag || Math.abs(fit.row - fit.tag) / fit.tag > 0.01) {
-  console.error(`gen-og: lockup did not fit the tagline (row=${fit.row}px, tag=${fit.tag}px)`);
+if (!fit.row || !fit.logo || !fit.want || Math.abs(fit.row - fit.want) / fit.want > 0.01) {
+  console.error(`gen-og: lockup did not fit (row=${fit.row}px, logo=${fit.logo}px, want=${fit.want}px)`);
   await browser.close();
   process.exit(1);
 }
