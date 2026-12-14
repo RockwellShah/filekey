@@ -94,7 +94,7 @@ cp Resources/FileKeyDocument.icns "$APP/Contents/Resources/"
 
 for arch in arm64 x86_64; do
   swiftc "${FLAGS[@]}" ${DEFINES[@]+"${DEFINES[@]}"} -target "$arch-apple-macos15.0" \
-    Sources/Core/*.swift Sources/App/*.swift -o "$OUT/FileKey-$arch"
+    Sources/Core/*.swift Sources/SecurityKey/*.swift Sources/App/*.swift -o "$OUT/FileKey-$arch"
 done
 lipo -create "$OUT/FileKey-arm64" "$OUT/FileKey-x86_64" -output "$APP/Contents/MacOS/$EXE"
 rm -f "$OUT/FileKey-arm64" "$OUT/FileKey-x86_64"
@@ -106,7 +106,7 @@ if [ "${TEST_HOOKS:-0}" != 1 ] && grep -q -a "app.filekey.mac.test" "$APP/Conten
   exit 1
 fi
 
-swiftc -O -swift-version 5 -sdk "$SDK" -module-name fkcli Sources/Core/*.swift Sources/CLI/main.swift -o "$OUT/fkcli"
+swiftc -O -swift-version 5 -sdk "$SDK" -module-name fkcli Sources/Core/*.swift Sources/SecurityKey/*.swift Sources/CLI/main.swift -o "$OUT/fkcli"
 
 sed -e "s/__BUNDLE_ID__/$BUNDLE_ID/g" -e "s/__BUILD__/$(date +%Y%m%d.%H%M)/g" \
   -e "s/__EXECUTABLE__/$EXE/g" -e "s/__DISPLAY_NAME__/$DISPLAY_NAME/g" -e "s/__SERVICE_SUFFIX__/$SERVICE_SUFFIX/g" \

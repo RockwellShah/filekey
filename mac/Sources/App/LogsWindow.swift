@@ -1,7 +1,7 @@
 // The FileKey Logs window: what FileKey has done since it started, newest at the bottom, under a line for
-// each day. The log is kept in memory only: it is never written to disk, Clear empties it, a screen lock
-// clears it, and it goes when FileKey quits. It opens only when asked for (Logs in the menu); locking and
-// unlocking use the progress window.
+// each day, with this copy's version above it. The log is kept in memory only: it is never written to disk,
+// Clear empties it, a screen lock clears it, and it goes when FileKey quits. It opens only when asked for (Logs
+// in the menu); locking and unlocking use the progress window.
 import AppKit
 
 @MainActor
@@ -10,6 +10,9 @@ final class LogsWindow: NSObject {
     private let copyButton = NSButton(title: "Copy All", target: nil, action: nil)
     private let clearButton = NSButton(title: "Clear", target: nil, action: nil)
     private let noteLabel = NSTextField(labelWithString: "Not saved to disk. Cleared when the screen locks or FileKey quits.")
+    /// This copy's version, above the log, where it's easy to find. Clear and a screen lock leave it, and Copy All
+    /// copies it first, so a log pasted into an email says which FileKey wrote it.
+    private let versionLabel: NSTextField
     private let textView: NSTextView
     private let scrollView: NSScrollView
     /// The day of the log's last line: each new day's lines start under a line that names the day.
@@ -18,7 +21,19 @@ final class LogsWindow: NSObject {
     /// Which kind of line each paragraph of the log is: a day's heading or a line of the log.
     private static let lineKind = NSAttributedString.Key("FileKeyLogLine")
 
-    override init() {
+    /// The line naming a copy of FileKey: "FileKey for Mac 1.2 (build 20261214.0900)".
+    nonisolated static func versionLine(version: String, build: String) -> String {
+        "FileKey for Mac \(version) (build \(build))"
+    }
+
+    /// This copy's version (what people see) and build (yyyymmdd.hhmm), from its Info.plist.
+    nonisolated static var thisCopy: (version: String, build: String) {
+        let info = Bundle.main.infoDictionary
+        return (info?["CFBundleShortVersionString"] as? String ?? "?", info?["CFBundleVersion"] as? String ?? "?")
+    }
+
+    /// `version` and `build` are this copy's own; the unit tests give others.
+    init(version: String = LogsWindow.thisCopy.version, build: String = LogsWindow.thisCopy.build) {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 440),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
@@ -27,6 +42,7 @@ final class LogsWindow: NSObject {
         window.minSize = NSSize(width: 460, height: 300)
         // Shown while the person is on another Space, the window comes to theirs instead of taking them to it.
         window.collectionBehavior.insert(.moveToActiveSpace)
+        versionLabel = NSTextField(labelWithString: LogsWindow.versionLine(version: version, build: build))
         scrollView = NSTextView.scrollableTextView()
         textView = scrollView.documentView as! NSTextView
         super.init()
@@ -34,6 +50,12 @@ final class LogsWindow: NSObject {
         textView.isEditable = false
         textView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         textView.textContainerInset = NSSize(width: 4, height: 6)
+
+        versionLabel.font = .systemFont(ofSize: 12)
+        versionLabel.textColor = .secondaryLabelColor
+        versionLabel.isSelectable = true
+        versionLabel.lineBreakMode = .byTruncatingTail
+        versionLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         copyButton.target = self
         copyButton.action = #selector(copyAll)
@@ -49,19 +71,23 @@ final class LogsWindow: NSObject {
         footer.alignment = .centerY
         footer.spacing = 8
 
-        // The log takes whatever height is left; the bar below it is only as tall as it needs to be.
-        let root = NSStackView(views: [scrollView, footer])
+        // The log takes whatever height is left; the version above it and the bar below it are only as tall as
+        // they need to be.
+        let root = NSStackView(views: [versionLabel, scrollView, footer])
         root.orientation = .vertical
         root.alignment = .leading
         root.distribution = .fill
         root.spacing = 10
-        root.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 12, right: 14)
+        root.setCustomSpacing(6, after: versionLabel)
+        root.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
         scrollView.setContentHuggingPriority(.init(1), for: .vertical)
         scrollView.setContentCompressionResistancePriority(.init(1), for: .vertical)
+        versionLabel.setContentHuggingPriority(.defaultHigh, for: .vertical)
         footer.setContentHuggingPriority(.defaultHigh, for: .vertical)
-        for v in [scrollView, footer] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
+        for v in [versionLabel, scrollView, footer] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
         window.contentView = root
         NSLayoutConstraint.activate([
+            versionLabel.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -28),
             scrollView.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -28),
             footer.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -28),
             scrollView.heightAnchor.constraint(greaterThanOrEqualToConstant: 100),
@@ -72,13 +98,14 @@ final class LogsWindow: NSObject {
 
     #if FILEKEY_TEST_HOOKS
     /// Test builds only: how the window is laid out, read back from its views, such as `visible=no | title=FileKey
-    /// Logs | parts=log,footer | buttons=Copy All,Clear | note=shown | days=1 lines=4`: whether it's on screen, its
-    /// parts from top to bottom, the buttons that show, whether the note about the log shows, and how many day
-    /// headings and lines the log has. No line's text, which can name files.
+    /// Logs | version=FileKey for Mac 1.2 (build 20261214.0900) | parts=version,log,footer | buttons=Copy All,Clear |
+    /// note=shown | days=1 lines=4`: whether it's on screen, the version line above the log, its parts from top to
+    /// bottom, the buttons that show, whether the note about the log shows, and how many day headings and lines the
+    /// log has. No line's text, which can name files.
     var shownWindow: String {
         let parts = (window.contentView as? NSStackView)?.arrangedSubviews
             .filter { !$0.isHiddenOrHasHiddenAncestor }
-            .map { $0 === scrollView ? "log" : "footer" } ?? []
+            .map { $0 === versionLabel ? "version" : $0 === scrollView ? "log" : "footer" } ?? []
         var days = 0
         var lines = 0
         if let storage = textView.textStorage {
@@ -93,7 +120,7 @@ final class LogsWindow: NSObject {
             }
         }
         let note = noteLabel.isHiddenOrHasHiddenAncestor ? "hidden" : "shown"
-        return "visible=\(window.isVisible ? "yes" : "no") | title=\(window.title) | parts=\(parts.joined(separator: ",")) | buttons=\(Self.buttonTitles(in: window.contentView).joined(separator: ",")) | note=\(note) | days=\(days) lines=\(lines)"
+        return "visible=\(window.isVisible ? "yes" : "no") | title=\(window.title) | version=\(versionLabel.stringValue) | parts=\(parts.joined(separator: ",")) | buttons=\(Self.buttonTitles(in: window.contentView).joined(separator: ",")) | note=\(note) | days=\(days) lines=\(lines)"
     }
 
     /// The titles of the buttons that show in `view`, in the order they're laid out.
@@ -158,10 +185,11 @@ final class LogsWindow: NSObject {
     /// Where Copy All puts the log: the clipboard (the unit tests give it one of their own).
     var pasteboard = NSPasteboard.general
 
-    /// The whole log as text, for pasting into an email to FileKey, say.
+    /// The whole log as text, under this copy's version, for pasting into an email to FileKey, say.
     @objc func copyAll() {
+        let log = textView.string
         pasteboard.clearContents()
-        pasteboard.setString(textView.string, forType: .string)
+        pasteboard.setString(versionLabel.stringValue + (log.isEmpty ? "\n" : "\n\n" + log), forType: .string)
     }
 
     /// Empty the log (Clear, or a screen lock).

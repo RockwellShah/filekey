@@ -1,7 +1,7 @@
 // The window a passkey sheet comes down from while no other FileKey window is up. Apple's passkey sheet has to
 // come down from one of the app's windows, and FileKey lives in the menu bar, with none on screen as a rule. This
-// one shows nothing (it's clear, with no frame or shadow, and clicks go through it), so all that appears is the
-// sheet, on the screen in use. It goes once its sheet has.
+// one shows nothing (it's clear and fully transparent, with no frame or shadow, and clicks go through it), so all
+// that appears is the sheet, on the screen in use. It goes once its sheet has.
 import AppKit
 
 @MainActor
@@ -34,6 +34,11 @@ final class SheetAnchor {
         w.isOpaque = false
         w.backgroundColor = .clear
         w.hasShadow = false
+        // macOS 26 lays a gray panel over the whole of a window while a sheet hangs from it (the sheet's own window
+        // isn't touched). On a clear window that panel was all there was to see: a gray box behind the sheet. Fully
+        // transparent, the window shows nothing of it, and the sheet still comes down where it did. (Shrinking the
+        // window instead left a gray dot, and AppKit moved it to make room for the sheet.)
+        w.alphaValue = 0
         // No animation coming or going: there's nothing to see, and a closing one still running when the next
         // request brings the window back (requests back to back) keeps it where it was, faded out, and the next
         // sheet comes down there, maybe on the screen it left.

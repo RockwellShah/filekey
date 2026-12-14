@@ -86,7 +86,7 @@ allmatch() { [ -s "$1" ] && ! grep -Eqv -- "$2" "$1"; }
 
 echo "== build"
 swiftc -O -swift-version 5 -sdk "$(xcrun --sdk macosx --show-sdk-path)" -module-name fkcli \
-  "$MAC"/Sources/Core/*.swift "$MAC/Sources/CLI/main.swift" -o "$W/fkcli" || exit 1
+  "$MAC"/Sources/Core/*.swift "$MAC"/Sources/SecurityKey/*.swift "$MAC/Sources/CLI/main.swift" -o "$W/fkcli" || exit 1
 FK="$W/fkcli"
 
 echo "== self test"
@@ -1747,6 +1747,44 @@ trial_damaged() { # trial_damaged <folder> <python edit>
 }
 check 'trial_damaged "$W/trial-flip" "b[100000] ^= 1" && trial_damaged "$W/trial-cut" "del b[-100:]"' \
   "...a file damaged past its start (a byte changed, or the end cut off) passes the check, so Decrypt comes on; the unlock then fails (auth_failed) and writes nothing"
+
+echo "== recovery files (Set Up a Backup Key…): Alice's code, encrypted for Bob's backup key"
+mkdir -p "$W/bk"
+RF="$W/bk/FileKey recovery code.txt.filekey"
+"$FK" recovery-file-make "$ALICE" "$BOB" "$RF" > /dev/null
+A_WORDS=$(jget "$("$FK" recovery-of "$ALICE")" bip39)
+A_CODE=$(jget "$("$FK" recovery-of "$ALICE")" bech32m)
+A_SHOWN=$(jget "$("$FK" recovery-of "$ALICE")" display)
+A_MASTER=$(jget "$("$FK" recovery-decode "$A_CODE")" master_prk)
+RF_TS=$(TS open "$BOB" "$RF" "$W/bk-text.txt")
+check '[ "$(jget "$RF_TS" name)" = "FileKey recovery code.txt" ] && [ "$(jget "$RF_TS" suite)" = 2 ] && grep -qxF "$A_WORDS" "$W/bk-text.txt" && [ "$(grep -cxF "$A_WORDS" "$W/bk-text.txt")" = 1 ]' \
+  "a Swift-made recovery file opens in TS (filekey.app) with the backup key as ordinary suite 0x02 text, with Alice's 24 words on one line of their own"
+check 'python3 -c "import json,sys; e=dict(json.loads(sys.argv[1])[\"extras\"]); sys.exit(0 if bytes.fromhex(e[\"filekey.recovery-code\"]).decode() == sys.argv[2] else 1)" "$RF_TS" "$A_CODE"' \
+  "...its filekey.recovery-code extra, as TS reads it, is Alice's fkeyrec1 code"
+check '[ "$(jget "$(TS recovery-decode "$(grep -xF "$A_WORDS" "$W/bk-text.txt")")" master_prk)" = "$A_MASTER" ] && [ -n "$A_MASTER" ]' \
+  "...and the words from its text work in filekey.app's offline recovery tool (TS decodes them to Alice's master_prk)"
+check '[ "$(TS open "$ALICE" "$RF" | python3 -c "import json,sys; print(json.load(sys.stdin).get(\"error\",\"\"))")" = auth_failed ]' \
+  "...the main passkey (Alice) can't open it: only the backup key can"
+RF_SW=$("$FK" recovery-file-read "$BOB" "$RF")
+check '[ "$(jget "$RF_SW" recovery)" = True ] && [ "$(jget "$RF_SW" display)" = "$A_SHOWN" ] && only "$W/bk" "FileKey recovery code.txt.filekey" && clean "$W/bk"' \
+  "decrypting it as the app does gives Alice's code (by its passkey code) and writes nothing"
+check '[ "$("$FK" unlock "$BOB" "$RF" 2>&1 | swcode)" = recovery_file ] && only "$W/bk" "FileKey recovery code.txt.filekey" && clean "$W/bk"' \
+  "...a plain unlock refuses it (recovery_file) rather than save its words, and writes nothing"
+mkdir -p "$W/bk-ts"
+TS wrap "$BOB" "$BOB" "$W/bk-text.txt" "FileKey recovery code.txt" text/plain "filekey.recovery-code=$A_CODE" "$W/bk-ts/ts-made.filekey"
+RF_TSMADE=$("$FK" recovery-file-read "$BOB" "$W/bk-ts/ts-made.filekey")
+check '[ "$(jget "$RF_TSMADE" recovery)" = True ] && [ "$(jget "$RF_TSMADE" display)" = "$A_SHOWN" ] && only "$W/bk-ts" ts-made.filekey' \
+  "a TS-made recovery file (suite 0x02 for Bob, the same extra and text) is recognized by Swift, with Alice's code"
+mkdir -p "$W/bk-shared"
+TS wrap "$EVE" "$BOB" "$W/bk-text.txt" "FileKey recovery code.txt" text/plain "filekey.recovery-code=$A_CODE" "$W/bk-shared/from-eve.filekey"
+RF_SHARED=$("$FK" recovery-file-read "$BOB" "$W/bk-shared/from-eve.filekey")
+check '[ "$(jget "$RF_SHARED" recovery)" = False ] && [ "$(jget "$RF_SHARED" suite)" = 1 ] && [ -f "$W/bk-shared/FileKey recovery code.txt" ]' \
+  "a file shared with Bob (suite 0x01, from Eve) with the same extra and text isn't taken for a recovery file: it decrypts as an ordinary file"
+mkdir -p "$W/bk-bad"
+printf 'FileKey recovery code\nno words here\n' > "$W/bk-bad-text.txt"
+TS wrap "$BOB" "$BOB" "$W/bk-bad-text.txt" "FileKey recovery code.txt" text/plain "filekey.recovery-code=$A_CODE" "$W/bk-bad/bad.filekey"
+check '[ "$("$FK" recovery-file-read "$BOB" "$W/bk-bad/bad.filekey" 2>&1 | swcode)" = recovery_damaged ] && only "$W/bk-bad" bad.filekey && clean "$W/bk-bad"' \
+  "a TS-made one whose text lacks the words line is refused as damaged (recovery_damaged), and nothing is written"
 
 echo
 if [ "$FAILS" = 0 ]; then echo "interop: ALL PASS"; else echo "interop: $FAILS FAILURE(S)"; exit 1; fi

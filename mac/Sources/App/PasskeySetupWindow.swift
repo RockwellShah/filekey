@@ -13,8 +13,9 @@ import AppKit
 @MainActor
 final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     /// What a button means: what `ask` returns when it's pressed. Closing the window answers `.cancel`. The
-    /// welcome window's one button (Continue) is `ok`.
-    enum Choice: String { case create, existing, cancel, done, recovery, again, ok }
+    /// welcome window's one button (Continue) is `ok`. Set Up a Backup Key…'s window is one of these too: `backup`
+    /// starts it from the setup window's last screen, and `show` is its Show in Finder.
+    enum Choice: String { case create, existing, cancel, done, recovery, again, ok, backup, show }
 
     struct Button {
         /// `preferred` takes Return, `cancel` takes Escape, and `leading` sits at the left, apart from the rest.
@@ -45,6 +46,10 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         var centered = false
         /// What a centered screen shows under its detail, one thing to know a row.
         var rows: [Row] = []
+        /// A security key's PIN box shows, under the text, empty and with the keyboard (the security key window).
+        var showsPIN = false
+        /// A pop-up to pick one of these shows, under the text (which passkey on a security key).
+        var choices: [String] = []
     }
 
     /// A row of a centered screen: an SF Symbol in the accent color at the left of a bold line and a gray one.
@@ -65,11 +70,21 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
     var away: (() -> Void)?
     /// Told each time it shows a screen with a different state.
     var shownState: ((String) -> Void)?
+    /// Told when a screen shown with show(_:keepingAnswer:) keeps an answer ("kept=ok"), and when an ask takes it
+    /// ("used=ok").
+    var earlyAnswer: ((String) -> Void)?
+    /// Told of a press on a screen nothing asks for or keeps (the security key window's Cancel while the key waits).
+    var pressedUnasked: ((Choice) -> Void)?
     /// Whether the window is up: shown, and not closed since.
     private(set) var isOpen = false
     /// The state of the screen it shows ("" while closed).
     private(set) var state = ""
     private var answer: CheckedContinuation<Choice, Never>?
+    /// A screen put up with show(_:keepingAnswer:) keeps the first press it gets until something asks for that
+    /// screen, which gets it at once. The window closing meanwhile is kept as Cancel, over any press: closed stays
+    /// closed.
+    private var keepsAnswer = false
+    private var early: (state: String, choice: Choice)?
     private var closer: Task<Void, Never>?
     private var buttons: [(button: NSButton, choice: Choice)] = []
 
@@ -80,6 +95,12 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
     private let nameLabel = NSTextField(labelWithString: "Passkey name:")
     private let nameField = NSTextField(string: "")
     private let nameRow = NSStackView()
+    private let pinLabel = NSTextField(labelWithString: "PIN:")
+    private let pinField = NSSecureTextField(string: "")
+    private let pinRow = NSStackView()
+    private let choiceLabel = NSTextField(labelWithString: "Passkey:")
+    private let choiceButton = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let choiceRow = NSStackView()
     private let buttonRow = NSStackView()
     private let body = NSStackView()
     /// Where the body sits in the window, which it leaves while a centered screen shows.
@@ -152,6 +173,24 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         nameRow.addArrangedSubview(nameLabel)
         nameRow.addArrangedSubview(nameField)
         text.addArrangedSubview(nameRow)
+        // A security key's PIN box, and the pop-up for which passkey on the key: one row each, like the name box.
+        for (row, label, field) in [(pinRow, pinLabel, pinField as NSView), (choiceRow, choiceLabel, choiceButton as NSView)] {
+            label.font = .systemFont(ofSize: 12)
+            label.setContentHuggingPriority(.required, for: .horizontal)
+            label.setContentCompressionResistancePriority(.required, for: .horizontal)
+            row.orientation = .horizontal
+            row.alignment = .firstBaseline
+            row.spacing = 8
+            row.distribution = .fill
+            row.addArrangedSubview(label)
+            row.addArrangedSubview(field)
+            row.isHidden = true
+            text.addArrangedSubview(row)
+        }
+        pinField.font = .systemFont(ofSize: 13)
+        pinField.usesSingleLineMode = true
+        pinField.setAccessibilityLabel("Security key PIN")
+        choiceButton.setAccessibilityLabel("Passkey on the security key")
         let top = NSStackView(views: [icon, text])
         top.orientation = .horizontal
         top.alignment = .top
@@ -168,7 +207,8 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         let root = NSView()
         window.contentView = root
         root.addSubview(body)
-        for v in [body, top, text, icon, headline, detail, note, nameRow, nameLabel, nameField, buttonRow] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
+        for v in [body, top, text, icon, headline, detail, note, nameRow, nameLabel, nameField, pinRow, pinLabel, pinField,
+                  choiceRow, choiceLabel, choiceButton, buttonRow] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
         bodyPins = [
             body.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Self.margin),
             body.topAnchor.constraint(equalTo: root.topAnchor, constant: Self.margin),
@@ -182,17 +222,25 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
             detail.widthAnchor.constraint(equalToConstant: Self.textWidth),
             note.widthAnchor.constraint(equalToConstant: Self.textWidth),
             nameRow.widthAnchor.constraint(equalToConstant: Self.textWidth),
+            pinRow.widthAnchor.constraint(equalToConstant: Self.textWidth),
+            choiceRow.widthAnchor.constraint(equalToConstant: Self.textWidth),
             buttonRow.widthAnchor.constraint(equalToConstant: Self.inner),
         ])
         window.center()
     }
 
     /// Show `screen`, opening the window on the screen in use if it isn't open, and bring it forward. Nothing
-    /// waits for a press.
-    func show(_ screen: Screen) {
+    /// waits for a press. With `keepingAnswer`, a screen that something will ask for in a moment: a press before
+    /// then isn't lost (nor the window closing), and that ask gets it.
+    /// `forward`: bring it forward too (and FileKey with it). A window already open that only changes what it says
+    /// (the security key window's next step) stays where it is: the person may be working in another app.
+    func show(_ screen: Screen, keepingAnswer: Bool = false, forward: Bool = true) {
         closer?.cancel()
         closer = nil
+        keepsAnswer = keepingAnswer
+        early = nil
         let fresh = !isOpen || state != screen.state
+        let wasOpen = isOpen
         render(screen)
         if !isOpen {
             _ = ScreenInUse.place(window)
@@ -202,11 +250,25 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
             state = screen.state
             shownState?(screen.state)
         }
-        bringForward()
+        if forward || !wasOpen { bringForward() }
         // A new screen starts with nothing typed into: the keyboard goes to the buttons (Return for the preferred
-        // one, Escape for Cancel), not to the name box, which AppKit would otherwise pick as the window opens.
-        if fresh { window.makeFirstResponder(nil) }
+        // one, Escape for Cancel), not to the name box, which AppKit would otherwise pick as the window opens. A PIN
+        // screen is the exception: the keyboard goes to its box, every time it shows.
+        if screen.showsPIN {
+            window.makeFirstResponder(pinField)
+        } else if fresh {
+            window.makeFirstResponder(nil)
+        }
     }
+
+    /// What the PIN box holds.
+    var pin: String { pinField.stringValue }
+
+    /// Empties the PIN box (once it's been read, and whenever a PIN screen shows).
+    func clearPIN() { pinField.stringValue = "" }
+
+    /// Which of a screen's `choices` is picked.
+    var chosen: Int { choiceButton.indexOfSelectedItem }
 
     /// A new setup's name box: `name` in it, and shown as a hint once it's emptied, since an empty box means that
     /// name.
@@ -254,6 +316,13 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
     /// that was waiting for a press when this one came gets `.cancel` too.
     func ask(_ screen: Screen) async -> Choice {
         give(.cancel)
+        // Answered already, while it was up and nothing asked for it yet.
+        if let e = early, e.state == screen.state {
+            early = nil
+            keepsAnswer = false
+            earlyAnswer?("used=\(e.choice.rawValue)")
+            return e.choice
+        }
         show(screen)
         return await withCheckedContinuation { answer = $0 }
     }
@@ -274,6 +343,17 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         guard isOpen, let choice = buttons.first(where: { $0.button === sender })?.choice else { return }
         // Whatever is being typed in the name box counts: done editing, it's the box's value.
         window.makeFirstResponder(nil)
+        if answer == nil, keepsAnswer {
+            if early == nil {
+                early = (state, choice)
+                earlyAnswer?("kept=\(choice.rawValue)")
+            }
+            return
+        }
+        if answer == nil {
+            pressedUnasked?(choice)
+            return
+        }
         give(choice)
     }
 
@@ -287,6 +367,10 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
     /// sight with it): it goes once the sheet has, unless it's shown again first.
     private func finish(_ how: String) {
         guard isOpen else { return }
+        if answer == nil, keepsAnswer {
+            early = (state, .cancel)
+            earlyAnswer?("kept=cancel")
+        }
         isOpen = false
         state = ""
         give(.cancel)
@@ -324,6 +408,21 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         if screen.waiting || !screen.showsName, nameField.currentEditor() != nil { window.makeFirstResponder(nil) }
         nameRow.isHidden = !screen.showsName
         nameField.isEnabled = !screen.waiting
+        // A PIN screen starts with an empty box: a PIN that was wrong isn't left in it.
+        if screen.showsPIN { clearPIN() }
+        pinRow.isHidden = !screen.showsPIN
+        pinField.isEnabled = !screen.waiting
+        choiceRow.isHidden = screen.choices.isEmpty
+        if !screen.choices.isEmpty {
+            if choiceButton.itemTitles != screen.choices {
+                // Items made by hand: NSPopUpButton's own addItem(withTitle:) drops one whose title is there already,
+                // and two passkeys can have the same name.
+                choiceButton.removeAllItems()
+                for title in screen.choices { choiceButton.menu?.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: "")) }
+            }
+            // Every time, on the first (the one used last): never what was picked for another request.
+            choiceButton.selectItem(at: 0)
+        }
         window.standardWindowButton(.closeButton)?.isEnabled = !screen.waiting
 
         for v in buttonRow.arrangedSubviews {

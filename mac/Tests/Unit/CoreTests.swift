@@ -24,6 +24,7 @@ func coreTests() {
     progressTests()
     stopTests()
     cloudTests()
+    recoveryFileTests()
 }
 
 private let site = try! Namespace("filekey.app")

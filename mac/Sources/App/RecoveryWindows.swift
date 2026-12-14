@@ -1,4 +1,4 @@
-// Recovery codes, under Recovery Codes in FileKey's menu, out of the way: most people never need them. Show
+// Recovery codes, under Recovery in FileKey's menu, out of the way: most people never need them. Show
 // Recovery Code… asks for the passkey, then shows the code behind a warning the person clicks past. Decrypt with
 // Recovery Code… is for a lost passkey: it takes a code, typed or pasted, for files chosen first, and checks the
 // code against those files before anything is unlocked.
@@ -29,9 +29,14 @@ final class RecoveryCodeWindow: NSObject, NSWindowDelegate {
     var revealed: (() -> Void)?
     /// Copy was pressed. It's given the words.
     var copy: ((String) -> Void)?
+    /// Decrypt Files with This Code… was pressed (a recovery file's code only).
+    var decryptWithCode: (() -> Void)?
     /// Whether the window is up: shown, and not closed since.
     private(set) var isOpen = false
     private(set) var isRevealed = false
+    /// The code came from a recovery file the backup key opened, not from the passkey: the window says so, and
+    /// offers Decrypt Files with This Code….
+    private(set) var fromFile = false
     private var words: [String] = []
     private var passkeyCode = ""
 
@@ -45,6 +50,7 @@ final class RecoveryCodeWindow: NSObject, NSWindowDelegate {
     private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
     private let showButton = NSButton(title: "Show Recovery Code", target: nil, action: nil)
     private let doneButton = NSButton(title: "Done", target: nil, action: nil)
+    private let decryptButton = NSButton(title: "Decrypt Files with This Code…", target: nil, action: nil)
     private let column = NSStackView()
 
     private static let width: CGFloat = 540
@@ -108,7 +114,8 @@ final class RecoveryCodeWindow: NSObject, NSWindowDelegate {
         copied.lineBreakMode = .byTruncatingTail
         copied.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         for (button, action) in [(copyButton, #selector(pressCopy)), (cancelButton, #selector(pressCancel)),
-                                 (showButton, #selector(pressShow)), (doneButton, #selector(pressDone))] {
+                                 (showButton, #selector(pressShow)), (doneButton, #selector(pressDone)),
+                                 (decryptButton, #selector(pressDecrypt))] {
             button.target = self
             button.action = action
         }
@@ -118,7 +125,7 @@ final class RecoveryCodeWindow: NSObject, NSWindowDelegate {
 
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let buttons = NSStackView(views: [copyButton, copied, spacer, cancelButton, showButton, doneButton])
+        let buttons = NSStackView(views: [copyButton, copied, spacer, cancelButton, showButton, decryptButton, doneButton])
         buttons.spacing = 8
         column.orientation = .vertical
         column.alignment = .leading
@@ -150,9 +157,11 @@ final class RecoveryCodeWindow: NSObject, NSWindowDelegate {
     }
 
     /// Open with `words` (the 24, separated by spaces) hidden behind the warning, for the passkey with this code.
-    func show(words text: String, passkeyCode code: String) {
+    /// `fromFile`: the words came from a recovery file (Set Up a Backup Key…), not from that passkey.
+    func show(words text: String, passkeyCode code: String, fromFile: Bool = false) {
         words = text.split(separator: " ").map(String.init)
         passkeyCode = code
+        self.fromFile = fromFile
         isRevealed = false
         render()
         if !isOpen { _ = ScreenInUse.place(window) }
@@ -187,12 +196,17 @@ final class RecoveryCodeWindow: NSObject, NSWindowDelegate {
 
     private func render() {
         let n = words.count
-        if isRevealed {
+        if fromFile {
+            headline.stringValue = isRevealed ? "The recovery code in this file" : "This file holds a recovery code"
+            detail.stringValue = isRevealed
+                ? "It's for passkey code \(passkeyCode). Anyone with these \(n) words can open everything encrypted with that passkey."
+                : "It's for passkey code \(passkeyCode). You can decrypt your files with it without showing the words. If you show them, make sure no one can see or record your screen."
+        } else if isRevealed {
             headline.stringValue = "Your recovery code"
             detail.stringValue = "Write down these \(n) words in order and keep them safe. FileKey doesn't keep a copy."
         } else {
             headline.stringValue = "Show your recovery code?"
-            detail.stringValue = "Anyone with this recovery code can open everything encrypted with this passkey. You can't cancel or change it. Make sure no one can see or record your screen."
+            detail.stringValue = "Anyone with it can open everything encrypted with this passkey. Make sure no one can see or record your screen."
         }
         for (i, cell) in cells.enumerated() {
             let word = i < n ? (isRevealed ? words[i] : Self.hidden) : ""
@@ -200,18 +214,27 @@ final class RecoveryCodeWindow: NSObject, NSWindowDelegate {
             // What Accessibility gets: the cell as it shows with the words hidden.
             cell.masked = Self.cellText(number: i + 1, word: i < n ? Self.hidden : "", hidden: true).string
         }
-        let text = NSMutableAttributedString(string: "Recovery code for filekey.app, passkey code \(passkeyCode). If you lose your passkey, choose Recovery Codes > Decrypt with Recovery Code… in FileKey's menu, or use the ", attributes: Self.noteStyle)
-        var link = Self.noteStyle
-        link[.link] = URL(string: "https://filekey.app/recover.html")!
-        text.append(NSAttributedString(string: "offline recovery tool", attributes: link))
-        text.append(NSAttributedString(string: " on filekey.app.", attributes: Self.noteStyle))
-        note.attributedStringValue = text
+        if fromFile {
+            note.attributedStringValue = NSAttributedString(
+                string: "For passkey code \(passkeyCode). FileKey forgets it when this window closes.",
+                attributes: Self.noteStyle)
+        } else {
+            let text = NSMutableAttributedString(string: "For passkey code \(passkeyCode). If you lose that passkey, choose Recovery > Decrypt with Recovery Code in the FileKey menu, or use the ", attributes: Self.noteStyle)
+            var link = Self.noteStyle
+            link[.link] = URL(string: "https://filekey.app/recover.html")!
+            text.append(NSAttributedString(string: "offline recovery tool", attributes: link))
+            text.append(NSAttributedString(string: " on filekey.app.", attributes: Self.noteStyle))
+            note.attributedStringValue = text
+        }
         copyButton.isHidden = !isRevealed
         copied.isHidden = !isRevealed
         copied.stringValue = ""
         doneButton.isHidden = !isRevealed
         cancelButton.isHidden = isRevealed
         showButton.isHidden = isRevealed
+        decryptButton.isHidden = !fromFile
+        // Return: Decrypt Files with This Code… while the words are hidden, Done once they show.
+        decryptButton.keyEquivalent = fromFile && !isRevealed ? "\r" : ""
         // As tall as the column plus the margin above and below.
         column.layoutSubtreeIfNeeded()
         window.setContentSize(NSSize(width: Self.width, height: column.fittingSize.height + 2 * Self.margin))
@@ -239,6 +262,10 @@ final class RecoveryCodeWindow: NSObject, NSWindowDelegate {
     }
 
     @objc private func pressDone() { finish("done") }
+    @objc private func pressDecrypt() {
+        guard isOpen, fromFile else { return }
+        decryptWithCode?()
+    }
     @objc private func pressCancel() { finish("cancel") }
 
     func windowWillClose(_ notification: Notification) { finish("close") }
@@ -248,6 +275,7 @@ final class RecoveryCodeWindow: NSObject, NSWindowDelegate {
         guard isOpen else { return }
         isOpen = false
         isRevealed = false
+        fromFile = false
         words = []
         passkeyCode = ""
         for cell in cells {
@@ -272,7 +300,7 @@ final class RecoveryCodeWindow: NSObject, NSWindowDelegate {
         let sha = showing.count == 24 ? String(sha256(Data(showing.joined(separator: " ").utf8)).hex.prefix(16)) : "none"
         let buttons = LogsWindow.buttonTitles(in: window.contentView).joined(separator: ",")
         let ax = RecoveryAccess.given(Set(words), in: window)
-        return "visible=\(window.isVisible ? "yes" : "no") | title=\(window.title) | state=\(isRevealed ? "words" : "gate") | words=\(showing.count) | sha=\(sha) | code=\(passkeyCode) | buttons=\(buttons) | fits=\(fits ? "yes" : "no") | gap=\(bottomGap) | ax=\(ax)"
+        return "visible=\(window.isVisible ? "yes" : "no") | title=\(window.title) | state=\(isRevealed ? "words" : "gate") | words=\(showing.count) | sha=\(sha) | code=\(passkeyCode) | buttons=\(buttons) | fits=\(fits ? "yes" : "no") | gap=\(bottomGap) | ax=\(ax)\(fromFile ? " | from=file" : "")"
     }
 
     /// Whether every word fits its cell and the window shows all of the column.
@@ -292,7 +320,7 @@ final class RecoveryCodeWindow: NSObject, NSWindowDelegate {
 
     /// Press a button that shows, as a click would. Says whether it did.
     func testPress(_ title: String) -> Bool {
-        guard isOpen, let button = [copyButton, cancelButton, showButton, doneButton].first(where: { $0.title == title }),
+        guard isOpen, let button = [copyButton, cancelButton, showButton, doneButton, decryptButton].first(where: { $0.title == title }),
               !button.isHiddenOrHasHiddenAncestor else { return false }
         button.performClick(nil)
         return true

@@ -501,12 +501,13 @@ private func passkeyRequestTests() {
            rp == "filekey.app" && platform?.relyingPartyIdentifier == rp && platform?.userVerificationPreference == .required
                && platform?.prf?.inputValues?.saltInput1 == FK.prfInputSalt && platform?.prf?.inputValues.map { $0.saltInput2 == nil } == true
                && platform?.allowedCredentials.isEmpty == true)
-    if #available(macOS 26.4, *) {
-        let key = any.count == 2 ? any[1] as? ASAuthorizationSecurityKeyPublicKeyCredentialAssertionRequest : nil
-        expect("PK-01", "...offers any of the site's passkeys, and a security key too, asked the same way",
-               key?.relyingPartyIdentifier == rp && key?.userVerificationPreference == .required
-                   && key?.prf?.inputValues?.saltInput1 == FK.prfInputSalt && key?.allowedCredentials.isEmpty == true)
-    }
+    expect("PK-01 SK-12", "...offers any of the site's passkeys, and never a security key (FileKey asks those itself)",
+           any.count == 1 && !any.contains { $0 is ASAuthorizationSecurityKeyPublicKeyCredentialAssertionRequest })
+    let quick = (try? PasskeyClient.assertionRequests(rpId: rp, salt1: FK.prfInputSalt, quickLook: true)) ?? []
+    let look = quick.first as? ASAuthorizationPlatformPublicKeyCredentialAssertionRequest
+    expect("PK-37", "a lock's look for a passkey on this Mac asks for this Mac's passkeys alone (no security key), the same way: user verification required, filekey.app's input as it is",
+           quick.count == 1 && look?.relyingPartyIdentifier == rp && look?.userVerificationPreference == .required
+               && look?.prf?.inputValues?.saltInput1 == FK.prfInputSalt && look?.allowedCredentials.isEmpty == true)
     let made = Data([7, 7, 7, 7, 1])
     let only = (try? PasskeyClient.assertionRequests(rpId: rp, salt1: FK.prfInputSalt, only: made)) ?? []
     let alone = only.first as? ASAuthorizationPlatformPublicKeyCredentialAssertionRequest
@@ -520,6 +521,13 @@ private func passkeyRequestTests() {
                && a?.userVerificationPreference == .required && a?.prf?.shouldCheckForSupport == true)
     expect("PK-24 PK-31", "...each under a new random account id, so it never replaces a passkey already there",
            a?.userID.count == 16 && b?.userID.count == 16 && a?.userID != b?.userID)
+    let backup = try? PasskeyClient.registrationRequest(rpId: rp, name: "FileKey Backup · Test", prfSalt: FK.prfInputSalt)
+    // With input values, macOS still says whether it can make a key at all (shouldCheckForSupport stays true), which
+    // the save's answer is checked for.
+    expect("BK-03", "a backup key's save asks for its PRF key too, with the raw input a sign-in uses, and whether it can make one, under its own name and a new random account id, with user verification",
+           backup?.prf?.inputValues?.saltInput1 == FK.prfInputSalt && backup?.prf?.inputValues?.saltInput2 == nil
+               && backup?.prf?.shouldCheckForSupport == true && backup?.name == "FileKey Backup · Test"
+               && backup?.userVerificationPreference == .required && backup?.userID.count == 16 && backup?.userID != a?.userID)
 }
 
 @MainActor
@@ -579,7 +587,7 @@ private func statusIconTests() {
 }
 
 @MainActor private func logsCopyTests() {
-    let logs = LogsWindow()
+    let logs = LogsWindow(version: "9.9", build: "20991231.2359")
     let board = NSPasteboard(name: NSPasteboard.Name("app.filekey.mac.unit.\(getpid())"))
     defer { board.releaseGlobally() }
     logs.pasteboard = board
@@ -589,11 +597,16 @@ private func statusIconTests() {
     logs.log("Encrypted a.txt → a.txt.filekey (0.1s)")
     logs.copyAll()
     let text = board.string(forType: .string) ?? ""
-    let lines = text.split(separator: "\n").map(String.init)
-    expect("AP-39", "Copy All puts the whole log on the clipboard as plain text, in place of what was there: the day's heading and every line",
-           lines.count == 3 && lines[1].hasSuffix("  Finder: encrypt “a.txt”") && lines[2].hasSuffix("  Encrypted a.txt → a.txt.filekey (0.1s)")
+    let lines = text.components(separatedBy: "\n")
+    expect("AP-39", "Copy All puts the whole log on the clipboard as plain text, in place of what was there: this copy's version, a blank line, then the day's heading and every line",
+           lines.count == 6 && lines[0] == "FileKey for Mac 9.9 (build 20991231.2359)" && lines[1].isEmpty
+               && lines[3].hasSuffix("  Finder: encrypt “a.txt”") && lines[4].hasSuffix("  Encrypted a.txt → a.txt.filekey (0.1s)") && lines[5].isEmpty
                && (board.types ?? []).contains(.string) && (board.types ?? []).allSatisfy { [.string, .init("NSStringPboardType")].contains($0) }
                && !text.contains("something else"))
+    logs.clear()
+    logs.copyAll()
+    expect("AP-39", "...and once Clear has emptied the log, just the version",
+           board.string(forType: .string) == "FileKey for Mac 9.9 (build 20991231.2359)\n")
 }
 
 @MainActor private func progressKeyTests() {
