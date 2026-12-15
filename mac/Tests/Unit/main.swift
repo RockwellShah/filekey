@@ -5,6 +5,7 @@ import Foundation
 MainActor.assumeIsolated {
     coreTests()
     appTests()
+    securityKeyTests()
 }
 print("unit: \(unitFailures == 0 ? "ALL PASS" : "\(unitFailures) FAILED") (\(unitChecks) checks)")
 exit(unitFailures == 0 ? 0 : 1)

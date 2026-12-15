@@ -111,6 +111,9 @@ enum Wording {
             if source == .recoveryCode {
                 return "this recovery code is for a different passkey, or the file has been changed"
             }
+            if source == .backupKey {
+                return "the code in your recovery file is for a different passkey, or the file has been changed"
+            }
             return "it was encrypted with a different passkey, or it has been changed"
         case "wrong_namespace":
             return "it was encrypted for a different FileKey site"

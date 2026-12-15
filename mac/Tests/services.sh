@@ -13,7 +13,7 @@
 # and unlocking never open), Check for Updates (from a local file only: a test build never asks filekey.app)
 # and Install (a .dmg of the test build itself with a later build number, also from local files, with the test app moved
 # out of the repository first: in the Documents folder, say, Install isn't offered), and Contact Us,
-# Recovery Codes (the test key's code shown behind its warning, copied to a clipboard of the
+# Recovery (the test key's code shown behind its warning, copied to a clipboard of the
 # test build's own and taken off again, and typed in to unlock), Stop and Quit stopping work in progress, a
 # screen lock clearing the logs, the launch sweep of temp folders a crash left behind, the welcome window on a
 # first launch, Open at Login (on by default; a stand-in plays the Mac's Login Items), and nothing kept on disk:
@@ -216,6 +216,10 @@ if screen_locked; then
   echo "services: the screen is locked; unlock it and run again"
   exit 2
 fi
+# Nobody touches the Mac during a run, so the screen saver can come on partway and lock the screen, which fails the
+# checks after it. Holding the display awake (as a playing video does) keeps the screen saver off until this script
+# ends; caffeinate goes with it.
+caffeinate -d -w $$ > /dev/null 2>&1 &
 trap cleanup EXIT
 
 echo "== build"
@@ -925,20 +929,26 @@ echo "== the menu, the Logs window, Check for Updates and Contact Us"
 # the buttons that show, Clear, each answer of the update check, and the email Contact Us would start. None of
 # these lines has a file name or a line of the log in it.
 window_line() { grep -o "event window-shows .*" "$W/events.log" | tail -n 1 | sed 's/^event window-shows //'; }
-# The Logs window as it is now, such as "visible=no | title=FileKey Logs | parts=log,footer | … | days=1 lines=4".
+# The Logs window as it is now, such as "visible=no | title=FileKey Logs | version=FileKey for Mac 1.2 (build
+# 20261214.0900) | parts=version,log,footer | … | days=1 lines=4".
 logs_line() { post_and_wait window "window-shows" && window_line; }
-RECOVERY="Recovery Codes[Show Recovery Code…,Decrypt with Recovery Code…]"
+# This copy's version and build, as its Info.plist has them: the Logs window names them, and so do the update
+# check's answers and the email Contact Us starts.
+app_version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
+app_build=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Contents/Info.plist")
+LOGS_TOP="visible=no | title=FileKey Logs | version=FileKey for Mac $app_version (build $app_build) | fits=yes | parts=version,log,footer | buttons=Copy All,Clear | note=shown"
+RECOVERY="Recovery[Set Up a Backup Key…,Show Recovery Code…,Decrypt with Recovery Code…,Decrypt with Backup Key…]"
 IDLE="Encrypt Files…|Decrypt Files…|-|Create Passkey…|Logs|$RECOVERY|-|Open filekey.app|Check for Updates…|Contact Us|-|Open at Login|Quit FileKey"
 OPTION="Encrypt Files…|Decrypt Files…|-|Create Passkey…|Logs|Check Passkey Match…|$RECOVERY|-|Open filekey.app|Check for Updates…|Contact Us|-|Open at Login|Quit FileKey"
 post_and_wait menu "menu option=1"
 check '[ "$(menu_line 0)" = "$IDLE" ] && [ "$(menu_line 1)" = "$OPTION" ]' \
-  "the menu: Encrypt Files… and Decrypt Files…, then Create Passkey…, Logs and Recovery Codes (a submenu with Show Recovery Code… and Decrypt with Recovery Code…), then Open filekey.app, Check for Updates… and Contact Us, then Open at Login and Quit, with no line above them; Option-click adds Check Passkey Match… after Logs"
+  "the menu: Encrypt Files… and Decrypt Files…, then Create Passkey…, Logs and Recovery (a submenu with Set Up a Backup Key…, Show Recovery Code…, Decrypt with Recovery Code… and Decrypt with Backup Key…), then Open filekey.app, Check for Updates… and Contact Us, then Open at Login and Quit, with no line above them; Option-click adds Check Passkey Match… after Logs"
 # The items that open a window or bring one forward bring FileKey to the front when picked, before anything opens:
 # macOS turns down a menu bar app's usual request to come forward, a pick from its own menu included.
 forward_line() { grep -o "event menu-forward option=$1 items=.*" "$W/events.log" | tail -n 1 | sed 's/^event menu-forward option=. items=//'; }
-FORWARD="Encrypt Files…,Decrypt Files…,Create Passkey…,Logs,Show Recovery Code…,Decrypt with Recovery Code…,Check for Updates…"
-check '[ "$(forward_line 0)" = "$FORWARD" ] && [ "$(forward_line 1)" = "Encrypt Files…,Decrypt Files…,Create Passkey…,Logs,Check Passkey Match…,Show Recovery Code…,Decrypt with Recovery Code…,Check for Updates…" ]' \
-  "the items that open a window (Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, both Recovery Codes items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't"
+FORWARD="Encrypt Files…,Decrypt Files…,Create Passkey…,Logs,Set Up a Backup Key…,Show Recovery Code…,Decrypt with Recovery Code…,Decrypt with Backup Key…,Check for Updates…"
+check '[ "$(forward_line 0)" = "$FORWARD" ] && [ "$(forward_line 1)" = "Encrypt Files…,Decrypt Files…,Create Passkey…,Logs,Check Passkey Match…,Set Up a Backup Key…,Show Recovery Code…,Decrypt with Recovery Code…,Decrypt with Backup Key…,Check for Updates…" ]' \
+  "the items that open a window (Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, the four Recovery items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't"
 # A Show Progress left in a menu that stayed open while the work ended has nothing to show, so it doesn't bring
 # FileKey to the front (the answer to a request to come forward is logged half a second after it).
 closed_soon; idle=$?
@@ -1002,9 +1012,9 @@ check '[ "$busy_icon" = "symbol=touchid label=FileKey, waiting for your passkey"
   "the menu bar icon is a fingerprint while a request has its turn at the sheet (for Accessibility, “FileKey, waiting for your passkey”), and the lock otherwise: “FileKey, working” while work goes on, “FileKey” once nothing is" \
   "busy=$busy_icon work=$work_icon idle=$idle_icon"
 idle_window=$(logs_line)
-case "$idle_window" in "visible=no | title=FileKey Logs | parts=log,footer | buttons=Copy All,Clear | note=shown | days="[1-9]*" lines="[1-9]*) iw=0 ;; *) iw=1 ;; esac
+case "$idle_window" in "$LOGS_TOP | days="[1-9]*" lines="[1-9]*) iw=0 ;; *) iw=1 ;; esac
 check '[ $iw = 0 ]' \
-  "the Logs window has stayed closed through every lock and unlock, and is a log: titled FileKey Logs, the log under a heading for each day, Copy All and Clear below it, and no other buttons (${idle_window#*| parts=})"
+  "the Logs window has stayed closed through every lock and unlock, and is a log: titled FileKey Logs, this copy's version and build above the log, the log under a heading for each day, Copy All and Clear below it, and no other buttons (${idle_window#*| parts=})"
 post_and_wait clear-logs "logs-cleared"
 emptied=$(logs_line)
 # Check for Updates in a test build reads only a local file named with FKTestUpdateURL, and with none named it
@@ -1013,8 +1023,7 @@ mkdir -p "$W/upd"
 echo '{"version":"0.1.0","build":"20991231.2359","url":"https://filekey.app/mac/"}' > "$W/upd/newer.json"
 echo '{"version":"0.1.0","build":"20991231.2359","url":"https://filekey.app.example.com/mac/"}' > "$W/upd/elsewhere.json"
 echo '{"version":"0.0.1","build":"20200101.0000"}' > "$W/upd/older.json"
-app_version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
-printf '{"version":"%s","build":"%s"}\n' "$app_version" "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Contents/Info.plist")" > "$W/upd/same.json"
+printf '{"version":"%s","build":"%s"}\n' "$app_version" "$app_build" > "$W/upd/same.json"
 printf '{"version":"0.1.0\xe2\x80\xae","build":"20991231.2359"}' > "$W/upd/odd.json"
 echo 'not json' > "$W/upd/broken.json"
 update_check() { # update_check <file in $W/upd, or nothing for none named>
@@ -1031,8 +1040,9 @@ update_check() { # update_check <file in $W/upd, or nothing for none named>
 update_check
 r0=$result
 one_line=$(logs_line)
-check '[ "${emptied#*| days=}" = "0 lines=0" ] && [ "${one_line#*| days=}" = "1 lines=1" ]' \
-  "Clear empties the log, and the next line starts under a new heading for the day"
+check '[ "$emptied" = "$LOGS_TOP | days=0 lines=0" ] && [ "${one_line#*| days=}" = "1 lines=1" ]' \
+  "Clear empties the log but leaves the version above it, and the next line starts under a new heading for the day" \
+  "emptied=$emptied"
 update_check newer.json
 r1=$result; s1=$shown
 update_check elsewhere.json
@@ -1069,7 +1079,6 @@ check '[ "$r0" = "failed reason=test-no-url" ]' \
 check '[ "$r1" = "newer page=given install=no-sha" ] && [ "${s1% | gap=*}" = "visible=yes | headline=A new version is available | buttons=Not Now,Download | spinner=no" ] && [ "${s1##*| detail=}" = "Version 0.1.0 is ready to download. You have $app_version." ] && [ "$r2" = "newer page=default install=no-sha" ]' \
   "a newer build with no SHA-256 listed for its .dmg: the window offers Download and Not Now, and a download page that isn't on filekey.app is ignored" \
   "r1=$r1 r2=$r2 s1=$s1"
-app_build=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Contents/Info.plist")
 check '[ "$r3" = "current" ] && [ "${s3% | gap=*}" = "visible=yes | headline=FileKey is up to date | buttons=OK | spinner=no" ] && [ "${s3##*| detail=}" = "You have version $app_version (build $app_build)." ] && [ "$r7" = "current" ]' \
   "an older build listed, or this very build: FileKey is up to date" "s3=$s3"
 # Measured in the window itself, from the bottom of the buttons as drawn to the bottom of what the window shows
@@ -1095,6 +1104,12 @@ echo "== late passkey answers"
 post_and_wait passkey-late "passkey-late "
 check '[ "$(latest "passkey-late ")" = "a=cancelled b-waiting=yes b=canceled after=idle" ]' \
   "a late passkey answer for a stopped request is dropped: the next request keeps waiting for its own and gets it once ($(latest "passkey-late "))"
+# A lock's look for a passkey on this Mac, sorted by the passkey client itself (no real request): macOS's
+# "canceled" or "not interactive" with no sheet means none there; "canceled" after a sheet came down (still up, or
+# gone at once) is someone saying no; a stop is a stop.
+post_and_wait passkey-look "passkey-look "
+check '[ "$(latest "passkey-look ")" = "none=none ni=none sheet=canceled flash=canceled stop=cancelled after=idle" ]' \
+  "a lock's look for a passkey on this Mac tells none there (no sheet came down) from a no on its sheet, even a sheet gone at once, and from a stop ($(latest "passkey-look "))"
 
 echo "== a disk that can't mark files as downloaded"
 # FKTestFailQuarantine plays a disk that can't take the quarantine flag, which has macOS check a file before it
@@ -1249,8 +1264,8 @@ check '[ $told = 0 ] && [ "$shown" = 6 ] && [ "$more" = yes ] && [ "$all" = yes 
   "eight files turned away at once: the report shows six, then how many more and where to see them all (Logs), and the Logs window has all eight" \
   "told=$told shown=$shown more=$more all=$all"
 
-echo "== Recovery Codes"
-# Both are in the Recovery Codes submenu, out of the way. Show Recovery Code… asks for the key like any request
+echo "== Recovery"
+# Both are in the Recovery submenu, out of the way. Show Recovery Code… asks for the key like any request
 # (the test key here), then shows the code behind a warning. Decrypt with Recovery Code… takes a code typed in
 # instead of a key step, and tries it on the chosen files before Decrypt comes on. The words never reach this
 # run's output or the system log: the windows are read back with a hash in place of the words, and the test
@@ -1549,26 +1564,28 @@ echo "== passkey setup: the first lock on a Mac"
 swin() { if [ -n "${1:-}" ]; then post_with setup-window "$1" "setup-window-shows"; else post_and_wait setup-window "setup-window-shows"; fi; latest "setup-window-shows "; }
 spress() { post_with setup-press "$1" "test-setup-press pressed=" && [ "$(latest "test-setup-press pressed=")" = yes ]; }
 shows() { events "setup-window shown state=$1"; }
+# The setup window's name box as it stands, or after typing $1 into it: "typed=yes|no value=[...]".
+sname() { if [ $# -gt 0 ]; then post_with setup-name "$1" "test-setup-name"; else post_and_wait setup-name "test-setup-name"; fi; latest "test-setup-name "; }
 ready_set() { [ "$(defaults read "$BID" FKPasskeyReady 2> /dev/null)" = 1 ]; }
 # Keys handed out by a sheet that offered every passkey (not just one the setup window had just made).
 plain_keys() { echo $(( $(events "key via=test-hook") - $(events "key via=test-hook only=new") )); }
 CHOOSE="visible=yes | title=Set Up FileKey | state=choose | buttons=Use Existing Passkey,Cancel,Create Passkey | default=Create Passkey | enabled=yes | closable=yes | fits=yes | gap=20 | name=editable"
-READY="visible=yes | title=Set Up FileKey | state=ready | buttons=Show Recovery Code…,Done | default=Done | enabled=yes | closable=yes | fits=yes | gap=20"
+READY="visible=yes | title=Set Up FileKey | state=ready | buttons=Set Up a Backup Key…,Show Recovery Code…,Done | default=Done | enabled=yes | closable=yes | fits=yes | gap=20"
 defaults write "$BID" FKPasskeyReady -bool false
 mkdir -p "$W/set1" && cp "$W/$NAME" "$W/set1/"
 ups=$(events "sheet-anchor up"); sheets=$(events "test-sheet up"); shown=$(events "progress-window shown"); chooses=$(shows choose)
 "$PS" "$LOCK_SVC" "$W/set1/$NAME" --expect-none "$W/set1/$NAME.filekey" --wait 5 > /dev/null &
 P1=$!
 wait_for '[ "$(shows choose)" -gt $chooses ]' 5; up=$?
-first=$(swin "$NAME")
+first=$(swin)
 post_and_wait menu "menu option=1"; setup_menu=$(menu_line 0)
 spress Cancel; pressed=$?
 wait "$P1"; rc=$?
 wait_for 'all_freed' 3
 after=$(swin)
 closed_soon; quiet=$?
-check '[ $up = 0 ] && [ "$first" = "$CHOOSE | mentions=yes" ] && [ "$setup_menu" = "Show Passkey Setup|-|Working…|Stop|-|$IDLE" ] && [ $pressed = 0 ] && [ $rc = 0 ] && [ "${after%% | title=*}" = "visible=no" ] && [ "$(latest "setup-window closed by=")" = cancel ] && [ "$(events "sheet-anchor up")" = $ups ] && [ "$(events "test-sheet up")" = $sheets ] && [ "$(events "progress-window shown")" = $shown ] && [ $quiet = 0 ] && ! ready_set' \
-  "the first lock on a Mac opens the setup window before any passkey sheet (it names the file, and the menu leads with Show Passkey Setup); Cancel closes it, writes nothing and reports nothing" \
+check '[ $up = 0 ] && [ "$first" = "$CHOOSE" ] && [ "$setup_menu" = "Show Passkey Setup|-|Working…|Stop|-|$IDLE" ] && [ $pressed = 0 ] && [ $rc = 0 ] && [ "${after%% | title=*}" = "visible=no" ] && [ "$(latest "setup-window closed by=")" = cancel ] && [ "$(events "sheet-anchor up")" = $ups ] && [ "$(events "test-sheet up")" = $sheets ] && [ "$(events "progress-window shown")" = $shown ] && [ $quiet = 0 ] && ! ready_set' \
+  "the first lock on a Mac opens the setup window before any passkey sheet (the menu leads with Show Passkey Setup); Cancel closes it, writes nothing and reports nothing" \
   "up=$up first=$first menu=$setup_menu pressed=$pressed rc=$rc after=$after quiet=$quiet"
 mkdir -p "$W/set1b" && cp "$W/$NAME" "$W/set1b/"
 chooses=$(shows choose)
@@ -1641,8 +1658,134 @@ setups=$(events "setup-window shown"); ups=$(events "sheet-anchor up")
 wait_for 'all_freed' 3
 check '[ $rc = 0 ] && [ "$(events "setup-window shown")" = $setups ] && [ "$(events "sheet-anchor up")" = $((ups + 1)) ]' \
   "once FileKey has a passkey, a lock goes straight to its sheet: no setup window"
+# No passkey on this Mac any more (they were all deleted, say). With FKPasskeyReady set, a lock first looks for one
+# on this Mac alone; FKTestQuickLook "none" makes that look find none, with no sheet. Then the setup window opens,
+# as for a first lock, rather than Apple's sheet with nothing on it to pick.
+defaults write "$BID" FKTestQuickLook none
+defaults delete "$BID" FKPasskeyElsewhere > /dev/null 2>&1
+mkdir -p "$W/ql1" && cp "$W/$NAME" "$W/ql1/"
+chooses=$(shows choose); sheets=$(events "test-sheet up"); nones=$(events "quick-look none")
+"$PS" "$LOCK_SVC" "$W/ql1/$NAME" --expect-none "$W/ql1/$NAME.filekey" --wait 5 > /dev/null &
+P1=$!
+wait_for '[ "$(shows choose)" -gt $chooses ]' 5; up=$?
+first=$(swin)
+stands=$(( $(events "test-sheet up") - sheets ))
+spress Cancel; pressed=$?
+wait "$P1"; rc=$?
+wait_for 'all_freed' 3
+closed_soon; quiet=$?
+check '[ $up = 0 ] && [ "$first" = "$CHOOSE" ] && [ $stands = 0 ] && [ "$(events "quick-look none")" = $((nones + 1)) ] && [ $pressed = 0 ] && [ $rc = 0 ] && [ "$(latest "setup-window closed by=")" = cancel ] && [ $quiet = 0 ] && ready_set' \
+  "with no passkey on this Mac, a lock opens the setup window instead of an empty passkey sheet (no sheet comes down before it); Cancel writes nothing and reports nothing" \
+  "up=$up first=$first stands=$stands pressed=$pressed rc=$rc quiet=$quiet"
+# Create Passkey there: saved, then the new passkey's own sheet locks the file, as on a first lock.
+mkdir -p "$W/ql2" && cp "$W/$NAME" "$W/ql2/"
+chooses=$(shows choose); readies=$(shows ready); news=$(events "key via=test-hook only=new")
+"$PS" "$LOCK_SVC" "$W/ql2/$NAME" --expect "$W/ql2/$NAME.filekey" --wait 15 > /dev/null &
+P1=$!
+wait_for '[ "$(shows choose)" -gt $chooses ]' 5
+spress "Create Passkey"; pressed=$?
+wait_for '[ "$(shows ready)" -gt $readies ]' 10; done_up=$?
+spress Done
+wait "$P1"; rc=$?
+wait_for 'all_freed' 3
+noted=$(defaults read "$BID" FKPasskeyElsewhere 2> /dev/null)
+check '[ $pressed = 0 ] && [ $done_up = 0 ] && [ $rc = 0 ] && [ "$(events "key via=test-hook only=new")" = $((news + 1)) ] && [ "$(latest "setup-window closed by=")" = done ] && [ -z "$noted" ]' \
+  "...Create Passkey there saves one and locks with it, as on a first lock" \
+  "pressed=$pressed done_up=$done_up rc=$rc noted=$noted"
+# Use Existing Passkey there: the usual sheet locks the file. FileKey then notes that its passkey answers from
+# somewhere the look can't reach, so later locks go straight to the usual sheet, with no look and no setup window.
+mkdir -p "$W/ql3" "$W/ql3b" && cp "$W/$NAME" "$W/ql3/" && cp "$W/$NAME" "$W/ql3b/"
+chooses=$(shows choose); plain=$(plain_keys)
+"$PS" "$LOCK_SVC" "$W/ql3/$NAME" --expect "$W/ql3/$NAME.filekey" --wait 15 > /dev/null &
+P1=$!
+wait_for '[ "$(shows choose)" -gt $chooses ]' 5
+spress "Use Existing Passkey"; pressed=$?
+wait "$P1"; rc=$?
+wait_for 'all_freed' 3
+noted=$(defaults read "$BID" FKPasskeyElsewhere 2> /dev/null)
+setups=$(events "setup-window shown"); nones=$(events "quick-look none"); ups=$(events "sheet-anchor up")
+"$PS" "$LOCK_SVC" "$W/ql3b/$NAME" --expect "$W/ql3b/$NAME.filekey" > /dev/null; rc2=$?
+wait_for 'all_freed' 3
+check '[ $pressed = 0 ] && [ $rc = 0 ] && [ "$(plain_keys)" = $((plain + 2)) ] && [ "$(latest "setup-window closed by=")" = key ] && [ "$noted" = 1 ] && [ $rc2 = 0 ] && [ "$(events "setup-window shown")" = $setups ] && [ "$(events "quick-look none")" = $nones ] && [ "$(events "sheet-anchor up")" = $((ups + 1)) ]' \
+  "...Use Existing Passkey there locks with the usual sheet, and later locks go straight to that sheet: no look first, no setup window" \
+  "pressed=$pressed rc=$rc noted=$noted rc2=$rc2"
+# An unlock never looks first, nor opens the setup window: only the passkey that locked a file opens it, wherever
+# that passkey is.
+defaults delete "$BID" FKPasskeyElsewhere
+mkdir -p "$W/ql4" && cp "$W/set3/$NAME.filekey" "$W/ql4/"
+setups=$(events "setup-window shown"); nones=$(events "quick-look none")
+"$PS" "$UNLOCK_SVC" "$W/ql4/$NAME.filekey" --expect "$W/ql4/$NAME" > /dev/null; rc=$?
+wait_for 'all_freed' 3
+check '[ $rc = 0 ] && cmp -s "$W/ql4/$NAME" "$W/$NAME" && [ "$(events "setup-window shown")" = $setups ] && [ "$(events "quick-look none")" = $nones ]' \
+  "...an unlock never looks first nor opens the setup window: it goes to the usual sheet" "rc=$rc"
+# A file request answered from a security key (FKTestKeyVia says the test key did) keeps that note too.
+defaults write "$BID" FKTestKeyVia -string "security key"
+mkdir -p "$W/ql5" "$W/ql5b" && cp "$W/set3/$NAME.filekey" "$W/ql5/" && cp "$W/$NAME" "$W/ql5b/"
+"$PS" "$UNLOCK_SVC" "$W/ql5/$NAME.filekey" --expect "$W/ql5/$NAME" > /dev/null; rc=$?
+wait_for 'all_freed' 3
+defaults delete "$BID" FKTestKeyVia
+noted=$(defaults read "$BID" FKPasskeyElsewhere 2> /dev/null)
+setups=$(events "setup-window shown"); nones=$(events "quick-look none")
+"$PS" "$LOCK_SVC" "$W/ql5b/$NAME" --expect "$W/ql5b/$NAME.filekey" > /dev/null; rc2=$?
+wait_for 'all_freed' 3
+check '[ $rc = 0 ] && [ "$noted" = 1 ] && [ $rc2 = 0 ] && [ "$(events "setup-window shown")" = $setups ] && [ "$(events "quick-look none")" = $nones ]' \
+  "...and once a passkey has answered a file request from a security key, locks go straight to the usual sheet too" \
+  "rc=$rc noted=$noted rc2=$rc2"
+# A stop that crosses the look's finding none (macOS's answer comes just as the stop does): the stop wins, and the
+# setup window doesn't open. FKTestKeyHold holds that answer until key-release, after the stop.
+defaults delete "$BID" FKPasskeyElsewhere
+defaults write "$BID" FKTestKeyHold -bool true
+mkdir -p "$W/ql6" && cp "$W/$NAME" "$W/ql6/"
+setups=$(events "setup-window shown"); held=$(events "test-look held"); nones=$(events "quick-look none")
+"$PS" "$LOCK_SVC" "$W/ql6/$NAME" --expect-none "$W/ql6/$NAME.filekey" --wait 6 > /dev/null &
+P1=$!
+wait_for '[ "$(events "test-look held")" -gt $held ]' 5; up=$?
+post_and_wait stop "stop by=test"
+post_and_wait key-release "test-key-released"
+wait "$P1"; rc=$?
+wait_for 'all_freed' 3
+defaults delete "$BID" FKTestKeyHold
+sleep 0.5
+after=$(swin)
+check '[ $up = 0 ] && [ $rc = 0 ] && [ "$(events "setup-window shown")" = $setups ] && [ "$(events "quick-look none")" = $nones ] && [ "${after%% | title=*}" = "visible=no" ]' \
+  "...a stop that crosses the look's finding none wins: the setup window doesn't open" \
+  "up=$up rc=$rc after=$after"
+# A no on the look's sheet ends that lock as any no does (nothing written, nothing reported), and the next lock gets
+# the usual sheet, which offers a phone and a security key too; the one after looks first again.
+defaults delete "$BID" FKTestQuickLook
+defaults write "$BID" FKTestKeyDecline -bool true
+mkdir -p "$W/ql7" "$W/ql7b" "$W/ql7c" && cp "$W/$NAME" "$W/ql7/" && cp "$W/$NAME" "$W/ql7b/" && cp "$W/$NAME" "$W/ql7c/"
+looks=$(events "key-look$"); nos=$(events "key-look said-no")
+"$PS" "$LOCK_SVC" "$W/ql7/$NAME" --expect-none "$W/ql7/$NAME.filekey" --wait 4 > /dev/null; rc=$?
+defaults delete "$BID" FKTestKeyDecline
+wait_for 'all_freed' 3
+closed_soon; quiet=$?
+looked=$(( $(events "key-look$") - looks ))
+"$PS" "$LOCK_SVC" "$W/ql7b/$NAME" --expect "$W/ql7b/$NAME.filekey" > /dev/null; rc2=$?
+wait_for 'all_freed' 3
+looked2=$(( $(events "key-look$") - looks ))
+"$PS" "$LOCK_SVC" "$W/ql7c/$NAME" --expect "$W/ql7c/$NAME.filekey" > /dev/null; rc3=$?
+wait_for 'all_freed' 3
+looked3=$(( $(events "key-look$") - looks ))
+noted=$(defaults read "$BID" FKPasskeyElsewhere 2> /dev/null)
+check '[ $rc = 0 ] && [ $quiet = 0 ] && [ "$(events "key-look said-no")" = $((nos + 1)) ] && [ $looked = 1 ] && [ $rc2 = 0 ] && [ $looked2 = 1 ] && [ $rc3 = 0 ] && [ $looked3 = 2 ] && [ -z "$noted" ]' \
+  "...a no on the look's sheet writes and reports nothing, and the next lock gets the usual sheet (a phone or a security key too); the one after looks first again" \
+  "rc=$rc quiet=$quiet looked=$looked rc2=$rc2 looked2=$looked2 rc3=$rc3 looked3=$looked3 noted=$noted"
+# Where the person's own passkey answers from is noted whatever it was asked for: Show Recovery Code… answered from
+# a phone (FKTestKeyVia) keeps the note too.
+defaults write "$BID" FKTestKeyVia -string "phone or tablet (QR)"
+post_and_wait recovery-show "recovery-window shown"; opened=$?
+post_with recovery-press "Cancel" "test-recovery-press pressed="
+defaults delete "$BID" FKTestKeyVia
+wait_for 'all_freed' 3
+noted=$(defaults read "$BID" FKPasskeyElsewhere 2> /dev/null)
+check '[ $opened = 0 ] && [ "$noted" = 1 ]' \
+  "...and so does Show Recovery Code… answered from a phone: where the person's own passkey answers from counts whatever it was asked for" \
+  "opened=$opened noted=$noted"
+defaults delete "$BID" FKPasskeyElsewhere
 # Cancel on the save sheet, then a passkey saved where it can't make FileKey's key, then Try Again.
 defaults write "$BID" FKPasskeyReady -bool false
+defaults delete "$BID" FKPasskeyNumber > /dev/null 2>&1
 defaults write "$BID" FKTestCreateResult cancel
 mkdir -p "$W/set4" && cp "$W/$NAME" "$W/set4/"
 chooses=$(shows choose); faileds=$(shows failed); readies=$(shows ready); fails=$(events "passkey-create-failed no_prf")
@@ -1658,6 +1801,7 @@ defaults write "$BID" FKTestCreateResult no-prf
 spress "Create Passkey"
 wait_for '[ "$(shows failed)" -gt $faileds ]' 5; failed=$?
 failing=$(swin)
+retry_name=$(sname)
 unready=no; ready_set || unready=yes
 defaults delete "$BID" FKTestCreateResult
 spress "Try Again"
@@ -1668,9 +1812,9 @@ wait_for '[ "$(events "front handed-back ok=yes")" -gt $backs ]' 2; handed=$?
 wait_for 'front_is "$COVER_BID"' 3; returned=$?
 wait "$P1"; rc=$?
 wait_for 'all_freed' 3
-check '[ $back = 0 ] && [ $failed = 0 ] && [ "$failing" = "visible=yes | title=Set Up FileKey | state=failed | buttons=Use Existing Passkey,Cancel,Try Again | default=Try Again | enabled=yes | closable=yes | fits=yes | gap=20 | name=editable" ] && [ "$(events "passkey-create-failed no_prf")" = $((fails + 1)) ] && [ $unready = yes ] && [ $done_up = 0 ] && [ $pressed = 0 ] && [ $rc = 0 ] && [ "$(latest "setup-window closed by=")" = done ] && ready_set' \
-  "Cancel on the save sheet comes back to the first screen; a passkey saved where it can't make FileKey's key isn't used (the window says why, with Try Again); Try Again saves one and locks with it, and Done closes the window" \
-  "back=$back failed=$failed failing=$failing unready=$unready done_up=$done_up rc=$rc"
+check '[ $back = 0 ] && [ $failed = 0 ] && [ "$failing" = "visible=yes | title=Set Up FileKey | state=failed | buttons=Use Existing Passkey,Cancel,Try Again | default=Try Again | enabled=yes | closable=yes | fits=yes | gap=20 | name=editable" ] && [ "$retry_name" = "typed=no value=[FileKey 2]" ] && [ "$(events "passkey-create-failed no_prf")" = $((fails + 1)) ] && [ $unready = yes ] && [ $done_up = 0 ] && [ $pressed = 0 ] && [ $rc = 0 ] && [ "$(latest "setup-window closed by=")" = done ] && ready_set' \
+  "Cancel on the save sheet comes back to the first screen; a passkey saved where it can't make FileKey's key isn't used (the window says why, with Try Again, and the name box moves on to FileKey 2); Try Again saves one and locks with it, and Done closes the window" \
+  "back=$back failed=$failed failing=$failing retry_name=$retry_name unready=$unready done_up=$done_up rc=$rc"
 BACK_OK='[ $covered = 0 ] && [ $handed = 0 ] && [ $returned = 0 ]'
 used=no; [ "$(idle_s)" -lt $((SECONDS - began)) ] && used=yes
 check '{ eval "$BACK_OK" || { [ $used = yes ] && ! in_front; }; }' \
@@ -1830,13 +1974,14 @@ MENU_BUTTONS="buttons=Cancel,Create Passkey | default=Create Passkey | enabled=y
 check '[ $up = 0 ] && [ "$another" = "visible=yes | title=Create Passkey | state=another | $MENU_BUTTONS" ] && [ $gone = 0 ] && [ $offered = 0 ] && [ "$offer" = "visible=yes | title=Create Passkey | state=offer | $MENU_BUTTONS" ] && [ $made = 0 ] && [ "$made_window" = "visible=yes | title=Create Passkey | state=ready | buttons=Show Recovery Code…,Done | default=Done | enabled=yes | closable=yes | fits=yes | gap=20" ] && [ "$(events "key via=")" = $keys ] && [ "$(events "passkey-saved via=test-hook prf=yes")" = $((saved + 1)) ] && [ $pressed = 0 ] && [ $closed = 0 ] && ready_set' \
   "Create Passkey… in the menu: with a passkey already, it asks whether another is wanted (Cancel closes it); without one, it offers one, saves it from the save sheet alone (nothing is locked), says it's ready, and Done closes it" \
   "up=$up another=$another gone=$gone offer=$offer made=$made made_window=$made_window"
-# The name box on Create Passkey…'s screens: each new setup starts it with the usual name (FileKey and the day),
-# without the keyboard, so Return and Escape still go to the buttons. What's typed stays on one line of at most 40
-# characters, and the box keeps the keyboard while it's cut short. The new passkey gets what the box says, without
-# spaces at the ends, and an emptied box means the usual name.
-sname() { if [ $# -gt 0 ]; then post_with setup-name "$1" "test-setup-name"; else post_and_wait setup-name "test-setup-name"; fi; latest "test-setup-name "; }
+# The name box on Create Passkey…'s screens: each new setup starts it with the usual name (plain FileKey for the
+# first passkey FileKey has, then FileKey 2, FileKey 3 and so on), without the keyboard, so Return and Escape still go
+# to the buttons. What's typed stays on one line of at most 40 characters, and the box keeps the keyboard while it's
+# cut short. The new passkey gets what the box says, without spaces at the ends, and an emptied box means the usual
+# name.
 MADE="visible=yes | title=Create Passkey | state=ready | buttons=Show Recovery Code…,Done | default=Done | enabled=yes | closable=yes | fits=yes | gap=20 | mentions=yes"
 defaults write "$BID" FKPasskeyReady -bool false
+defaults delete "$BID" FKPasskeyNumber > /dev/null 2>&1
 offers=$(shows offer); readies=$(shows ready); saved=$(events "passkey-saved via=test-hook prf=yes")
 post_with menu-pick "Create Passkey…" "test-menu-pick found="
 wait_for '[ "$(shows offer)" -gt $offers ]' 5; offered=$?
@@ -1856,12 +2001,40 @@ again=$(sname)
 post_and_wait setup-name-clear "test-setup-name"; cleared=$(latest "test-setup-name ")
 spress "Create Passkey"
 wait_for '[ "$(shows ready)" -gt $readies ]' 5; remade=$?
-usual=$(swin "It's called “FileKey · ")
+usual=$(swin "It's called “FileKey 2”.")
 spress Done
 wait_for '[ "$(latest "setup-window closed by=")" = done ]' 3; reclosed=$?
-check '[ $offered = 0 ] && [[ $start == "typed=no value=[FileKey · "*"]" ]] && [ "$long" = "typed=yes value=[Line one line two is here and it goes on]" ] && [ "$still" = "visible=yes | title=Create Passkey | state=offer | $MENU_BUTTONS,typing" ] && [ "$named" = "typed=yes value=[  Work laptop  ]" ] && [ $made = 0 ] && [ "$called" = "$MADE" ] && [ $closed = 0 ] && [ $up = 0 ] && [[ $again == "typed=no value=[FileKey · "*"]" ]] && [ "$cleared" = "typed=yes value=[]" ] && [ $remade = 0 ] && [ "$usual" = "$MADE" ] && [ $reclosed = 0 ] && [ "$(events "passkey-saved via=test-hook prf=yes")" = $((saved + 2)) ]' \
-  "the name box: each setup starts it with the usual name, without the keyboard; typing keeps it on one line of at most 40 characters and keeps the keyboard; the passkey gets the name without spaces at the ends, and an emptied box gives the usual name" \
-  "offered=$offered start=$start long=$long still=$still named=$named made=$made called=$called closed=$closed up=$up again=$again cleared=$cleared remade=$remade usual=$usual reclosed=$reclosed"
+# The number is kept in FileKey's settings, so the setup after that offers FileKey 3 (Cancel, nothing saved).
+number=$(defaults read "$BID" FKPasskeyNumber 2> /dev/null || echo unset)
+anothers=$(shows another)
+post_with menu-pick "Create Passkey…" "test-menu-pick found="
+wait_for '[ "$(shows another)" -gt $anothers ]' 5; third_up=$?
+third=$(sname)
+spress Cancel
+wait_for '[ "$(latest "setup-window closed by=")" = cancel ]' 3; third_gone=$?
+check '[ $offered = 0 ] && [ "$start" = "typed=no value=[FileKey]" ] && [ "$long" = "typed=yes value=[Line one line two is here and it goes on]" ] && [ "$still" = "visible=yes | title=Create Passkey | state=offer | $MENU_BUTTONS,typing" ] && [ "$named" = "typed=yes value=[  Work laptop  ]" ] && [ $made = 0 ] && [ "$called" = "$MADE" ] && [ $closed = 0 ] && [ $up = 0 ] && [ "$again" = "typed=no value=[FileKey 2]" ] && [ "$cleared" = "typed=yes value=[]" ] && [ $remade = 0 ] && [ "$usual" = "$MADE" ] && [ $reclosed = 0 ] && [ "$(events "passkey-saved via=test-hook prf=yes")" = $((saved + 2)) ] && [ "$number" = 2 ] && [ $third_up = 0 ] && [ "$third" = "typed=no value=[FileKey 3]" ] && [ $third_gone = 0 ]' \
+  "the name box: each setup starts it with the usual name (FileKey for the first passkey, FileKey 2 for the next, then FileKey 3), without the keyboard; typing keeps it on one line of at most 40 characters and keeps the keyboard; the passkey gets the name without spaces at the ends, and an emptied box gives the usual name" \
+  "offered=$offered start=$start long=$long still=$still named=$named made=$made called=$called closed=$closed up=$up again=$again cleared=$cleared remade=$remade usual=$usual reclosed=$reclosed number=$number third_up=$third_up third=$third third_gone=$third_gone"
+# A name of the person's own stays through a save FileKey can't use (no key from it), and that save still takes its
+# number: Try Again saves under the same name, and the number goes on from both saves (FileKey 3, then 4).
+faileds=$(shows failed); readies=$(shows ready); anothers=$(shows another)
+post_with menu-pick "Create Passkey…" "test-menu-pick found="
+wait_for '[ "$(shows another)" -gt $anothers ]' 5; own_up=$?
+sname "Spare" > /dev/null
+defaults write "$BID" FKTestCreateResult no-prf
+spress "Create Passkey"
+wait_for '[ "$(shows failed)" -gt $faileds ]' 5; own_failed=$?
+own_kept=$(sname)
+defaults delete "$BID" FKTestCreateResult
+spress "Try Again"
+wait_for '[ "$(shows ready)" -gt $readies ]' 5; own_made=$?
+own_called=$(swin "It's called “Spare”.")
+spress Done
+wait_for '[ "$(latest "setup-window closed by=")" = done ]' 3; own_closed=$?
+own_number=$(defaults read "$BID" FKPasskeyNumber 2> /dev/null || echo unset)
+check '[ $own_up = 0 ] && [ $own_failed = 0 ] && [ "$own_kept" = "typed=no value=[Spare]" ] && [ $own_made = 0 ] && [ "$own_called" = "$MADE" ] && [ $own_closed = 0 ] && [ "$own_number" = 4 ]' \
+  "...a name of the person's own stays through a save FileKey can't use, and that save still takes its number, so the next suggestion goes on from both" \
+  "own_up=$own_up own_failed=$own_failed own_kept=$own_kept own_made=$own_made own_called=$own_called own_closed=$own_closed own_number=$own_number"
 # Show Recovery Code… for a passkey just made, while the recovery code's window is open for another passkey (here,
 # from the menu): that window goes first, and the new passkey's own sheet and code follow, so no one keeps one
 # passkey's code for another's.
@@ -1934,6 +2107,463 @@ check '[ $held = 0 ] && [ $turned = 0 ] && [ "$early" = $anothers ] && [ $shown 
   "Create Passkey… picked twice while another request has the passkey: it waits its turn, the second pick adds nothing, and one setup window comes after that request (Cancel closes it, and no other follows)" \
   "held=$held turned=$turned early=$early anothers=$anothers shown=$shown up=$up gone=$gone now=$(shows another) waits=$waits/$(events "setup already-waiting")"
 wait_for 'all_freed' 3
+
+echo "== Set Up a Backup Key… and recovery files"
+# Recovery > Set Up a Backup Key…: a folder, then the passkey to back up (the test key; with a file given, as after a
+# first lock, it must open it: FKTestBackupFile stands in), then a new backup key (FKTestBackupPRFHex, a test key of its
+# own), whose fresh answer must open the recovery file, read back, before the file is named. FKTestBackupFolder answers
+# the folder chooser. Then the
+# recovery file, decrypted with the backup key, shows the main passkey's code in the recovery code window, writes
+# nothing, and Decrypt Files with This Code… decrypts with it.
+bwin() { post_and_wait backup-window "backup-window-shows" && latest "backup-window-shows "; }
+bpress() { post_with backup-press "$1" "test-backup-press pressed=" && [ "$(latest "test-backup-press pressed=")" = yes ]; }
+bshows() { events "backup-window shown state=$1"; }
+rpress() { post_with recovery-press "$1" "test-recovery-press pressed=" && [ "$(latest "test-recovery-press pressed=")" = yes ]; }
+BACKUPKEY=$(printf '33%.0s' {1..32})
+RFNAME="FileKey recovery code.txt.filekey"
+BKDONE="visible=yes | title=Set Up a Backup Key | state=done | buttons=Show in Finder,Done | default=Done | enabled=yes | closable=yes | fits=yes | gap=20"
+defaults write "$BID" FKPasskeyReady -bool true
+mkdir -p "$W/bk/out" && cp "$W/$NAME" "$W/bk/"
+"$PS" "$LOCK_SVC" "$W/bk/$NAME" --expect "$W/bk/$NAME.filekey" > /dev/null
+wait_for 'all_freed' 3
+defaults write "$BID" FKTestBackupFolder "$W/bk/out"
+defaults write "$BID" FKTestBackupPRFHex "$BACKUPKEY"
+# The windows before each sheet answer themselves (FKTestBackupStepsAuto), but in the check of them below.
+defaults write "$BID" FKTestBackupStepsAuto -bool true
+# Its touches since $1 (a count of them): each one's screen and whether its sheet offered any passkey or just one.
+btouches() { grep -o "event backup-touch via=test-hook for=[a-z]* offered=[a-z]*" "$W/events.log" | tail -n +$(($1 + 1)) | sed 's/.*for=//; s/ offered=/:/' | tr '\n' ' '; }
+intros=$(bshows intro); dones=$(bshows done); t0=$(events "backup-touch via=")
+post_with menu-pick "Set Up a Backup Key…" "test-menu-pick found="
+wait_for '[ "$(bshows intro)" -gt $intros ]' 5; up=$?
+intro=$(bwin)
+post_and_wait menu "menu option=0"; bk_menu=$(menu_line 0)
+bpress Continue; pressed=$?
+wait_for '[ "$(bshows done)" -gt $dones ]' 10; done_up=$?
+done_window=$(bwin)
+touches=$(btouches $t0); saved_key=$(latest "backup-saved-key ")
+bpress Done
+wait_for '[ "$(latest "backup-window closed by=")" = done ]' 3; closed=$?
+check '[ $up = 0 ] && [ "$intro" = "visible=yes | title=Set Up a Backup Key | state=intro | buttons=Cancel,Continue | default=Continue | enabled=yes | closable=yes | fits=yes | gap=30 | rows=2 | symbols=2" ] && [ $pressed = 0 ] && [ $done_up = 0 ] && [ "$touches" = "main:any check:one " ] && [ "$saved_key" = "via=test-hook prf=yes key-at-save=yes" ] && [ "$done_window" = "$BKDONE" ] && [ $closed = 0 ] && only_in "$W/bk/out" "$RFNAME" && all_freed' \
+  "Set Up a Backup Key… (Recovery) says what it does, asks for the passkey, saves a new backup key (its key from the save) and asks for it once more on a sheet that offers just it, and saves FileKey recovery code.txt.filekey in the folder chosen, and nothing else; Done closes it" \
+  "up=$up intro=$intro pressed=$pressed done_up=$done_up touches=$touches saved=$saved_key done=$done_window closed=$closed out=$(ls -A "$W/bk/out" | tr '\n' '|')"
+check '[ "$bk_menu" = "Working…|Stop|-|$IDLE" ]' \
+  "...while it's underway the menu offers Stop (its windows can wait on a disk with nothing to press)" "menu=$bk_menu"
+# Each passkey sheet has a window of its own first, saying what it's for, and the backup key gets its name there: the
+# passkey to back up (Continue), the backup key (its name, then Create Backup Key) and its check (Continue).
+defaults delete "$BID" FKTestBackupStepsAuto
+rm -rf "$W/bk/out9" && mkdir -p "$W/bk/out9"
+defaults write "$BID" FKTestBackupFolder "$W/bk/out9"
+intros=$(bshows intro); ma=$(bshows main-ask); nm=$(bshows name); ca=$(bshows check-ask); dones=$(bshows done)
+post_with menu-pick "Set Up a Backup Key…" "test-menu-pick found="
+wait_for '[ "$(bshows intro)" -gt $intros ]' 5
+bpress Continue
+wait_for '[ "$(bshows main-ask)" -gt $ma ]' 5; s1=$?
+main_ask=$(bwin)
+bpress Continue
+wait_for '[ "$(bshows name)" -gt $nm ]' 5; s2=$?
+name_win=$(bwin)
+post_with backup-name "Work YubiKey" "test-backup-name typed="; named=$(latest "test-backup-name ")
+bpress "Create Backup Key"
+wait_for '[ "$(bshows check-ask)" -gt $ca ]' 5; s3=$?
+bpress Continue
+wait_for '[ "$(bshows done)" -gt $dones ]' 10; s4=$?
+bpress Done
+wait_for '[ "$(latest "backup-window closed by=")" = done ]' 3; closed=$?
+saved_as=$(logs_have "Set Up a Backup Key: saved “Work YubiKey”")
+defaults write "$BID" FKTestBackupStepsAuto -bool true
+defaults write "$BID" FKTestBackupFolder "$W/bk/out"
+check '[ $s1 = 0 ] && [ $s2 = 0 ] && [ $s3 = 0 ] && [ $s4 = 0 ] && [ $closed = 0 ] && [[ "$main_ask" == "visible=yes | title=Set Up a Backup Key | state=main-ask | buttons=Cancel,Continue | default=Continue"* ]] && [[ "$name_win" == "visible=yes | title=Set Up a Backup Key | state=name | buttons=Use Existing Passkey,Cancel,Create Backup Key | default=Create Backup Key"*"name=editable"* ]] && [ "$named" = "typed=yes value=[Work YubiKey]" ] && [ "$saved_as" = yes ] && only_in "$W/bk/out9" "$RFNAME" && all_freed' \
+  "each passkey sheet of Set Up a Backup Key… has a window of its own first, saying what it's for: the passkey to back up, then the backup key with a name box (the name it's saved under), then its check" \
+  "s=$s1$s2$s3$s4 closed=$closed main_ask=$main_ask name=$name_win named=$named saved=$saved_as"
+# A second one never replaces the first: it takes the next free name. This one has a file given, as after a first
+# lock, which the passkey opens.
+defaults write "$BID" FKTestBackupFile "$W/bk/$NAME.filekey"
+dones=$(bshows done); intros=$(bshows intro)
+post_with menu-pick "Set Up a Backup Key…" "test-menu-pick found="
+wait_for '[ "$(bshows intro)" -gt $intros ]' 5
+first_sum=$(shasum -a 256 "$W/bk/out/$RFNAME" | cut -c1-64)
+bpress Continue
+wait_for '[ "$(bshows done)" -gt $dones ]' 10; second=$?
+bpress Done
+wait_for '[ "$(latest "backup-window closed by=")" = done ]' 3
+defaults delete "$BID" FKTestBackupFile
+check '[ $second = 0 ] && only_in "$W/bk/out" "$RFNAME" "FileKey recovery code (2).txt.filekey" && [ "$(shasum -a 256 "$W/bk/out/$RFNAME" | cut -c1-64)" = "$first_sum" ]' \
+  "...a second recovery file in the same folder takes the next free name and leaves the first exactly as it was (this one with a file given, as after a first lock)"
+
+# Decrypting the recovery file with the backup key (the test key set to the backup key's for it): the main passkey's
+# code, in the recovery code window from the file, and nothing written.
+defaults write "$BID" FKTestPRFHex "$BACKUPKEY"
+froms=$(events "recovery-window shown from=file")
+"$PS" "$UNLOCK_SVC" "$W/bk/out/$RFNAME" --expect-none "$W/bk/out/FileKey recovery code.txt" --wait 4 > /dev/null; rc=$?
+wait_for '[ "$(events "recovery-window shown from=file")" -gt $froms ]' 5; shown=$?
+defaults write "$BID" FKTestPRFHex "$TESTKEY"
+wait_for 'all_freed' 3
+gate=$(rwin)
+check '[ $rc = 0 ] && [ $shown = 0 ] && [ "$gate" = "visible=yes | title=Recovery Code | state=gate | words=0 | sha=none | code=$RDISPLAY | buttons=Cancel,Show Recovery Code,Decrypt Files with This Code… | fits=yes | gap=20 | ax=0 | from=file" ] && only_in "$W/bk/out" "$RFNAME" "FileKey recovery code (2).txt.filekey"' \
+  "decrypting a recovery file with the backup key shows the code it holds (the main passkey's, by its passkey code) behind the usual warning, with Decrypt Files with This Code…, and writes nothing" \
+  "rc=$rc shown=$shown gate=$gate"
+rpress "Show Recovery Code"
+words=$(rwin)
+check '[[ "$words" == "visible=yes | title=Recovery Code | state=words | words=24 | sha=$RSHA | code=$RDISPLAY | buttons=Copy,Decrypt Files with This Code…,Done | "* ]]' \
+  "...Show Recovery Code shows the main passkey's 24 words" "words=$words"
+# Decrypt Files with This Code…: a chooser, then the files, once the code is checked against them.
+mkdir -p "$W/bk/u" && cp "$W/bk/$NAME.filekey" "$W/bk/u/"
+viafile=$(events "key via=recovery-file")
+rpress "Decrypt Files with This Code…"
+wait_for '[ "$(latest "chooser mode=")" = with-code ]' 5; chose=$?
+post_with choose-answer "$W/bk/u/$NAME.filekey" "test-choose-answer open="
+wait_for '[ -f "$W/bk/u/$NAME" ]' 5; decrypted=$?
+wait_for 'all_freed' 3
+check '[ $chose = 0 ] && [ $decrypted = 0 ] && cmp -s "$W/bk/u/$NAME" "$W/$NAME" && [ "$(events "key via=recovery-file")" = $((viafile + 1)) ] && all_freed' \
+  "...Decrypt Files with This Code… decrypts files the main passkey encrypted with that code, once it's checked against them, with no passkey sheet" \
+  "chose=$chose decrypted=$decrypted"
+drops=$(events "recovered-key-dropped")
+rpress Done
+wait_for '[ "$(events "recovered-key-dropped")" -gt $drops ]' 3; dropped=$?
+check '[ $dropped = 0 ] && [ "$(latest "recovery-window closed by=")" = done ]' \
+  "...closing the window lets go of the code"
+
+# Recovery > Decrypt with Backup Key…: the files, then the recovery file (the second chooser starts where the last
+# one was saved), then the usual sheet for the backup key (its test key, FKTestBackupPRFHex). The code in the recovery
+# file decrypts them; nothing else is written. bkdecrypt <folder>: runs it on a copy of the locked file there.
+bkdecrypt() {
+  local rf; rf=$(events "chooser mode=recovery-file")
+  rm -rf "$1" && mkdir -p "$1" && cp "$W/bk/$NAME.filekey" "$1/"
+  post_with menu-pick "Decrypt with Backup Key…" "test-menu-pick found=" || return 1
+  wait_for '[ "$(latest "chooser mode=")" = backup ]' 5 || return 1
+  post_with choose-answer "$1/$NAME.filekey" "test-choose-answer open=" || return 1
+  wait_for '[ "$(events "chooser mode=recovery-file")" -gt $rf ]' 5 || return 1
+  post_with choose-answer "$W/bk/out/$RFNAME" "test-choose-answer open=" || return 1
+}
+vias=$(events "key via=backup-key"); kf=$(events "key-failed backup_wrong_key"); itself=$(events "backup-key opens=itself")
+bkdecrypt "$W/bk/d1"; asked=$?
+wait_for '[ -f "$W/bk/d1/$NAME" ]' 5; decrypted=$?
+wait_for 'all_freed' 3
+check '[ $asked = 0 ] && [ $decrypted = 0 ] && cmp -s "$W/bk/d1/$NAME" "$W/$NAME" && [ "$(events "key via=backup-key")" = $((vias + 1)) ] && only_in "$W/bk/d1" "$NAME.filekey" "$NAME" && [ "$(defaults read "$BID" FKRecoveryFolder 2> /dev/null)" = "$W/bk/out" ] && all_freed' \
+  "Decrypt with Backup Key… (Recovery) asks for the files, then the recovery file (starting where the last was saved), then the backup key, and decrypts them with the code in that file, writing nothing else" \
+  "asked=$asked decrypted=$decrypted out=$(ls -A "$W/bk/d1" | tr '\n' '|')"
+OTHERKEY=$(printf '55%.0s' {1..32})
+defaults write "$BID" FKTestBackupPRFHex "$OTHERKEY"
+bkdecrypt "$W/bk/d2"; asked=$?
+wait_for '[ "$(events "key-failed backup_wrong_key")" -gt $kf ]' 5; refused=$?
+wait_for 'all_freed' 3
+said=$(report_has "that passkey doesn't open")
+check '[ $asked = 0 ] && [ $refused = 0 ] && [ "$said" = yes ] && only_in "$W/bk/d2" "$NAME.filekey" && all_freed' \
+  "...a passkey that opens neither the files nor the recovery file is refused, saying to use the backup key, and nothing is written" \
+  "asked=$asked refused=$refused said=$said"
+defaults write "$BID" FKTestBackupPRFHex "$TESTKEY"
+bkdecrypt "$W/bk/d3"; asked=$?
+wait_for '[ -f "$W/bk/d3/$NAME" ]' 5; decrypted=$?
+wait_for 'all_freed' 3
+check '[ $asked = 0 ] && [ $decrypted = 0 ] && cmp -s "$W/bk/d3/$NAME" "$W/$NAME" && [ "$(events "backup-key opens=itself")" = $((itself + 1)) ] && all_freed' \
+  "...and the main passkey, picked there after all, decrypts them itself" "asked=$asked decrypted=$decrypted"
+defaults write "$BID" FKTestBackupPRFHex "$BACKUPKEY"
+# No recovery file chosen (the chooser answered with nothing, as Cancel gives): no request, no passkey sheet.
+rf=$(events "chooser mode=recovery-file"); reqs=$(events "request mode=unlock origin=menu count=1 key=backup")
+rm -rf "$W/bk/d4" && mkdir -p "$W/bk/d4" && cp "$W/bk/$NAME.filekey" "$W/bk/d4/"
+post_with menu-pick "Decrypt with Backup Key…" "test-menu-pick found="
+wait_for '[ "$(latest "chooser mode=")" = backup ]' 5
+post_with choose-answer "$W/bk/d4/$NAME.filekey" "test-choose-answer open="
+wait_for '[ "$(events "chooser mode=recovery-file")" -gt $rf ]' 5; second=$?
+post_with choose-answer "" "test-choose-answer open="
+wait_for '[ "$(latest "chooser-closed mode=")" = recovery-file ]' 3; closed=$?
+sleep 0.5
+check '[ $second = 0 ] && [ $closed = 0 ] && [ "$(events "request mode=unlock origin=menu count=1 key=backup")" = $reqs ] && only_in "$W/bk/d4" "$NAME.filekey" && all_freed' \
+  "...and with no recovery file chosen there's no request and no passkey sheet" "second=$second closed=$closed"
+
+# Refusals: each stops at its own screen (Cancel and Try Again, Try Again the default), and Cancel saves nothing.
+brefused() { # brefused <state> <defaults key> <value> [<other button>]
+  local st=$1 n i w t ok=0
+  defaults write "$BID" "$2" "$3"
+  rm -rf "$W/bk/out2" && mkdir -p "$W/bk/out2"
+  defaults write "$BID" FKTestBackupFolder "$W/bk/out2"
+  n=$(bshows "$st"); i=$(bshows intro); t=$(events "backup-touch via=")
+  post_with menu-pick "Set Up a Backup Key…" "test-menu-pick found=" || ok=1
+  wait_for '[ "$(bshows intro)" -gt $i ]' 5 || ok=1
+  bpress Continue || ok=1
+  wait_for '[ "$(bshows "$st")" -gt $n ]' 10 || ok=1
+  w=$(bwin)
+  bpress Cancel || ok=1
+  wait_for '[ "$(latest "backup-window closed by=")" = cancel ]' 3 || ok=1
+  defaults delete "$BID" "$2" 2> /dev/null
+  defaults write "$BID" FKTestBackupFolder "$W/bk/out"
+  BKSEEN=$w
+  BKTOUCHES=$(( $(events "backup-touch via=") - t ))
+  [ $ok = 0 ] && [ "$w" = "visible=yes | title=Set Up a Backup Key | state=$st | buttons=Cancel,${4:-Try Again} | default=${4:-Try Again} | enabled=yes | closable=yes | fits=yes | gap=20" ] && [ -z "$(ls -A "$W/bk/out2")" ] && all_freed
+}
+# Each runs first and its result is checked after, so the line printed with a failure is that case's own.
+BKSEEN=""; BKTOUCHES=""
+brefused same FKTestBackupPRFHex "$TESTKEY"; r=$?
+check '[ $r = 0 ]' "the same passkey twice is refused as a backup key" "$BKSEEN"
+defaults write "$BID" FKTestBackupPRFHex "$BACKUPKEY"
+brefused main-wrong FKTestBackupFile "$W/bk/out/$RFNAME"; r=$?
+check '[ $r = 0 ]' "a passkey that doesn't open the file given (after a first lock) is refused as the one to back up" "$BKSEEN"
+# The passkey to back up is never a backup key FileKey made (FKTestKeyIDHex: the test key answers as that one).
+# Answering from a phone, it isn't noted as where the person's own passkey is.
+BKID=$(printf '%s' "$BACKUPKEY" | xxd -r -p | shasum -a 256 | cut -c1-32)
+defaults write "$BID" FKTestKeyVia -string "phone or tablet (QR)"
+brefused main-is-backup FKTestKeyIDHex "$BKID"; r=$?
+defaults delete "$BID" FKTestKeyVia
+noted=$(defaults read "$BID" FKPasskeyElsewhere 2> /dev/null)
+check '[ $r = 0 ] && [ -z "$noted" ] && [[ "$(defaults read "$BID" FKBackupKeyIDs 2> /dev/null)" == *"$BKID"* ]]' \
+  "the passkey to back up is never a backup key FileKey made: one answering as such is refused, and where it answered from isn't noted as the person's own passkey" "$BKSEEN noted=$noted"
+# A backup key's save that answers with the very passkey being backed up is refused, and its ID isn't remembered as a
+# backup key's (it would turn the person's own passkey away next time).
+SAMEKEY=$(printf '66%.0s' {1..32}); SAMEID=$(printf '%s' "$SAMEKEY" | xxd -r -p | shasum -a 256 | cut -c1-32)
+defaults write "$BID" FKTestBackupPRFHex "$SAMEKEY"
+brefused inconsistent FKTestKeyIDHex "$SAMEID"; r=$?
+defaults write "$BID" FKTestBackupPRFHex "$BACKUPKEY"
+check '[ $r = 0 ] && [[ "$(defaults read "$BID" FKBackupKeyIDs 2> /dev/null)" != *"$SAMEID"* ]]' \
+  "a backup key's save that answers as the passkey being backed up is refused, and isn't remembered as a backup key" "$BKSEEN"
+# A security key is taken as the backup key (FileKey asks it itself, over USB), and its check asks that security key
+# alone. The backup key answering from a security key says nothing about where the person's own passkey is: no
+# FKPasskeyElsewhere note from it.
+defaults write "$BID" FKTestBackupVia -string "security key"
+rm -rf "$W/bk/out7" && mkdir -p "$W/bk/out7"
+defaults write "$BID" FKTestBackupFolder "$W/bk/out7"
+intros=$(bshows intro); dones=$(bshows done); t0=$(events "backup-touch via=")
+post_with menu-pick "Set Up a Backup Key…" "test-menu-pick found="
+wait_for '[ "$(bshows intro)" -gt $intros ]' 5
+bpress Continue
+wait_for '[ "$(bshows done)" -gt $dones ]' 10; done_up=$?
+touches=$(btouches $t0)
+bpress Done
+wait_for '[ "$(latest "backup-window closed by=")" = done ]' 3; closed=$?
+defaults write "$BID" FKTestBackupFolder "$W/bk/out"
+noted=$(defaults read "$BID" FKPasskeyElsewhere 2> /dev/null)
+check '[ $done_up = 0 ] && [ "$touches" = "main:any check:key " ] && [ $closed = 0 ] && only_in "$W/bk/out7" "$RFNAME" && all_freed && [ -z "$noted" ]' \
+  "a security key is taken as the backup key, its check asks that security key alone, and it says nothing of where the person's own passkey is" \
+  "done_up=$done_up touches=$touches closed=$closed noted=$noted"
+# ...and one whose save gives no key (some only give it at a sign-in) gets it from a sheet for that security key alone.
+rm -rf "$W/bk/out8" && mkdir -p "$W/bk/out8"
+defaults write "$BID" FKTestBackupFolder "$W/bk/out8"
+defaults write "$BID" FKTestBackupCreateResult no-key-at-save
+intros=$(bshows intro); dones=$(bshows done); t0=$(events "backup-touch via=")
+post_with menu-pick "Set Up a Backup Key…" "test-menu-pick found="
+wait_for '[ "$(bshows intro)" -gt $intros ]' 5
+bpress Continue
+wait_for '[ "$(bshows done)" -gt $dones ]' 10; done_up=$?
+touches=$(btouches $t0)
+bpress Done
+wait_for '[ "$(latest "backup-window closed by=")" = done ]' 3; closed=$?
+defaults delete "$BID" FKTestBackupCreateResult; defaults delete "$BID" FKTestBackupVia
+defaults write "$BID" FKTestBackupFolder "$W/bk/out"
+check '[ $done_up = 0 ] && [ "$touches" = "main:any spare:key check:key " ] && [ $closed = 0 ] && only_in "$W/bk/out8" "$RFNAME" && all_freed' \
+  "...and a security key whose save gives no key gets it from a sheet for that security key alone, then the check" \
+  "done_up=$done_up touches=$touches closed=$closed"
+CHECKKEY=$(printf '44%.0s' {1..32})
+brefused answered-differently FKTestBackupCheckPRFHex "$CHECKKEY"; r=$?
+check '[ $r = 0 ]' "a backup key that answers differently the second time is refused, and the recovery file isn't saved" "$BKSEEN"
+# A passkey already there (Use Existing Passkey) that's then refused, and the setup cancelled, isn't remembered as a
+# backup key: it may be one someone encrypts with.
+EXISTKEY=$(printf '77%.0s' {1..32}); EXISTID=$(printf '%s' "$EXISTKEY" | xxd -r -p | shasum -a 256 | cut -c1-32)
+defaults write "$BID" FKTestBackupUseExisting -bool true
+defaults write "$BID" FKTestBackupPRFHex "$EXISTKEY"
+brefused answered-differently FKTestBackupCheckPRFHex "$CHECKKEY"; r=$?
+defaults delete "$BID" FKTestBackupUseExisting
+defaults write "$BID" FKTestBackupPRFHex "$BACKUPKEY"
+check '[ $r = 0 ] && [[ "$(defaults read "$BID" FKBackupKeyIDs 2> /dev/null)" != *"$EXISTID"* ]]' \
+  "...and a passkey already there, taken with Use Existing Passkey and then refused, isn't remembered as a backup key once the setup is cancelled" "$BKSEEN"
+brefused other-passkey FKTestBackupCheckID other; r=$?
+check '[ $r = 0 ]' "...as is a second answer from a different passkey" "$BKSEEN"
+# Use Existing Passkey on the backup key's window: no save, just a sign-in with a passkey already there (the usual
+# sheet), then its check; nothing is left behind.
+rm -rf "$W/bk/out10" && mkdir -p "$W/bk/out10"
+defaults write "$BID" FKTestBackupFolder "$W/bk/out10"
+defaults write "$BID" FKTestBackupUseExisting -bool true
+intros=$(bshows intro); dones=$(bshows done); t0=$(events "backup-touch via="); sv=$(events "backup-saved-key "); lf=$(events "backup-left")
+post_with menu-pick "Set Up a Backup Key…" "test-menu-pick found="
+wait_for '[ "$(bshows intro)" -gt $intros ]' 5
+bpress Continue
+wait_for '[ "$(bshows done)" -gt $dones ]' 10; done_up=$?
+touches=$(btouches $t0)
+bpress Done
+wait_for '[ "$(latest "backup-window closed by=")" = done ]' 3; closed=$?
+defaults delete "$BID" FKTestBackupUseExisting
+defaults write "$BID" FKTestBackupFolder "$W/bk/out"
+check '[ $done_up = 0 ] && [ "$touches" = "main:any existing:any check:one " ] && [ "$(events "backup-saved-key ")" = $sv ] && [ "$(events "backup-left")" = $lf ] && [ $closed = 0 ] && only_in "$W/bk/out10" "$RFNAME" && all_freed' \
+  "Use Existing Passkey on the backup key's window takes a passkey already there (the usual sheet), saves none, then checks it as any backup key" \
+  "done_up=$done_up touches=$touches closed=$closed"
+# The backup key's save: a no on its sheet asks to try again, and one saved where FileKey gets no key is refused.
+brefused said-no FKTestBackupCreateResult cancel; r=$?
+check '[ $r = 0 ]' "a no on the backup key's save sheet asks whether to try again, and nothing is saved" "$BKSEEN"
+brefused no-key FKTestBackupCreateResult no-prf; r=$?
+check '[ $r = 0 ]' "a backup key saved where FileKey gets no key from it is refused, and nothing is saved" "$BKSEEN"
+# A save that gives no key (a phone may not): a sign-in that offers just the backup key gets it, then the check.
+rm -rf "$W/bk/out4" && mkdir -p "$W/bk/out4"
+defaults write "$BID" FKTestBackupFolder "$W/bk/out4"
+defaults write "$BID" FKTestBackupCreateResult no-key-at-save
+intros=$(bshows intro); dones=$(bshows done); t0=$(events "backup-touch via=")
+post_with menu-pick "Set Up a Backup Key…" "test-menu-pick found="
+wait_for '[ "$(bshows intro)" -gt $intros ]' 5
+bpress Continue
+wait_for '[ "$(bshows done)" -gt $dones ]' 10; done_up=$?
+touches=$(btouches $t0); saved_key=$(latest "backup-saved-key ")
+bpress Done
+wait_for '[ "$(latest "backup-window closed by=")" = done ]' 3; closed=$?
+defaults delete "$BID" FKTestBackupCreateResult
+defaults write "$BID" FKTestBackupFolder "$W/bk/out"
+check '[ $done_up = 0 ] && [ "$touches" = "main:any spare:one check:one " ] && [ "$saved_key" = "via=test-hook prf=yes key-at-save=no" ] && [ $closed = 0 ] && only_in "$W/bk/out4" "$RFNAME" && all_freed' \
+  "...one whose save gives no key (a phone may not) gets it from a sheet that offers just it, then the check, and the recovery file is saved" \
+  "done_up=$done_up touches=$touches saved=$saved_key closed=$closed out=$(ls -A "$W/bk/out4" | tr '\n' '|')"
+defaults write "$BID" FKTestBackupCreateResult no-key-at-save
+brefused other-passkey FKTestBackupUseID other; r=$?
+defaults delete "$BID" FKTestBackupCreateResult
+check '[ $r = 0 ]' "...and so is the backup key's own sign-in answering as another passkey, when its save gave no key" "$BKSEEN"
+# Try Again after a refusal: once the backup key is saved it's used again, unless it turned out to be the main
+# passkey. bretry <state> <defaults key> <value> <what puts it right before Try Again>
+bretry() {
+  local st=$1 n i d sv t lf ok=0
+  defaults write "$BID" "$2" "$3"
+  rm -rf "$W/bk/out5" && mkdir -p "$W/bk/out5"
+  defaults write "$BID" FKTestBackupFolder "$W/bk/out5"
+  n=$(bshows "$st"); i=$(bshows intro); d=$(bshows done); sv=$(events "backup-saved-key "); t=$(events "backup-touch via="); lf=$(events "backup-left")
+  post_with menu-pick "Set Up a Backup Key…" "test-menu-pick found=" || ok=1
+  wait_for '[ "$(bshows intro)" -gt $i ]' 5 || ok=1
+  bpress Continue || ok=1
+  wait_for '[ "$(bshows "$st")" -gt $n ]' 10 || ok=1
+  eval "$4"
+  bpress "Try Again" || ok=1
+  wait_for '[ "$(bshows done)" -gt $d ]' 10 || ok=1
+  BKRETRY="saves=$(( $(events "backup-saved-key ") - sv )) left=$(( $(events "backup-left") - lf )) touches=$(btouches $t)"
+  bpress Done || ok=1
+  wait_for '[ "$(latest "backup-window closed by=")" = done ]' 3 || ok=1
+  defaults write "$BID" FKTestBackupFolder "$W/bk/out"
+  [ $ok = 0 ] && only_in "$W/bk/out5" "$RFNAME" && all_freed
+}
+BKRETRY=""
+bretry answered-differently FKTestBackupCheckPRFHex "$CHECKKEY" 'defaults delete "$BID" FKTestBackupCheckPRFHex'; r=$?
+check '[ $r = 0 ] && [ "$BKRETRY" = "saves=1 left=0 touches=main:any check:one spare:one check:one " ]' \
+  "Try Again once the backup key is saved uses it again, on a sheet that offers just it, rather than saving another" "$BKRETRY"
+bretry same FKTestBackupPRFHex "$TESTKEY" 'defaults write "$BID" FKTestBackupPRFHex "$BACKUPKEY"'; r=$?
+check '[ $r = 0 ] && [ "$BKRETRY" = "saves=2 left=1 touches=main:any check:one " ]' \
+  "...but Try Again after one that turned out to be the main passkey saves a new one, and the Logs say the first may be left" "$BKRETRY"
+# Stop while the backup key's save sheet waits: nothing is saved, and the Logs say a backup key may be left behind.
+rm -rf "$W/bk/out6" && mkdir -p "$W/bk/out6"
+defaults write "$BID" FKTestBackupFolder "$W/bk/out6"
+defaults write "$BID" FKTestKeyHold -bool true
+i=$(bshows intro); m=$(bshows main); sv=$(bshows save); lf=$(events "backup-left")
+post_with menu-pick "Set Up a Backup Key…" "test-menu-pick found="
+wait_for '[ "$(bshows intro)" -gt $i ]' 5
+bpress Continue
+wait_for '[ "$(bshows main)" -gt $m ]' 5
+post_and_wait key-release "test-key-released"
+wait_for '[ "$(bshows save)" -gt $sv ]' 5; held=$?
+post_with menu-pick "Stop" "test-menu-pick found="
+wait_for '[ "$(latest "backup-window closed by=")" = stop ]' 3; stopped=$?
+defaults delete "$BID" FKTestKeyHold
+defaults write "$BID" FKTestBackupFolder "$W/bk/out"
+wait_for 'all_freed' 3
+left=$(logs_have "Set Up a Backup Key didn't use “FileKey Backup · ")
+check '[ $held = 0 ] && [ $stopped = 0 ] && [ -z "$(ls -A "$W/bk/out6")" ] && [ "$(events "backup-left")" = $((lf + 1)) ] && [ "$left" = yes ] && all_freed' \
+  "Stop while the backup key's save sheet waits closes the window and saves nothing, and the Logs say a backup key may be left in the password manager" \
+  "held=$held stopped=$stopped left=$left"
+brefused folder-refused FKTestNoClone 1 "Choose Another Folder…"; r=$?
+check '[ $r = 0 ] && [ "$BKTOUCHES" = 0 ]' \
+  "a folder on a disk where FileKey can't write with no name and name it without risk of replacing a file is refused before any passkey is asked for" "$BKSEEN touches=$BKTOUCHES"
+
+# Stop in the menu while it waits for a touch closes its window and saves nothing.
+rm -rf "$W/bk/out3" && mkdir -p "$W/bk/out3"
+defaults write "$BID" FKTestBackupFolder "$W/bk/out3"
+defaults write "$BID" FKTestKeyHold -bool true
+i=$(bshows intro); m=$(bshows main)
+post_with menu-pick "Set Up a Backup Key…" "test-menu-pick found="
+wait_for '[ "$(bshows intro)" -gt $i ]' 5
+bpress Continue
+wait_for '[ "$(bshows main)" -gt $m ]' 5; held=$?
+post_with menu-pick "Stop" "test-menu-pick found="
+wait_for '[ "$(latest "backup-window closed by=")" = stop ]' 3; stopped=$?
+defaults delete "$BID" FKTestKeyHold
+wait_for 'all_freed' 3
+check '[ $held = 0 ] && [ $stopped = 0 ] && [ -z "$(ls -A "$W/bk/out3")" ] && all_freed' \
+  "Stop in the menu while Set Up a Backup Key… waits for a touch closes its window and saves nothing" "held=$held stopped=$stopped"
+
+# The first screen is up before its steps ask for it (here they start 1.5 s late): an answer then is kept for them.
+# bearly <button or -> <1 to close the window after>: what was kept and used meanwhile, how many folder choosers came
+# (answered with Cancel here: "-"), how it closed, how often the first screen came up, and whether the window is up.
+bearly() {
+  local i f k u
+  i=$(bshows intro); f=$(bshows choose-folder); k=$(events "backup-window early kept="); u=$(events "backup-window early used=")
+  post_with menu-pick "Set Up a Backup Key…" "test-menu-pick found="
+  wait_for '[ "$(bshows intro)" -gt $i ]' 5
+  [ "$1" = - ] || bpress "$1"
+  [ "$2" = 1 ] && post_and_wait backup-close "test-backup-close closed="
+  wait_for '[ "$(events "backup-window early used=")" -gt $u ]' 5
+  sleep 0.5
+  echo "kept=$(grep -o "event backup-window early kept=[a-z]*" "$W/events.log" | tail -n +$((k + 1)) | sed 's/.*=//' | tr '\n' ',')" \
+    "used=$(grep -o "event backup-window early used=[a-z]*" "$W/events.log" | tail -n +$((u + 1)) | sed 's/.*=//' | tr '\n' ',')" \
+    "folders=$(( $(bshows choose-folder) - f )) closed=$(latest "backup-window closed by=") intros=$(( $(bshows intro) - i ))" \
+    "$(bwin | sed 's/ |.*//')"
+}
+defaults write "$BID" FKTestBackupAskDelayMs -int 1500
+defaults write "$BID" FKTestBackupFolder -string -
+go_on=$(bearly Continue 0); called_off=$(bearly Cancel 0); shut=$(bearly - 1); go_then_shut=$(bearly Continue 1)
+defaults delete "$BID" FKTestBackupAskDelayMs
+check '[ "$go_on" = "kept=ok, used=ok, folders=1 closed=cancel intros=1 visible=no" ] && [ "$called_off" = "kept=cancel, used=cancel, folders=0 closed=cancel intros=1 visible=no" ] && [ -z "$(ls -A "$W/bk/out3")" ]' \
+  "a press on Set Up a Backup Key…'s first screen before its steps ask for it still counts: Continue goes on to choosing a folder, Cancel ends it" \
+  "continue: $go_on / cancel: $called_off"
+check '[ "$shut" = "kept=cancel, used=cancel, folders=0 closed=close intros=1 visible=no" ] && [ "$go_then_shut" = "kept=ok,cancel, used=cancel, folders=0 closed=close intros=1 visible=no" ]' \
+  "...and the close button then ends it, Continue pressed before or not, and nothing puts the window up again" \
+  "close: $shut / continue, close: $go_then_shut"
+for k in FKTestBackupFile FKTestBackupFolder FKTestBackupPRFHex FKTestBackupStepsAuto; do defaults delete "$BID" "$k" 2> /dev/null; done
+
+echo "== security keys: the line under the passkey sheet, and the setup window's words"
+# With one security key plugged in (FKTestKeyPlugged stands in for it), FileKey watches the key alongside Apple's sheet,
+# which says nothing of keys: a line of FileKey's own under the sheet says the key can be touched instead. It's there
+# while the sheet is, just under it, and gone with it. The sheet is held (FKTestKeyHold) to look at it.
+mkdir -p "$W/sk1" "$W/sk2" "$W/sk3" && cp "$W/$NAME" "$W/sk1/" && cp "$W/$NAME" "$W/sk2/" && cp "$W/$NAME" "$W/sk3/"
+defaults write "$BID" FKPasskeyReady -bool true
+defaults write "$BID" FKPasskeyElsewhere -bool true
+defaults write "$BID" FKTestKeyPlugged -bool true
+defaults write "$BID" FKTestKeyHold -bool true
+hints=$(events "security-key-hint shown"); gones=$(events "security-key-hint gone")
+"$PS" "$LOCK_SVC" "$W/sk1/$NAME" --expect "$W/sk1/$NAME.filekey" --wait 20 > /dev/null &
+P1=$!
+wait_for '[ "$(events "security-key-hint shown")" -gt $hints ]' 5; shown=$?
+sleep 0.3
+post_and_wait security-key-hint "security-key-hint where="; where=$(latest "security-key-hint where=")
+post_and_wait key-release "test-key-released"
+wait "$P1"; rc=$?
+wait_for '[ "$(events "security-key-hint gone")" -gt $gones ]' 3; gone=$?
+wait_for 'all_freed' 3
+check '[ $shown = 0 ] && [ "$where" = below ] && [ $rc = 0 ] && [ $gone = 0 ] && [ -e "$W/sk1/$NAME.filekey" ]' \
+  "with a security key plugged in, \"Or touch your security key.\" shows just under the passkey sheet, and goes with it" \
+  "shown=$shown where=$where rc=$rc gone=$gone"
+# No key plugged in: no line.
+defaults delete "$BID" FKTestKeyPlugged
+hints=$(events "security-key-hint shown"); sheets=$(events "test-sheet up")
+"$PS" "$LOCK_SVC" "$W/sk2/$NAME" --expect "$W/sk2/$NAME.filekey" --wait 20 > /dev/null &
+P1=$!
+wait_for '[ "$(events "test-sheet up")" -gt $sheets ]' 5
+sleep 0.5
+post_and_wait key-release "test-key-released"
+wait "$P1"; rc=$?
+wait_for 'all_freed' 3
+check '[ $rc = 0 ] && [ "$(events "security-key-hint shown")" = $hints ] && [ -e "$W/sk2/$NAME.filekey" ]' \
+  "...and with none plugged in, no line" "rc=$rc hints=$(( $(events "security-key-hint shown") - hints ))"
+# The setup window, with a key plugged in: Use Existing Passkey says the key can be touched, and the line shows under
+# the sheet that comes down from the window too.
+defaults write "$BID" FKTestKeyPlugged -bool true
+defaults write "$BID" FKPasskeyReady -bool false
+defaults delete "$BID" FKPasskeyElsewhere
+hints=$(events "security-key-hint shown"); chooses=$(shows choose); existings=$(shows existing)
+"$PS" "$LOCK_SVC" "$W/sk3/$NAME" --expect "$W/sk3/$NAME.filekey" --wait 20 > /dev/null &
+P1=$!
+wait_for '[ "$(shows choose)" -gt $chooses ]' 5
+spress "Use Existing Passkey"; pressed=$?
+wait_for '[ "$(shows existing)" -gt $existings ]' 5
+wait_for '[ "$(events "security-key-hint shown")" -gt $hints ]' 5; shown=$?
+said=$(swin "or touch your security key")
+sleep 0.3
+post_and_wait security-key-hint "security-key-hint where="; where=$(latest "security-key-hint where=")
+post_and_wait key-release "test-key-released"
+wait "$P1"; rc=$?
+wait_for 'all_freed' 3
+defaults delete "$BID" FKTestKeyPlugged; defaults delete "$BID" FKTestKeyHold
+check '[ $pressed = 0 ] && [ "${said##*| mentions=}" = yes ] && [ $shown = 0 ] && [ "$where" = below ] && [ $rc = 0 ] && [ -e "$W/sk3/$NAME.filekey" ]' \
+  "...and the setup window's Use Existing Passkey says \"or touch your security key\", with the line under its sheet too" \
+  "pressed=$pressed said=$said shown=$shown where=$where rc=$rc"
+defaults write "$BID" FKPasskeyReady -bool true
 
 echo "== stopping work in progress"
 mkdir -p "$W/big" && head -c 20000000 /dev/urandom > "$W/big/big.bin"
@@ -2385,7 +3015,7 @@ echo "== the welcome window on the first launch"
 defaults delete "$BID" FKTestSlowMs > /dev/null 2>&1
 welcomed_set() { [ "$(defaults read "$BID" FKWelcomed 2> /dev/null)" = 1 ]; }
 wwin() { if [ -n "${1:-}" ]; then post_with welcome-window "$1" "welcome-window-shows"; else post_and_wait welcome-window "welcome-window-shows"; fi; latest "welcome-window-shows "; }
-WELCOME="visible=yes | title=Welcome to FileKey | state=welcome | buttons=Continue | default=Continue | enabled=yes | closable=yes | fits=yes | gap=30 | rows=3 | symbols=3"
+WELCOME="visible=yes | title=Welcome to FileKey | state=welcome | buttons=Let's Go | default=Let's Go | enabled=yes | closable=yes | fits=yes | gap=30 | rows=3 | symbols=3"
 # Quit FileKey and launch it again, in the background, as on a first launch (the note cleared first, unless $1 is
 # "again"); with a file in $2, open that as it launches, as a double-click on the file does. Waits for the launch.
 first_launch() {
@@ -2418,10 +3048,10 @@ used=no; [ "$(idle_s)" -lt $((SECONDS - began)) ] && used=yes
 check '[ "${now%% | title=*}" = "visible=yes" ] && [ "$(events "logs-window shown")" = $logs ] && { [ $front = 0 ] || [ $used = yes ]; }' \
   "...opening FileKey again while it's up brings it forward with the keyboard, not the Logs window" \
   "now=$now front=$front used=$used front_app=$(front_app)"
-# Continue closes it, and the app that was in front before FileKey came forward gets the keyboard back. A click in
+# Let's Go closes it, and the app that was in front before FileKey came forward gets the keyboard back. A click in
 # another app meanwhile takes the keyboard there instead; then FileKey not keeping it is all that can be checked.
 backs=$(events "front handed-back ok=yes")
-post_with welcome-press "Continue" "test-welcome-press pressed="; pressed=$(latest "test-welcome-press pressed=")
+post_with welcome-press "Let's Go" "test-welcome-press pressed="; pressed=$(latest "test-welcome-press pressed=")
 wait_for '[ "$(latest "welcome-window closed by=")" = ok ]' 3; closed=$?
 wait_for '[ "$(events "front handed-back ok=yes")" -gt $backs ]' 2; handed=$?
 wait_for 'front_is "$COVER_BID"' 3; returned=$?
@@ -2429,7 +3059,7 @@ after=$(wwin)
 BACK_OK='[ $covered = 0 ] && [ $handed = 0 ] && [ $returned = 0 ]'
 used=no; [ "$(idle_s)" -lt $((SECONDS - began)) ] && used=yes
 check '[ "$pressed" = yes ] && [ $closed = 0 ] && [ "${after%% | title=*}" = "visible=no" ] && { eval "$BACK_OK" || { [ $used = yes ] && ! in_front; }; }' \
-  "...and Continue closes it and gives the keyboard back to the app that was in front before" \
+  "...and pressing Let's Go closes it and gives the keyboard back to the app that was in front before" \
   "pressed=$pressed closed=$closed after=$after covered=$covered handed=$handed returned=$returned used=$used front=$(front_app)"
 if [ $used = yes ] && ! eval "$BACK_OK"; then skip "the Mac was in use, so only FileKey not keeping the keyboard was checked"; fi
 pkill -x FileKeyTestCover

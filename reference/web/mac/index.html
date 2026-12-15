@@ -254,7 +254,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 		<a class="btn btn-ghost" href="/web/"><svg aria-hidden="true"><use href="#i-globe"/></svg>Use in Browser</a>
 	</div>
 	<!-- release: version -->
-	<p class="meta rise" style="--i:4">Free <span class="dot" aria-hidden="true">&middot;</span> Version 1.1.1 <span class="dot" aria-hidden="true">&middot;</span> macOS 15 or later</p>
+	<p class="meta rise" style="--i:4">Free <span class="dot" aria-hidden="true">&middot;</span> Version 1.2 <span class="dot" aria-hidden="true">&middot;</span> macOS 15 or later</p>
 </section>
 
 <div class="film wrap rise" style="--i:5">
@@ -290,7 +290,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 		<details class="q"><summary>Can I encrypt a folder?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
 			<p>Yes. A folder becomes one .filekey file, and decrypting it gives you the folder back. Apps and photo libraries can't be encrypted yet.</p></details>
 		<details class="q"><summary>What if I lose my passkey?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
-			<p>Save your recovery code now. Click the lock in your menu bar and choose Recovery Codes, then Show Recovery Code. If you ever lose your passkey, choose Decrypt with Recovery Code from the same menu.</p></details>
+			<p>Save your recovery code now. Click the lock in your menu bar and choose Recovery, then Show Recovery Code. If you ever lose your passkey, choose Decrypt with Recovery Code from the same menu.</p></details>
 		<details class="q"><summary>How do I update?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
 			<p>Click the lock in your menu bar and choose Check for Updates. If there's a new version, click Install, and FileKey reopens when it's done. If you see Download instead, quit FileKey, download the new version here, and drag it into Applications to replace the old one.</p></details>
 		<details class="q"><summary>Do my files leave my Mac?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
@@ -303,6 +303,12 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 	<div>
 		<!-- release: a new version's changes go at the top -->
 		<dl class="facts">
+			<div><dt>1.2</dt><dd><ul class="changes">
+				<li>Works with USB security keys like YubiKey 5 or Bio: plug yours in and touch it when FileKey asks for your passkey.</li>
+				<li>Set up a backup key and recovery file from the Recovery menu, so you can still decrypt your files if you lose your passkey.</li>
+				<li>When you encrypt on a Mac without your passkey, FileKey now walks you through setting one up.</li>
+				<li>No more gray box behind the passkey window on macOS 26.</li>
+			</ul></dd></div>
 			<div><dt>1.1.1</dt><dd><ul class="changes">
 				<li>Switched "lock" and "unlock" verbiage with "encrypt" and "decrypt" for clarity.</li>
 			</ul></dd></div>
@@ -320,10 +326,10 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 	<div>
 		<!-- release: version and build, size, SHA-256 -->
 		<dl class="facts">
-			<div><dt>Version</dt><dd>1.1.1 (20261204.0855)</dd></div>
+			<div><dt>Version</dt><dd>1.2 (20261215.0808)</dd></div>
 			<div><dt>Requires</dt><dd>macOS 15 or later, on Apple silicon or Intel</dd></div>
-			<div><dt>File</dt><dd>FileKey.dmg, 1.9 MB</dd></div>
-			<div><dt>SHA-256</dt><dd><code class="sha">97f9ce8c48f94420d1e22f23712c3c6c0c58be0115d4562308bd48a2b0841a63</code></dd></div>
+			<div><dt>File</dt><dd>FileKey.dmg, 2.6 MB</dd></div>
+			<div><dt>SHA-256</dt><dd><code class="sha">922ef838a9db5c0955832aa1b64e39a6a3c4ce0b674f3a2adfa023808b8ee485</code></dd></div>
 		</dl>
 		<p class="note">To check your copy, run this in Terminal and compare the result with the SHA-256 above. FileKey is notarized by Apple.</p>
 		<pre class="cmd"><code>shasum -a 256 ~/Downloads/FileKey.dmg</code></pre>

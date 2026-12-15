@@ -1,5 +1,5 @@
 // Menu bar agent: status item, Finder Services, double-click to unlock, the progress window, the Logs window,
-// Recovery Codes (showing the code, and unlocking with one), Check for Updates, Contact Us, Open at Login, and the
+// Recovery (showing the code, and unlocking with one), Check for Updates, Contact Us, Open at Login, and the
 // passkey match check (Option-click the menu bar icon). Nothing stays unlocked: every lock and unlock asks for the
 // passkey (or, for Decrypt with Recovery Code…, the code), does its work, and lets go of the key when the work ends.
 import AppKit
@@ -8,6 +8,7 @@ import AuthenticationServices // the test build's stand-in plays Apple's sheet f
 #endif
 import CryptoKit
 import os
+import UniformTypeIdentifiers
 
 /// What a request does to its files. The raw value names it in events and logs for tests; the windows call it
 /// `verb` (FileKey's files are encrypted and decrypted).
@@ -41,9 +42,9 @@ enum Origin: String {
     }
 }
 
-/// Where a request's key comes from: the passkey, as a rule, or a recovery code typed in for Decrypt with
-/// Recovery Code….
-enum KeySource { case passkey, recoveryCode }
+/// Where a request's key comes from: the passkey, as a rule, a recovery code typed in for Decrypt with Recovery
+/// Code…, or for Decrypt with Backup Key…, the code in a recovery file that the backup key opens.
+enum KeySource { case passkey, recoveryCode, backupKey }
 
 /// One request's batch of files. A stop (or quitting) cancels it at the next chunk.
 @MainActor
@@ -81,6 +82,19 @@ final class Job {
     /// Its place in line for the passkey sheet, taken as it arrived (`takePlace`). A request with a recovery code
     /// has none: it has no sheet.
     var place: Int?
+    /// Decrypt Files with This Code…: the code a recovery file held, already known, so no window asks for it, and
+    /// the recovery code window's showing it was for (`recoverySession`), which must still be open for the files'
+    /// check to count.
+    var preset: Identity?
+    var presetSession = 0
+    /// Decrypt with Backup Key…: the recovery file chosen, whose code the backup key's answer opens.
+    var recoveryFile: URL?
+    /// Where the key it got came from, when that isn't `keySource`: Decrypt with Backup Key… with a passkey that
+    /// opened the files itself.
+    var keyUsed: KeySource?
+    /// The first file this request locked, for the setup window's Set Up a Backup Key… after a first lock (the main
+    /// passkey must open it).
+    var firstLocked: URL?
 
     init(mode: Mode, keySource: KeySource) {
         self.mode = mode
@@ -133,6 +147,8 @@ struct Outcome: Sendable {
     var quarantined = true
     var isFolder = false
     var zipReason: (String, FileOps.ZipReason)?
+    /// A recovery file: the code it holds, shown in a window instead of saved (nothing was written).
+    var recovery: RecoveryFileContents?
 }
 
 /// One request's key. Only that request's work holds it, so it goes when the work ends: the identity
@@ -185,6 +201,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let welcomeWindow = PasskeySetupWindow()
     /// The setup window holds the passkey step: waiting for a press, or with a passkey sheet on it.
     private var setupHoldsKey = false
+    /// Recovery > Set Up a Backup Key… (`setUpBackupKey`): a window of its own, made like the setup window.
+    let backupWindow = PasskeySetupWindow()
+    /// It holds the passkey step (as `setupHoldsKey`), it's underway (from the pick until it ends), the stop for its
+    /// last write, and the chooser on it, if one is up.
+    private var backupHoldsKey = false
+    private var backupPending = false
+    private var backupCancel: CancelFlag?
+    private var backupPanel: NSOpenPanel?
+    /// The code a recovery file held, while the recovery code window shows it, for Decrypt Files with This Code….
+    /// It goes when the window closes. Each showing of the window gets a number, so a check that ends after the
+    /// window closed (or showed another code) counts for nothing, and neither does a chooser opened for an earlier one.
+    private var recoveredKey: RequestKey?
+    private var recoverySession = 0
     /// Whose the setup window is: each setup (a first lock's, or Create Passkey…) gets a number of its own, and
     /// the window is no one's (0) once it closes. What an earlier setup left running (a stopped lock still
     /// finishing, its last screen on its way) never puts its screen over a later one's, or reopens the window.
@@ -342,7 +371,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // from). Not when another passkey's code takes its place, whose sheet wants FileKey in front, nor for
             // sleep, a screen lock or quitting.
             if ["done", "cancel", "close"].contains(how) { self.handBackFront() }
+            // A recovery file's code goes with its window, and so do a chooser opened for it and its checks still
+            // running (they stop and let go of the code); a decrypt already working keeps its own key until it ends.
+            let closedSession = self.recoverySession
+            self.recoverySession += 1
+            self.recoveredKey = nil
+            if let open = self.chooser, open.purpose == .withCode {
+                self.chooser = nil
+                open.panel.cancel(nil)
+            }
+            for job in self.jobs.values where job.preset != nil && job.presetSession == closedSession && job.state != .working {
+                job.cancel.cancel()
+                job.preset = nil
+            }
         }
+        recoveryWindow.decryptWithCode = { [weak self] in self?.chooseFilesWithRecoveredCode() }
         recoveryWindow.revealed = { [weak self] in self?.event("recovery-revealed") }
         recoveryWindow.copy = { [weak self] words in self?.copyRecoveryCode(words) }
         recoveryEntry.closed = { [weak self] how in self?.event("recovery-entry closed by=\(how)") }
@@ -353,6 +396,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         // Gone from the screen: the keyboard goes back to the app before, if nothing else of FileKey's is up.
         setupWindow.away = { [weak self] in self?.handBackFront() }
+        backupWindow.shownState = { [weak self] state in self?.event("backup-window shown state=\(state)") }
+        backupWindow.closed = { [weak self] how in self?.event("backup-window closed by=\(how)") }
+        backupWindow.earlyAnswer = { [weak self] what in self?.event("backup-window early \(what)") }
+        backupWindow.away = { [weak self] in self?.handBackFront() }
         welcomeWindow.shownState = { [weak self] state in self?.event("welcome-window shown state=\(state)") }
         welcomeWindow.closed = { [weak self] how in
             guard let self else { return }
@@ -419,7 +466,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(testProgressStop), name: NSNotification.Name("app.filekey.mac.test.progress-stop"), object: nil, suspensionBehavior: .deliverImmediately)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(testScreenLocked), name: NSNotification.Name("app.filekey.mac.test.screen-locked"), object: nil, suspensionBehavior: .deliverImmediately)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(testSleep), name: NSNotification.Name("app.filekey.mac.test.sleep"), object: nil, suspensionBehavior: .deliverImmediately)
-        // ...and Recovery Codes: Show Recovery Code… (its window read back with a hash for the words, its buttons
+        // ...and Recovery: Show Recovery Code… (its window read back with a hash for the words, its buttons
         // pressed, and the test build's own clipboard), and Decrypt with Recovery Code… (its chooser, a request for
         // named files, a code typed in, its window read back and its buttons pressed), and a pick from the menu.
         // Some notices carry text: a button's or menu item's title, the files (one per line), or what to type.
@@ -440,8 +487,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("hold-release", #selector(testHoldRelease)),
             ("trial-release", #selector(testTrialRelease)),
             ("passkey-late", #selector(testPasskeyLate)),
+            ("passkey-look", #selector(testPasskeyLook)),
             ("menu-pick", #selector(testMenuPick(_:))),
             ("setup-window", #selector(testSetupWindow(_:))),
+            ("backup-window", #selector(testBackupWindow(_:))),
+            ("security-key-hint", #selector(testSecurityKeyHint)),
+            ("backup-press", #selector(testBackupPress(_:))),
+            ("backup-close", #selector(testBackupClose)),
             ("setup-press", #selector(testSetupPress(_:))),
             ("setup-close", #selector(testSetupClose)),
             ("welcome-window", #selector(testWelcomeWindow(_:))),
@@ -449,6 +501,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("welcome-close", #selector(testWelcomeClose)),
             ("setup-name", #selector(testSetupName(_:))),
             ("setup-name-clear", #selector(testSetupNameClear)),
+            ("backup-name", #selector(testBackupName(_:))),
             ("front-elsewhere", #selector(testFrontElsewhere)),
             ("status-icon", #selector(testStatusIcon)),
             ("chooser-read", #selector(testChooserRead)),
@@ -463,7 +516,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         refreshBusy()
         let (version, build) = appVersion
-        say("FileKey for Mac \(version) (build \(build)) started\(testHooksActive ? ", TEST HOOKS ON" : "")")
+        // The Logs window names this copy above the log, so the line only says when it started.
+        say("FileKey started\(testHooksActive ? ", TEST HOOKS ON" : "")")
         if !ledger.ready {
             say("FileKey can't write to its folder in Application Support, so it can't encrypt or decrypt files.")
         }
@@ -534,10 +588,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         // The Dock icon while Continue waits asks for the passkey prompt as plainly as Continue does.
         if waitingForContinue != nil { continuePressed(by: "dock") }
-        if sheetAnchor.holding {
+        if keyPrompt.isOpen {
+            keyPrompt.window.bringForward()
+        } else if sheetAnchor.holding {
             sheetAnchor.present()
         } else if setupWindow.isOpen {
             setupWindow.bringForward()
+        } else if backupWindow.isOpen {
+            backupWindow.bringForward()
         } else if !progressIdle {
             presentProgressWindow()
         } else if recoveryEntryBusy {
@@ -588,6 +646,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let writing = jobs.values.filter { $0.state == .working }.map(\.writing) + (unpacking.map { [$0] } ?? [])
         recoveryWindow.close(by: "quit")
         setupWindow.close(by: "quit")
+        backupWindow.close(by: "quit")
         welcomeWindow.close(by: "quit")
         recoveryClipboard.clear(because: "quit")
         stopAll(.quit)
@@ -612,10 +671,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func fillMenu(_ menu: NSMenu, option: Bool) {
         menu.removeAllItems()
-        if keyRequest != nil { menu.addItem(item(setupHoldsKey ? "Show Passkey Setup" : "Show Passkey Prompt", #selector(showPasskeyPrompt), forward: true)) }
+        if keyRequest != nil {
+            let title = setupHoldsKey ? "Show Passkey Setup" : backupHoldsKey ? "Show Backup Key Setup" : "Show Passkey Prompt"
+            menu.addItem(item(title, #selector(showPasskeyPrompt), forward: true))
+        }
         if recoveryEntryBusy { menu.addItem(item("Enter Recovery Code", #selector(showRecoveryEntry), forward: true)) }
         if keyRequest != nil || recoveryEntryBusy { menu.addItem(.separator()) }
-        if !jobs.isEmpty {
+        // Set Up a Backup Key… counts as work in progress too: its windows can wait on a slow disk with nothing to
+        // press, and Stop is the way out.
+        if !jobs.isEmpty || backupPending {
             let header = NSMenuItem(title: "Working…", action: nil, keyEquivalent: "")
             header.isEnabled = false
             menu.addItem(header)
@@ -635,10 +699,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(item("Check Passkey Match…", #selector(checkPasskeyMatch), forward: true))
         }
         // Seldom needed, so out of the way, in a submenu.
-        let recovery = NSMenuItem(title: "Recovery Codes", action: nil, keyEquivalent: "")
-        let codes = NSMenu(title: "Recovery Codes")
+        let recovery = NSMenuItem(title: "Recovery", action: nil, keyEquivalent: "")
+        let codes = NSMenu(title: "Recovery")
+        codes.addItem(item("Set Up a Backup Key…", #selector(setUpBackupKey), forward: true))
         codes.addItem(item("Show Recovery Code…", #selector(showRecoveryCode), forward: true))
         codes.addItem(item("Decrypt with Recovery Code…", #selector(chooseFilesForRecoveryCode), forward: true))
+        codes.addItem(item("Decrypt with Backup Key…", #selector(chooseFilesForBackupKey), forward: true))
         recovery.submenu = codes
         menu.addItem(recovery)
         menu.addItem(.separator())
@@ -685,6 +751,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// marks it as to be deprecated). If a later macOS stops honoring it, the sheet waits with Continue instead.
     /// The event says whether FileKey was in front a moment later.
     fileprivate func comeForward(via: String) {
+        noteFrontBeforeFileKey()
         NSApp.activate(ignoringOtherApps: true)
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 500_000_000)
@@ -723,6 +790,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func appActivated(_ note: Notification) {
         noteFront(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+    }
+
+    /// The app that was in front when FileKey last brought itself forward: the one the keyboard goes back to.
+    private var frontBeforeFileKey: NSRunningApplication?
+
+    /// Note the app in front, just before FileKey brings itself forward (unless FileKey is in front already).
+    private func noteFrontBeforeFileKey() {
+        guard !NSApp.isActive, let front = NSWorkspace.shared.frontmostApplication, front != NSRunningApplication.current else { return }
+        frontBeforeFileKey = front
     }
 
     /// Remember an app that came to the front (FileKey itself aside), most recent last.
@@ -789,11 +865,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let stopped = FileKeyError("cancelled", "Stopped")
         if let step = keyStep, step.ended == nil { step.ended = stopped }
         passkey.cancel(stopped) // also closes a Check Passkey Match sheet
+        endKeySession("stop")
         dropKeyLine()
         let by = "\(test ? "test-" : "")\(reason.rawValue)"
         recoveryEntry.cancel(stopped, by: by)
         // The setup window too, whatever it shows: a stop stops the setup, and its last screen names files.
         setupWindow.close(by: by)
+        // And Set Up a Backup Key…: its chooser, its window, and its last write unless it's already named.
+        backupCancel?.cancel()
+        backupPanel?.cancel(nil)
+        backupWindow.close(by: by)
         event("stop by=\(by) jobs=\(working) waiting=\(waiting)\(waitingForCode > 0 ? " recovery=\(waitingForCode)" : "")"
             + (checking > 0 ? " checking=\(checking)" : ""))
         guard working + checking + waiting + waitingForCode > 0 else { return }
@@ -928,6 +1009,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var after = "now"
         if waiting() {
             after = "wait"
+            noteFrontBeforeFileKey()
             NSApp.activate()
             let until = Date().addingTimeInterval(1)
             while waiting(), Date() < until {
@@ -974,18 +1056,58 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// and no window comes up before it. That window goes once the sheet has. (Test builds put it up too, with a
     /// plain sheet on it standing in for Apple's while the test key answers, so the suite sees them come and go.)
     /// The setup window passes itself as `anchor`, and with `only` the sheet offers just that passkey (the one it
-    /// created a moment ago).
+    /// created a moment ago). A `quickLook` looks for a passkey on this Mac only, and throws `PasskeyClient.noneHere`
+    /// with no sheet at all when there's none.
     private func ceremony(_ step: KeyStep, generation gen: Int, salt1: Data, salt2: Data? = nil, only: Data? = nil,
-                          on anchor: NSWindow? = nil) async throws -> (assertion: PRFAssertion, tag: String) {
+                          on anchor: NSWindow? = nil, test role: TestKeyRole = .usual,
+                          quickLook: Bool = false, noteVia: Bool = true, securityKey: Bool = false) async throws -> (assertion: PRFAssertion, tag: String) {
         let alone = anchor == nil && !progressWindow.isOpen
         if alone { sheetAnchor.present() }
         passkey.anchor = anchor ?? (alone ? sheetAnchor.window : progressWindow.window)
         defer { if alone { sheetAnchor.release() } }
         #if FILEKEY_TEST_HOOKS
         if let hex = UserDefaults.standard.string(forKey: "FKTestPRFHex"), var prf = Data(hex: hex) {
+            // FKTestQuickLook "none": a quick look finds no passkey on this Mac, and no sheet comes down. With
+            // FKTestKeyHold, that answer comes only once Tests/services.sh says so (key-release), even after a stop
+            // meanwhile, as macOS's answer can cross a stop (15 s at most).
+            if quickLook, UserDefaults.standard.string(forKey: "FKTestQuickLook") == "none" {
+                wipe(&prf)
+                if UserDefaults.standard.bool(forKey: "FKTestKeyHold") {
+                    testKeyReleased = false
+                    event("test-look held")
+                    let until = Date().addingTimeInterval(15)
+                    while !testKeyReleased, Date() < until { try? await Task.sleep(nanoseconds: 20_000_000) }
+                }
+                throw PasskeyClient.noneHere
+            }
+            var credential = only ?? Data()
+            // FKTestKeyIDHex: the usual test key answers as that passkey (its credential ID, in hex).
+            if role == .usual, let id = UserDefaults.standard.string(forKey: "FKTestKeyIDHex").flatMap({ Data(hex: $0) }) { credential = id }
+            // FKTestKeyVia: where the usual test key says it answered from ("security key", say).
+            var via = UserDefaults.standard.string(forKey: "FKTestKeyVia") ?? "the fixed test key"
+            if role != .usual {
+                // Set Up a Backup Key…'s backup key: a test key of its own (FKTestBackupPRFHex), and on the check after,
+                // FKTestBackupCheckPRFHex when that's set (an answer that differs). Its credential ID is SHA-256 of its
+                // key, cut to 16 bytes, unless FKTestBackupCheckID is "other" on the check, or FKTestBackupUseID on the
+                // sign-in that gets its key when its save gave none (a different passkey).
+                // FKTestBackupVia says where it answered from ("security key", say).
+                let d = UserDefaults.standard
+                let backupHex = d.string(forKey: "FKTestBackupPRFHex") ?? hex
+                let keyHex = role == .backupCheck ? (d.string(forKey: "FKTestBackupCheckPRFHex") ?? backupHex) : backupHex
+                if let k = Data(hex: keyHex) {
+                    wipe(&prf)
+                    prf = k
+                }
+                // FKTestBackupUseID "other": the sign-in that gets a backup key's key when its save gave none answers as
+                // another passkey.
+                let other = d.string(forKey: role == .backupCheck ? "FKTestBackupCheckID" : "FKTestBackupUseID") == "other"
+                credential = Data(SHA256.hash(data: other ? Data("other".utf8) : Data(hex: backupHex) ?? Data()).prefix(16))
+                via = d.string(forKey: "FKTestBackupVia") ?? via
+            }
             // A sheet for one passkey answers with that passkey's own key: the fixed test key mixed with its ID
-            // (SHA-256 of the two), so the suite can tell a new passkey's key from the usual one.
-            if let only, !only.isEmpty { prf = Data(SHA256.hash(data: prf + only)) }
+            // (SHA-256 of the two), so the suite can tell a new passkey's key from the usual one. Not a backup key's
+            // sheet: its key is its own already, the same as its save gave.
+            if role == .usual, let only, !only.isEmpty { prf = Data(SHA256.hash(data: prf + only)) }
             defer { wipe(&prf) }
             // Stands in for the sheet: an optional pause (someone taking their time), then yes or no. A stop
             // or the time limit ends it early, as either closes a real sheet.
@@ -997,6 +1119,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let parent = passkey.anchor
             let stand = await testSheet(on: parent, for: step)
             defer { if let stand { parent?.endSheet(stand) } }
+            // FKTestKeyPlugged: a security key stands plugged in, so the line under the sheet shows (as it would while
+            // FileKey watches one), for any of the site's passkeys.
+            if UserDefaults.standard.bool(forKey: "FKTestKeyPlugged"), only == nil {
+                keyHint.event = { [weak self] line in self?.event(line) }
+                keyHint.follow(parent)
+            }
+            defer { keyHint.hide() }
             let pause = TimeInterval(max(0, UserDefaults.standard.integer(forKey: "FKTestKeyDelayMs"))) / 1000
             let until = Date().addingTimeInterval(pause)
             let hold = UserDefaults.standard.bool(forKey: "FKTestKeyHold")
@@ -1017,15 +1146,51 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // A sheet that offers just one passkey can only be answered by that one. A second input (the passkey
             // match check's control) gets a key of its own: SHA-256 of the test key and that input.
             let second = salt2.map { SymmetricKey(data: Data(SHA256.hash(data: prf + $0))) }
-            return (PRFAssertion(first: SymmetricKey(data: prf), second: second, credentialID: only ?? Data(), via: "the fixed test key"), "test-hook")
+            if role == .usual, noteVia { notePasskeyVia(via) }
+            return (PRFAssertion(first: SymmetricKey(data: prf), second: second, credentialID: credential, via: via), "test-hook")
         }
         #endif
-        let a = try await passkey.assert(rpId: namespace.rpId, salt1: salt1, salt2: salt2, only: only)
+        let a: PRFAssertion
+        // A passkey FileKey knows is on a security key goes to the key alone. Any of the site's passkeys goes to
+        // Apple's sheet (or a lock's quick look at this Mac's), with the security key plugged in (if any) watched
+        // alongside it. One passkey on this Mac (the one setup just saved) is Apple's sheet's alone.
+        let onKey = only != nil && (securityKey || savedOnSecurityKey.contains(only!))
+        let what = keyTitle ?? "Security Key"
+        do {
+            if onKey, let only {
+                a = try await keyOnly(step, for: what) { session in
+                    try await self.keyAssertion(session, salt1: salt1, salt2: salt2, allow: [only], usual: role == .usual)
+                }
+            } else if only != nil {
+                a = try await passkey.assert(rpId: namespace.rpId, salt1: salt1, salt2: salt2, only: only)
+            } else {
+                a = try await appleOrKey(step, generation: gen, for: what,
+                                         apple: {
+                                             try await self.passkey.assert(rpId: self.namespace.rpId, salt1: salt1, salt2: salt2, quickLook: quickLook)
+                                         },
+                                         key: { session in
+                                             try await self.keyAssertion(session, salt1: salt1, salt2: salt2, allow: [], usual: role == .usual)
+                                         })
+            }
+            if a.via != "security key", !passkey.lastAnswer.isEmpty { event("passkey-answer \(passkey.lastAnswer)") }
+            if quickLook { event("quick-look answered sheet=\(passkey.quickLookSheet ?? "unseen")") }
+        } catch {
+            if !passkey.lastAnswer.isEmpty { event("passkey-answer \(passkey.lastAnswer)") }
+            if quickLook { event("quick-look ended sheet=\(passkey.quickLookSheet ?? "none") \(errorTag(error))") }
+            throw error
+        }
+        // Where the person's own passkey answered from, whatever it was asked for (a file request, a recovery code,
+        // the match check, a backup key's setup). Not the backup key's own answers: that one is meant to be elsewhere.
+        if role == .usual, noteVia { notePasskeyVia(a.via) }
         // Stopped, or out of time, while the sheet was open: drop the result.
         if let e = step.ended { throw e }
         guard gen == generation else { throw FileKeyError("cancelled", "Stopped") }
-        return (a, "passkey")
+        return (a, a.via == "security key" ? "security-key" : "passkey")
     }
+
+    /// Which test key answers a sheet in test builds: the usual one, or Set Up a Backup Key…'s backup key (its first
+    /// touch, and the check after it). Real builds always ask the passkey sheet.
+    enum TestKeyRole { case usual, backup, backupCheck }
 
     #if FILEKEY_TEST_HOOKS
     /// Test builds: a plain sheet on the window a passkey sheet would come down from, standing in for Apple's while
@@ -1058,16 +1223,52 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     ///
     /// The first lock on this Mac goes through the setup window when its turn comes (an earlier request may have
     /// set FileKey up meanwhile): Create Passkey, then the new passkey's own sheet for this lock, or Use Existing
-    /// Passkey and the usual sheet. An unlock never does: only the passkey that locked a file opens it.
-    private func obtainKey(for urls: [URL], job: Job, mode: Mode, origin: Origin, generation gen: Int) async throws -> RequestKey {
+    /// Passkey and the usual sheet. After that, a lock first looks for a passkey on this Mac, which brings no sheet
+    /// down when there's none (they were all deleted, say): then it goes through the setup window too, rather than
+    /// to a sheet with nothing to pick. Once FileKey has seen its passkey answer from somewhere that look can't
+    /// reach (a phone, a security key), a lock goes straight to the usual sheet. An unlock never goes to the setup
+    /// window, nor looks first: only the passkey that locked a file opens it, wherever that passkey is.
+    private func obtainKey(for urls: [URL], job: Job, mode: Mode, origin: Origin, generation gen: Int,
+                           role: TestKeyRole = .usual) async throws -> RequestKey {
         do {
             let title = "\(mode == .lock ? "Encrypt" : "Decrypt") \(names(urls))"
+            // The passkey a lock used, from a security key, goes first in the key's picker next time: only a lock's (an
+            // unlock may be of a recovery file, opened with the backup key).
+            func took(_ a: PRFAssertion) throws -> Identity {
+                if mode == .lock, role == .usual { noteKeyPasskey(a) }
+                return try Identity.fromPrf(a.first, namespace: namespace)
+            }
             let (identity, via) = try await withKeyTurn(for: "\(mode == .lock ? "encrypting" : "decrypting") \(names(urls)), started \(origin.route)",
                                                         title: title, place: job.place, generation: gen) { step in
-                guard mode == .lock, !passkeyReady else {
-                    let (a, tag) = try await ceremony(step, generation: gen, salt1: FK.prfInputSalt)
+                // An unlock, or a lock once FileKey knows its passkey answers from elsewhere, or the lock after a no
+                // on the look's sheet (the passkey wanted may not have been on it): the usual sheet, which offers any of
+                // the site's passkeys, on this Mac, a phone or a security key.
+                let afterNo = mode == .lock && passkeyReady && usualSheetNext
+                if afterNo { usualSheetNext = false }
+                if mode == .unlock || (passkeyReady && passkeyElsewhere) || afterNo {
+                    let (a, tag) = try await ceremony(step, generation: gen, salt1: FK.prfInputSalt, test: role)
                     event("key via=\(tag) for=\(mode.rawValue)") // logged where the sheet answered, so each one stands for a touch
-                    return (try Identity.fromPrf(a.first, namespace: namespace), a.via)
+                    return (try took(a), a.via)
+                }
+                var noneHere = false
+                if passkeyReady {
+                    event("key-look")
+                    do {
+                        let (a, tag) = try await ceremony(step, generation: gen, salt1: FK.prfInputSalt, quickLook: true)
+                        event("key via=\(tag) for=\(mode.rawValue)")
+                        return (try took(a), a.via)
+                    } catch let e as FileKeyError where e.code == PasskeyClient.noneHere.code {
+                        // macOS's "none" can cross a stop, the time limit or a screen lock: those win.
+                        if let ended = step.ended { throw ended }
+                        guard gen == generation else { throw FileKeyError("cancelled", "Stopped") }
+                        event("quick-look none")
+                        noneHere = true
+                    } catch where step.ended == nil && gen == generation && answeredNo(error) {
+                        // A no on the look's sheet ends this lock as any no does; the next one gets the usual sheet.
+                        usualSheetNext = true
+                        event("key-look said-no")
+                        throw error
+                    }
                 }
                 job.setUp = true
                 job.setupSession = takeSetupWindow()
@@ -1076,14 +1277,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 switch try await runSetup(firstLock: urls, step: step, generation: gen) {
                 case .existing(let a, let tag):
                     event("key via=\(tag) for=\(mode.rawValue)")
-                    return (try Identity.fromPrf(a.first, namespace: namespace), a.via)
+                    // No passkey on this Mac a moment ago, yet one answered: it's where only the usual sheet reaches,
+                    // so later locks go straight there.
+                    if noneHere { markPasskeyElsewhere() }
+                    return (try took(a), a.via)
                 case .created(let made):
                     job.createdPasskey = made.credentialID
                     setupWindow.show(usingScreen(urls))
                     startTimeLimit(for: step)
                     let (a, tag) = try await ceremony(step, generation: gen, salt1: FK.prfInputSalt, only: made.credentialID, on: setupWindow.window)
                     event("key via=\(tag) only=new for=\(mode.rawValue)")
-                    return (try Identity.fromPrf(a.first, namespace: namespace), a.via)
+                    return (try took(a), a.via)
                 }
             }
             markPasskeyReady()
@@ -1111,6 +1315,207 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             throw error
         }
+    }
+
+    // MARK: Security keys
+
+    /// FileKey's own window for a USB security key, which Apple's sheet can't use (Sources/SecurityKey).
+    private let keyPrompt = SecurityKeyPrompt()
+    /// "Or touch your security key.", under Apple's sheet while a security key is watched alongside it.
+    private let keyHint = SecurityKeyHint()
+
+    /// Whether one security key is plugged in now, the one FileKey would watch alongside Apple's sheet: the setup and
+    /// backup windows then say it can be touched instead. Test builds never look at real keys, so the suite reads the
+    /// same words whatever is plugged in: FKTestKeyPlugged stands in for one.
+    private var oneKeyPluggedIn: Bool {
+        #if FILEKEY_TEST_HOOKS
+        return UserDefaults.standard.bool(forKey: "FKTestKeyPlugged")
+        #else
+        return SecurityKeyFinder().devices.count == 1
+        #endif
+    }
+    /// The security key ceremony in progress (watching the key alongside Apple's sheet, or the key alone), so a stop,
+    /// the time limit or quitting can end it.
+    private var keySession: SecurityKeySession?
+
+    /// Whether the person has used the security key watched alongside Apple's sheet.
+    @MainActor
+    private final class WatchState {
+        var touched = false
+    }
+
+    /// Thrown into Apple's sheet when the person uses the security key instead. Not a no.
+    private static let switchedToKey = FileKeyError("security_key_chosen", "Used the security key instead")
+
+    /// The passkey on a security key that answered as the person's own last time: first in the picker when the key
+    /// has several of FileKey's. Kept in FileKey's preferences.
+    private var lastKeyPasskey: Data? {
+        get { UserDefaults.standard.string(forKey: "FKLastKeyPasskey").flatMap { Data(hex: $0) } }
+        set { UserDefaults.standard.set(newValue?.hex, forKey: "FKLastKeyPasskey") }
+    }
+
+    /// The person's own passkey answered from a security key and was taken for a lock, or as the passkey to back up:
+    /// it goes first in the key's picker next time. Only once taken (a backup key refused as the passkey to back up
+    /// never is), never for an unlock (which may be of a recovery file, with the backup key), and never for a backup
+    /// key.
+    private func noteKeyPasskey(_ a: PRFAssertion) {
+        if a.via == "security key", !a.credentialID.isEmpty { lastKeyPasskey = a.credentialID }
+    }
+
+    /// Ends the security key ceremony in progress, if there is one: a stop, the time limit, quitting.
+    private func endKeySession(_ reason: String) {
+        keySession?.cancel()
+        keyHint.hide()
+        if keyPrompt.isOpen { keyPrompt.close(by: reason) }
+    }
+
+    /// Apple's passkey sheet (`apple`), and alongside it the one security key plugged in, if there's one, watched
+    /// with nothing shown until the person uses it (`key`). Then the sheet goes, the key's own steps show in FileKey's
+    /// window with a whole time limit of their own, and the key answers. Whichever the person uses answers; with no
+    /// key plugged in, it's just the sheet. A stop or the time limit ends both.
+    private func appleOrKey<T>(_ step: KeyStep, generation gen: Int, for what: String,
+                               apple: @escaping @MainActor () async throws -> T,
+                               key: @escaping @MainActor (SecurityKeySession) async throws -> T) async throws -> T {
+        // Looking for a key is quick, but it's IOKit's: off the main thread. A stop or the time limit meanwhile found
+        // nothing to end yet, so it's looked for here, before either one starts.
+        let keys = await Task.detached { SecurityKeyFinder().devices.count }.value
+        if let ended = step.ended { throw ended }
+        guard gen == generation else { throw FileKeyError("cancelled", "Stopped") }
+        guard keySession == nil, keys == 1 else { return try await apple() }
+        let session = SecurityKeySession(prompter: keyPrompt)
+        session.watching = true
+        keySession = session
+        let state = WatchState()
+        keyPrompt.title = what
+        keyPrompt.event = { [weak self] line in self?.event(line) }
+        keyPrompt.touched = { [weak self] in
+            guard let self, !state.touched, step.ended == nil, gen == self.generation else { return }
+            // The key wins only by ending Apple's request while it still waits. Apple's answered (or the person's Cancel
+            // there) already: the key is let go, whatever came after.
+            guard self.passkey.cancel(Self.switchedToKey) else {
+                self.event("security-key touched-late")
+                session.cancel()
+                return
+            }
+            state.touched = true
+            self.keyHint.hide()
+            self.event("security-key touched")
+            self.startTimeLimit(for: step)
+        }
+        keyPrompt.cancelled = { session.cancel() }
+        event("security-key watch")
+        // Apple's sheet says nothing of the key: FileKey's line under it does.
+        keyHint.event = { [weak self] line in self?.event(line) }
+        keyHint.follow(passkey.anchor)
+        let watch = Task { @MainActor [weak self] in
+            do {
+                return try await key(session)
+            } catch {
+                // Over before anyone touched the key (one FileKey can't use, or nobody touched it in its time): touching
+                // it does nothing now, so the line goes.
+                if !state.touched, self?.keySession === session {
+                    self?.keyHint.hide()
+                    self?.event("security-key watch-ended \(self?.errorTag(error) ?? "")")
+                }
+                throw error
+            }
+        }
+        defer {
+            if keySession === session { keySession = nil }
+            keyHint.hide()
+            keyPrompt.touched = nil
+            keyPrompt.cancelled = nil
+        }
+        let touched = { state.touched }
+        do {
+            let answer = try await apple()
+            keyHint.hide()
+            session.cancel()
+            _ = await watch.result
+            if keyPrompt.isOpen { keyPrompt.close(by: "sheet") }
+            event("security-key let-go answered=sheet")
+            return answer
+        } catch {
+            keyHint.hide()
+            guard touched(), (error as? FileKeyError)?.code == Self.switchedToKey.code else {
+                session.cancel()
+                _ = await watch.result
+                if keyPrompt.isOpen { keyPrompt.close(by: "sheet") }
+                event("security-key let-go answered=\(errorTag(error)) \(session.log.joined(separator: "; "))")
+                throw error
+            }
+            do {
+                let answer = try await watch.value
+                event("security-key answered \(session.log.joined(separator: "; "))")
+                keyPrompt.close(by: "done")
+                return answer
+            } catch {
+                event("security-key failed \(errorTag(error)) \(session.log.joined(separator: "; "))")
+                keyPrompt.close(by: "failed")
+                if let ended = step.ended { throw ended } // a stop or the time limit, not a no
+                throw error
+            }
+        }
+    }
+
+    /// The security key alone, for a passkey FileKey knows is on one: FileKey's window shows what it needs from the
+    /// start (plug it in, a touch, a fingerprint, the PIN).
+    private func keyOnly<T>(_ step: KeyStep, for what: String, _ body: (SecurityKeySession) async throws -> T) async throws -> T {
+        let session = SecurityKeySession(prompter: keyPrompt)
+        keySession = session
+        keyPrompt.title = what
+        keyPrompt.event = { [weak self] line in self?.event(line) }
+        keyPrompt.cancelled = { session.cancel() }
+        event("security-key alone")
+        defer {
+            if keySession === session { keySession = nil }
+            keyPrompt.cancelled = nil
+        }
+        do {
+            let answer = try await body(session)
+            event("security-key answered \(session.log.joined(separator: "; "))")
+            keyPrompt.close(by: "done")
+            return answer
+        } catch {
+            event("security-key failed \(errorTag(error)) \(session.log.joined(separator: "; "))")
+            keyPrompt.close(by: "failed")
+            if let ended = step.ended { throw ended }
+            throw error
+        }
+    }
+
+    /// A sign-in on the security key, settled on one passkey: the only one, or the one picked in FileKey's window,
+    /// each shown with its passkey code (as filekey.app shows it) since names repeat. `usual`: the person's own
+    /// passkey, so the one used last goes first (noted by noteKeyPasskey, once the answer is taken).
+    private func keyAssertion(_ session: SecurityKeySession, salt1: Data, salt2: Data?, allow: [Data], usual: Bool) async throws -> PRFAssertion {
+        let ns = namespace
+        let answer = try await session.signInOne(rpId: ns.rpId, salt1: salt1, salt2: salt2, allow: allow,
+                                                 preferred: usual ? lastKeyPasskey : nil, describe: { a in
+            let code = (try? Identity.fromPrf(a.first, namespace: ns).fingerprint.display) ?? ""
+            return "\(a.name ?? "Passkey") · \(code)"
+        })
+        savedOnSecurityKey.insert(answer.credentialID)
+        return PRFAssertion(first: answer.first, second: answer.second, credentialID: answer.credentialID, via: "security key")
+    }
+
+    /// A new passkey: Apple's save sheet, with the security key plugged in (if any) watched alongside it, so a touch
+    /// saves it on the key instead. `prfSalt`: ask Apple's sheet for its key at the save too (a backup key); a
+    /// security key gives its key only at a sign-in afterwards.
+    private func createPasskey(_ step: KeyStep, generation gen: Int, name: String, for what: String,
+                               prfSalt: Data? = nil) async throws -> CreatedPasskey {
+        let made = try await appleOrKey(step, generation: gen, for: what, apple: {
+            try await self.passkey.create(rpId: self.namespace.rpId, name: name, prfSalt: prfSalt)
+        }, key: { session in
+            let c = try await session.create(rpId: self.namespace.rpId, name: name)
+            return CreatedPasskey(credentialID: c.credentialID, name: name, via: "security key", prf: c.prf)
+        })
+        if made.via == "security key" {
+            event("passkey-answer save kind=security-key prf=\(made.prf ? "supported" : "none") key=no")
+        } else {
+            event("passkey-answer \(passkey.lastAnswer)")
+        }
+        event("passkey-saved via=passkey prf=\(made.prf ? "yes" : "no")")
+        return made
     }
 
     // MARK: Welcome
@@ -1147,21 +1552,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } // otherwise closed already: its close button, a request, or quitting
     }
 
-    /// The welcome window's one screen, laid out as macOS's own welcome windows are. Plain words: it's the first
-    /// thing someone new to FileKey reads. Under what FileKey is for, a row each for locking, unlocking and where
-    /// FileKey is (otherwise a launch shows only a menu bar icon).
+    /// The welcome window's one screen, laid out as macOS's own welcome windows are, with no gray line under the
+    /// headline: a row each for encrypting, decrypting and where FileKey is (otherwise a launch shows only a menu
+    /// bar icon). It's the first thing someone new to FileKey reads. The user's own words.
     private func welcomeScreen() -> PasskeySetupWindow.Screen {
         .init(state: "welcome", title: "Welcome to FileKey",
               headline: "Welcome to FileKey",
-              detail: "We built FileKey to make it easy to protect your data with strong encryption.",
-              buttons: [.init(title: "Continue", choice: .ok, role: .preferred)],
+              detail: "",
+              buttons: [.init(title: "Let's Go", choice: .ok, role: .preferred)],
               centered: true,
-              rows: [.init(symbol: "lock.doc", title: "Encrypt from Finder",
-                           text: "Right-click any file and choose Encrypt with FileKey. It's near the bottom of the menu, or under Services."),
+              rows: [.init(symbol: "lock.doc", title: "Right-click any file or folder to encrypt",
+                           text: "In Finder, choose “Encrypt with FileKey”."),
                      .init(symbol: "cursorarrow.click.2", title: "Double-click to decrypt",
-                           text: "Your encrypted copy sits right next to the original."),
-                     .init(symbol: "menubar.arrow.up.rectangle", title: "Always in your menu bar",
-                           text: "Click the lock at the top of your screen.")])
+                           text: "Only you can open it."),
+                     .init(symbol: "menubar.arrow.up.rectangle", title: "Find us up top",
+                           text: "Look for the little lock in your menu bar.")])
     }
 
     // MARK: Passkey setup
@@ -1175,6 +1580,29 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         UserDefaults.standard.set(true, forKey: "FKPasskeyReady")
         event("passkey-ready")
     }
+
+    /// FileKey's passkey answers from somewhere a look for one on this Mac can't reach: a phone, a security key,
+    /// or a password manager that only the usual sheet lists. Then a lock goes straight to the usual sheet,
+    /// rather than looking first and sending the person to the setup window when nothing turns up here (that look
+    /// offers this Mac's passkeys alone). Kept in FileKey's preferences, and never cleared: without it, a lock
+    /// only looks first.
+    private var passkeyElsewhere: Bool { UserDefaults.standard.bool(forKey: "FKPasskeyElsewhere") }
+
+    private func markPasskeyElsewhere() {
+        guard !passkeyElsewhere else { return }
+        UserDefaults.standard.set(true, forKey: "FKPasskeyElsewhere")
+        event("passkey-elsewhere")
+    }
+
+    /// The person's own passkey answered from a phone or a security key: one this Mac doesn't hold.
+    private func notePasskeyVia(_ via: String) {
+        if via == "phone or tablet (QR)" || via == "security key" { markPasskeyElsewhere() }
+    }
+
+    /// A no on a lock's look at this Mac's passkeys: the next lock gets the usual sheet instead, since the passkey
+    /// wanted may be on a phone or a security key, which the look doesn't offer. Once only, and not kept past
+    /// quitting: a passkey that answers from elsewhere then keeps the note above.
+    private var usualSheetNext = false
 
     /// A setup starts: the setup window is its own from now until it closes or another setup takes it.
     private func takeSetupWindow() -> Int {
@@ -1200,10 +1628,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func runSetup(firstLock urls: [URL]?, step: KeyStep, generation gen: Int) async throws -> SetupResult {
         let first = urls.map(chooseScreen) ?? offerScreen()
         // The name box starts with the usual name, and an emptied box means that name.
-        let usual = newPasskeyName
+        var (usual, number) = newPasskeyName
         setupWindow.startName(usual)
         var screen = first
         while true {
+            // A stop, the time limit or a screen lock that came meanwhile ends it before anything more shows.
+            if let e = step.ended { throw e }
+            guard gen == generation else { throw FileKeyError("cancelled", "Stopped") }
+            // A save that went through took its number (one saved where it can't make FileKey's key, say), so the
+            // usual name moves on to the next: in the box too, unless the person typed a name of their own.
+            let next = newPasskeyName
+            if next.name != usual {
+                setupWindow.moveName(from: usual, to: next.name)
+                (usual, number) = next
+            }
             pauseTimeLimit(for: step)
             let choice = await setupWindow.ask(screen)
             event("setup choice=\(choice.rawValue)")
@@ -1226,7 +1664,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 setupWindow.show(savingScreen(firstLock: urls != nil))
                 startTimeLimit(for: step)
                 do {
-                    return .created(try await register(step, generation: gen, name: typed.isEmpty ? usual : typed))
+                    return .created(try await register(step, generation: gen, name: typed.isEmpty ? usual : typed, number: number))
                 } catch where saidNo(error) {
                     screen = first
                 } catch where step.ended == nil && gen == generation {
@@ -1245,8 +1683,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// plain sheet, an optional pause (FKTestCreateDelayMs, or FKTestKeyHold until key-release), then the answer
     /// FKTestCreateResult names (ok, cancel, no-prf or fail). Its answer counts only if nothing ended the step
     /// meanwhile, but a passkey it saved is FileKey's to lock with either way. `name` is what passkey pickers will
-    /// call it.
-    private func register(_ step: KeyStep, generation gen: Int, name: String) async throws -> CreatedPasskey {
+    /// call it; `number` is the number in the usual name, noted as soon as the save succeeds (even if a stop comes
+    /// after, or the passkey can't make FileKey's key), so the next passkey's name never repeats it.
+    private func register(_ step: KeyStep, generation gen: Int, name: String, number: Int) async throws -> CreatedPasskey {
         passkey.anchor = setupWindow.window
         var made: CreatedPasskey
         #if FILEKEY_TEST_HOOKS
@@ -1271,29 +1710,44 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             event("passkey-saved via=test-hook prf=\(made.prf ? "yes" : "no") id=\(made.credentialID.hex)")
         } else {
-            made = try await passkey.create(rpId: namespace.rpId, name: name)
-            event("passkey-saved via=passkey prf=\(made.prf ? "yes" : "no")")
+            made = try await createPasskey(step, generation: gen, name: name, for: setupWindow.window.title)
         }
         #else
-        made = try await passkey.create(rpId: namespace.rpId, name: name)
-        event("passkey-saved via=passkey prf=\(made.prf ? "yes" : "no")")
+        made = try await createPasskey(step, generation: gen, name: name, for: setupWindow.window.title)
         #endif
+        notePasskeyNumber(number)
         guard made.prf else {
             throw FileKeyError("no_prf", made.via == "phone or tablet (QR)"
                                ? "Your passkey was saved on that phone or tablet, but it doesn't work with FileKey"
                                : "Your passkey was saved, but it doesn't work with FileKey")
         }
         markPasskeyReady()
+        // Saved on a phone or a security key: not on this Mac for a lock's look to find.
+        if made.via == "security key" { savedOnSecurityKey.insert(made.credentialID) }
+        if made.via == "phone or tablet (QR)" || made.via == "security key" { markPasskeyElsewhere() }
         say("Created a passkey, via \(made.via).")
         if let e = step.ended { throw e }
         guard gen == generation else { throw FileKeyError("cancelled", "Stopped") }
         return made
     }
 
-    /// The name a new passkey gets unless the person types another in the setup window's name box: FileKey and
-    /// the day, so one made later never looks the same as another (the web app names extra passkeys this way too).
-    private var newPasskeyName: String {
-        "FileKey · \(Date().formatted(.dateTime.month(.abbreviated).day().year()))"
+    /// The name a new passkey gets unless the person types another in the setup window's name box, and its number.
+    /// FileKey counts the passkeys it saves here: the first is plain "FileKey" (filekey.app names its first one so
+    /// too), then "FileKey 2", "FileKey 3" and so on, so one made later never looks the same as another. With none
+    /// saved here yet but a passkey that already works (from filekey.app or another Mac), the first is "FileKey 2".
+    /// No date: the name shows in passkey lists and on security keys, where a date would tell anyone who sees it
+    /// when the passkey was made.
+    private var newPasskeyName: (name: String, number: Int) {
+        // A number no one could have reached (an edited setting) counts as none rather than overflow.
+        let last = UserDefaults.standard.integer(forKey: "FKPasskeyNumber")
+        if (1..<99_999).contains(last) { return ("FileKey \(last + 1)", last + 1) }
+        return passkeyReady ? ("FileKey 2", 2) : ("FileKey", 1)
+    }
+
+    /// The number in the usual name of the passkey just saved here ("FileKey 2" is 2; plain "FileKey", the first, is
+    /// 1), whatever it was called in the end, so the next one's name goes on from it. Kept in FileKey's preferences.
+    private func notePasskeyNumber(_ number: Int) {
+        UserDefaults.standard.set(number, forKey: "FKPasskeyNumber")
     }
 
     /// The first lock is over: the setup window says how it went and offers the new passkey's recovery code. It
@@ -1303,13 +1757,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let id = job.createdPasskey, setupWindow.isOpen, setupOwner == job.setupSession else { return }
         let screen = readyScreen(wanted: urls, locked: locked, failure: failure)
         let session = job.setupSession
-        Task { await offerRecoveryCode(screen, for: id, session: session) }
+        let firstLocked = job.firstLocked
+        Task { await offerRecoveryCode(screen, for: id, session: session, checkFile: firstLocked) }
     }
 
     /// The last screen of a setup that created a passkey: Done, or Show Recovery Code… for that passkey. Only while
     /// the window is still that setup's: a stop, a screen lock or quitting may have closed it meanwhile, or another
     /// setup taken it.
-    private func offerRecoveryCode(_ screen: PasskeySetupWindow.Screen, for id: Data, session: Int) async {
+    private func offerRecoveryCode(_ screen: PasskeySetupWindow.Screen, for id: Data, session: Int, checkFile: URL? = nil) async {
         guard setupOwner == session, setupWindow.isOpen else { return }
         let choice = await setupWindow.ask(screen)
         event("setup choice=\(choice.rawValue)")
@@ -1318,6 +1773,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // The recovery code's request first: it keeps the front for its sheet, which the window closing would
         // otherwise hand back to the app before.
         if choice == .recovery { revealRecoveryCode(only: id) }
+        // Set Up a Backup Key… with the new passkey (its sheet offers just it) and a file it just encrypted.
+        if choice == .backup { startBackupKey(checkFile: checkFile, mainID: id) }
         setupWindow.close(by: choice.rawValue)
     }
 
@@ -1379,8 +1836,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func chooseScreen(_ urls: [URL]) -> PasskeySetupWindow.Screen {
         .init(state: "choose", title: Self.setupTitle,
               headline: "Create a passkey to encrypt files",
-              detail: "FileKey uses a passkey instead of a password. Create one now to encrypt \(names(urls)). It's saved in your Passwords app or password manager.",
-              note: "If you already use FileKey on filekey.app or another device, choose Use Existing Passkey and pick that passkey. A new passkey won't open files you've encrypted there.",
+              detail: "FileKey uses a passkey instead of a password.",
+              note: "If you've used FileKey before, use that passkey instead. A new one won't open your old files.",
               buttons: [.init(title: "Use Existing Passkey", choice: .existing, role: .leading),
                         .init(title: "Cancel", choice: .cancel, role: .cancel),
                         .init(title: "Create Passkey", choice: .create, role: .preferred)],
@@ -1391,16 +1848,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard passkeyReady else {
             return .init(state: "offer", title: Self.createTitle,
                          headline: "Create a passkey",
-                         detail: "FileKey uses a passkey instead of a password. It's saved in your Passwords app or password manager.",
-                         note: "If you already use FileKey on filekey.app or another device, you don't need a new passkey. Pick that one when you encrypt.",
+                         detail: "FileKey uses a passkey instead of a password.",
+                         note: "If you've used FileKey before, you don't need a new one. Pick that passkey when you encrypt.",
                          buttons: [.init(title: "Cancel", choice: .cancel, role: .cancel),
                                    .init(title: "Create Passkey", choice: .create, role: .preferred)],
                          showsName: true)
         }
         return .init(state: "another", title: Self.createTitle,
                      headline: "Create another passkey?",
-                     detail: "You already have a FileKey passkey. Most people need just one. A new passkey won't open files you've encrypted before.",
-                     note: "Name it so you can tell them apart.",
+                     detail: "Most people need just one. A new passkey won't open files you've already encrypted.",
                      buttons: [.init(title: "Cancel", choice: .cancel, role: .cancel),
                                .init(title: "Create Passkey", choice: .create, role: .preferred)],
                      showsName: true)
@@ -1409,7 +1865,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func existingScreen() -> PasskeySetupWindow.Screen {
         .init(state: "existing", title: Self.setupTitle,
               headline: "Use your passkey",
-              detail: "Choose the passkey you already use with FileKey. If it's on your phone, that works too.",
+              detail: oneKeyPluggedIn ? "Choose it in the passkey window, or touch your security key."
+                                      : "Choose it in the passkey window. One on your phone works too.",
               buttons: chooseButtons, waiting: true)
     }
 
@@ -1422,7 +1879,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func savingScreen(firstLock: Bool) -> PasskeySetupWindow.Screen {
         .init(state: "saving", title: firstLock ? Self.setupTitle : Self.createTitle,
               headline: "Save your new passkey",
-              detail: "Save it in the passkey prompt. It says filekey.app because the passkey works there too.",
+              detail: oneKeyPluggedIn ? "Save it in the passkey window, or touch your security key to save it there."
+                                      : "Save it in the passkey window.",
               buttons: firstLock ? chooseButtons : [.init(title: "Cancel", choice: .cancel, role: .cancel),
                                                     .init(title: "Create Passkey", choice: .create, role: .preferred)],
               waiting: true, showsName: true)
@@ -1433,7 +1891,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let saved = (error as? FileKeyError)?.code == "no_prf"
         let detail: String
         if saved {
-            detail = "\(errorSentence(error)) Some password managers and older devices don't support FileKey yet. Try again and save it in Apple's Passwords app. You can delete this passkey, since it can't encrypt files."
+            detail = "\(errorSentence(error)) Try again and save it in Apple's Passwords app. You can delete the one you just saved."
         } else {
             detail = "The passkey wasn't saved. \(errorSentence(error))"
         }
@@ -1447,7 +1905,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func usingScreen(_ urls: [URL]) -> PasskeySetupWindow.Screen {
         .init(state: "using", title: Self.setupTitle,
               headline: "Passkey created",
-              detail: "Now use it to encrypt \(names(urls)). You'll do this each time you encrypt or decrypt.",
+              detail: "Now use it to encrypt \(names(urls)).",
               buttons: doneButtons, waiting: true)
     }
 
@@ -1463,7 +1921,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
          .init(title: "Done", choice: .done, role: .preferred)]
     }
 
-    private static let recoveryNote = "If you lose this passkey, only its recovery code can open files encrypted with it. See the code now with Show Recovery Code…, or later under Recovery Codes in the FileKey menu."
+    private static let recoveryNote = "If you lose this passkey, you'll need its recovery code to open your files."
 
     /// How the first lock went, after its passkey was created.
     private func readyScreen(wanted urls: [URL], locked: [String], failure: Error?) -> PasskeySetupWindow.Screen {
@@ -1479,23 +1937,27 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if locked.count < n {
             // Not a word about deleting originals: one that didn't lock may be the only copy of what's in it.
             headline = "Your passkey is ready"
-            detail = "Encrypted \(locked.count) of \(n) items. The other FileKey window says why the rest weren't. Each encrypted copy ends in .filekey and is next to its original. Double-click an encrypted copy to decrypt it."
+            detail = "Encrypted \(locked.count) of \(n) items. The other FileKey window says why the rest weren't."
         } else {
             headline = "Encrypted with your new passkey"
             if n == 1, let copy = locked.first {
-                detail = "“\(copy)” is next to the original. You can delete the original if you only want the encrypted copy. Double-click the encrypted copy to decrypt it."
+                detail = "“\(copy)” is next to the original."
             } else {
-                detail = "Each encrypted copy ends in .filekey and is next to its original. You can delete the originals if you only want the encrypted copies. Double-click an encrypted copy to decrypt it."
+                detail = "Each encrypted copy ends in .filekey and is next to its original."
             }
         }
-        return .init(state: "ready", title: Self.setupTitle, headline: headline, detail: detail, note: Self.recoveryNote, buttons: doneButtons)
+        return .init(state: "ready", title: Self.setupTitle, headline: headline, detail: detail, note: Self.backupNote,
+                     buttons: [.init(title: "Set Up a Backup Key…", choice: .backup, role: .leading)] + doneButtons)
     }
+
+    // Sentences never name a button or menu item with its "…": that's for the button itself (as Apple writes them).
+    private static let backupNote = "If you lose this passkey, you'll need a backup key or its recovery code to open your files."
 
     /// Create Passkey… is done.
     private func madeScreen(_ made: CreatedPasskey) -> PasskeySetupWindow.Screen {
         .init(state: "ready", title: Self.createTitle,
               headline: "Your passkey is ready",
-              detail: "It's called “\(made.name)”. Choose it the next time you encrypt or decrypt.",
+              detail: "It's called “\(made.name)”.",
               note: Self.recoveryNote, buttons: doneButtons)
     }
 
@@ -1503,7 +1965,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// checks it against these files first. Throws if they cancel, a stop closes the window, or another request
     /// is already waiting for a code; nothing is written then. There's no time limit: typing 24 words takes a
     /// while, and the window holds no key until the code is whole.
-    private func obtainRecoveryKey(for urls: [URL], generation gen: Int) async throws -> RequestKey {
+    private func obtainRecoveryKey(for urls: [URL], job: Job, generation gen: Int) async throws -> RequestKey {
+        if let preset = job.preset {
+            return try await presetRecoveryKey(preset, for: urls, session: job.presetSession, cancel: job.cancel, generation: gen)
+        }
         do {
             guard !recoveryEntryBusy else {
                 throw FileKeyError("busy", "the recovery code window is open for other files. Finish or cancel it first")
@@ -1558,6 +2023,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                     : self.continueClicked === step ? Self.neverInFront : Self.continueNotClicked)
             step.ended = late
             self.passkey.cancel(late)
+            self.endKeySession("timeout")
             self.event("key-timeout")
         }
     }
@@ -1721,13 +2187,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// sheet doesn't count by itself, one still sliding away included: the window it hangs from does. The app
     /// before may be a menu bar app with a window of its own; not the login window, though, which comes and goes
     /// with a lock.
+    /// An app the keyboard can go back to: still running, one that can be in front, and not the login window.
+    private func canTakeFront(_ app: NSRunningApplication) -> Bool {
+        !app.isTerminated && app.activationPolicy != .prohibited && app.bundleIdentifier != "com.apple.loginwindow"
+    }
+
     private func handBackFront() {
-        guard NSApp.isActive, !progressWindow.isOpen, !sheetAnchor.isUp, keyRequest == nil, report.isEmpty, keyStep == nil, !keyBusy, keyLine.isEmpty,
+        // The person went to another app meanwhile: that one keeps the keyboard, and the app noted before is stale.
+        guard NSApp.isActive else {
+            frontBeforeFileKey = nil
+            return
+        }
+        guard !progressWindow.isOpen, !sheetAnchor.isUp, keyRequest == nil, report.isEmpty, keyStep == nil, !keyBusy, keyLine.isEmpty,
               !showingRecovery, !recoveryEntryBusy,
               !NSApp.windows.contains(where: { $0 !== progressWindow.window && $0.isVisible && $0.styleMask.contains(.titled) && !$0.isSheet }),
-              let app = recentFronts.last(where: {
-                  !$0.isTerminated && $0.activationPolicy != .prohibited && $0.bundleIdentifier != "com.apple.loginwindow"
-              })
+              let app = [frontBeforeFileKey].compactMap({ $0 }).first(where: canTakeFront) ?? recentFronts.last(where: canTakeFront)
         else { return }
         if jobs.values.contains(where: { $0.state != .working && !$0.cancel.isCancelled }) {
             event("front kept for=request")
@@ -1735,6 +2209,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         NSApp.yieldActivation(to: app)
         let ok = app.activate(from: NSRunningApplication.current, options: [])
+        // Used: the next flow notes its own (or falls back to the last app in front).
+        frontBeforeFileKey = nil
         event("front handed-back ok=\(ok ? "yes" : "no")")
     }
 
@@ -1902,8 +2378,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Files
 
-    /// What a chooser is for: Encrypt Files…, Decrypt Files…, or Decrypt with Recovery Code….
-    private enum ChooserPurpose: String { case lock, unlock, recovery }
+    /// What a chooser is for: Encrypt Files…, Decrypt Files…, Decrypt with Recovery Code…, Decrypt Files with This
+    /// Code…, or Decrypt with Backup Key…'s two (the files, then the recovery file).
+    private enum ChooserPurpose: String { case lock, unlock, recovery, withCode = "with-code", backup, recoveryFile = "recovery-file" }
+
+    /// Decrypt with Backup Key…: the files, then the recovery file, then the usual passkey sheet for the backup key.
+    @objc private func chooseFilesForBackupKey() { choose(.backup) }
+
+    /// FileKey's encrypted files (.filekey), for the choosers that want only those: Set Up a Backup Key's file and
+    /// Decrypt with Backup Key…'s recovery file, where anything else is greyed out.
+    private static let encryptedType = UTType("app.filekey.file")
+
+    /// The files chosen for Decrypt with Backup Key…, with the recovery file chooser opened for them: only that
+    /// chooser's answer uses them, so a late answer from an earlier one changes nothing.
+    private var backupKeyFiles: (panel: NSOpenPanel, files: [URL])?
 
     @objc private func chooseFilesToLock() { choose(.lock) }
     @objc private func chooseFilesToUnlock() { choose(.unlock) }
@@ -1922,7 +2410,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// back Finder's requests until it closes, so Encrypt or Decrypt with FileKey from Finder would get no answer and
     /// fail after 30 seconds. One is open at a time: asking for it again brings it forward, and asking for
     /// another one closes it first.
-    private func choose(_ purpose: ChooserPurpose) {
+    /// `session`: for Decrypt Files with This Code…, the recovery code window's showing it was opened for, carried
+    /// to its answer, which counts only while that showing is still the current one.
+    private func choose(_ purpose: ChooserPurpose, session: Int? = nil) {
+        noteFrontBeforeFileKey()
         NSApp.activate()
         if let open = chooser {
             if open.purpose == purpose {
@@ -1945,10 +2436,23 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .recovery:
             p.prompt = "Continue"
             p.message = "Choose .filekey files to decrypt with your recovery code. Decrypted copies are saved next to them."
+        case .withCode:
+            p.prompt = "Decrypt"
+            p.message = "Choose .filekey files to decrypt with the recovery code from your recovery file. Decrypted copies are saved next to them."
+        case .backup:
+            p.prompt = "Continue"
+            p.message = "Choose .filekey files to decrypt with your backup key. Decrypted copies are saved next to them."
+        case .recoveryFile:
+            p.allowsMultipleSelection = false
+            if let encrypted = Self.encryptedType { p.allowedContentTypes = [encrypted] }
+            p.prompt = "Choose"
+            p.message = "Now choose your recovery file, “\(FileOps.lockedName(FileOps.recoveryFileName, 0))”."
+            // Where the last one was saved on this Mac, if FileKey saved one.
+            if let folder = UserDefaults.standard.string(forKey: "FKRecoveryFolder") { p.directoryURL = URL(fileURLWithPath: folder) }
         }
         chooser = (p, purpose)
         event("chooser mode=\(purpose.rawValue)")
-        p.begin { [weak self] response in self?.chooserAnswered(p, purpose, response) }
+        p.begin { [weak self] response in self?.chooserAnswered(p, purpose, response, session: session) }
     }
 
     #if FILEKEY_TEST_HOOKS
@@ -1959,7 +2463,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// A chooser's answer. It's closed now (and no longer the open one, unless another opened meanwhile). What was
     /// chosen is locked or unlocked as the menu's own request, with a recovery code for Decrypt with Recovery Code….
-    private func chooserAnswered(_ p: NSOpenPanel, _ purpose: ChooserPurpose, _ response: NSApplication.ModalResponse) {
+    private func chooserAnswered(_ p: NSOpenPanel, _ purpose: ChooserPurpose, _ response: NSApplication.ModalResponse, session: Int? = nil) {
         var response = response, urls = p.urls
         #if FILEKEY_TEST_HOOKS
         if let answer = testChooserAnswer, answer.panel === p {
@@ -1970,23 +2474,50 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // A chooser closed to open another one may answer after that one is open.
         if chooser?.panel === p { chooser = nil }
         event("chooser-closed mode=\(purpose.rawValue)")
+        // Decrypt with Backup Key…'s recovery file: only for the files its own chooser was opened for.
+        if purpose == .recoveryFile {
+            guard let pending = backupKeyFiles, pending.panel === p else { return event("backup-files dropped") }
+            backupKeyFiles = nil
+            guard response == .OK, let file = urls.first, !pending.files.isEmpty else { return }
+            return process(pending.files, mode: .unlock, origin: .menu, key: .backupKey, recoveryFile: file)
+        }
         guard response == .OK else { return }
+        // Decrypt with Backup Key…: the files, then their recovery file, before anything asks for a passkey. One
+        // still open from before gives way to this one.
+        if purpose == .backup {
+            if let open = chooser, open.purpose == .recoveryFile {
+                open.panel.cancel(nil)
+                if chooser?.panel === open.panel { chooser = nil }
+            }
+            choose(.recoveryFile)
+            if let open = chooser, open.purpose == .recoveryFile { backupKeyFiles = (open.panel, urls) }
+            return
+        }
+        if purpose == .withCode {
+            // The recovery file's code, as long as its window still shows the one this chooser was opened for.
+            guard let key = recoveredKey, let session, session == recoverySession else { return event("with-code dropped") }
+            return process(urls, mode: .unlock, origin: .menu, key: .recoveryCode, preset: key.identity, session: session)
+        }
         process(urls, mode: purpose == .lock ? .lock : .unlock, origin: .menu, key: purpose == .recovery ? .recoveryCode : .passkey)
     }
 
     /// Entry point for Finder Services, open events and the menu. Every request's key comes from the passkey,
     /// except Decrypt with Recovery Code…'s.
-    func process(_ urls: [URL], mode: Mode, origin: Origin, key source: KeySource = .passkey) {
+    func process(_ urls: [URL], mode: Mode, origin: Origin, key source: KeySource = .passkey, preset: Identity? = nil, session: Int = 0,
+                 recoveryFile: URL? = nil) {
         guard !urls.isEmpty, !quitting else { return }
         // Someone who locks or unlocks has found their way: the welcome window goes, or never comes.
         if welcomeWindow.isOpen { welcomeWindow.close(by: "request") } else if !welcomed { skipWelcome(for: "request") }
-        let via = source == .recoveryCode ? " with a recovery code" : ""
+        let via = source == .recoveryCode ? " with a recovery code" : source == .backupKey ? " with a backup key" : ""
         say("\(origin.label): \(mode.verb) \(names(urls))\(via)")
-        event("request mode=\(mode.rawValue) origin=\(origin.rawValue) count=\(urls.count)\(source == .recoveryCode ? " key=recovery" : "")")
+        event("request mode=\(mode.rawValue) origin=\(origin.rawValue) count=\(urls.count)\(source == .recoveryCode ? " key=recovery" : source == .backupKey ? " key=backup" : "")")
         let job = Job(mode: mode, keySource: source)
+        job.preset = preset
+        job.recoveryFile = recoveryFile
+        job.presetSession = session
         // Its place in line for the passkey sheet, now, so a request that comes after it, with files that check
         // faster, can't go first.
-        if source == .passkey { job.place = takePlace() }
+        if source == .passkey || source == .backupKey { job.place = takePlace() }
         let key = ObjectIdentifier(job)
         jobs[key] = job
         refreshBusy()
@@ -2070,7 +2601,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             switch job.keySource {
             case .passkey: key = try await obtainKey(for: work, job: job, mode: mode, origin: origin, generation: gen)
-            case .recoveryCode: key = try await obtainRecoveryKey(for: work, generation: gen)
+            case .recoveryCode: key = try await obtainRecoveryKey(for: work, job: job, generation: gen)
+            case .backupKey: key = try await obtainBackupKey(for: work, job: job, mode: mode, origin: origin, generation: gen)
             }
         } catch {
             return
@@ -2126,7 +2658,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     case .lock:
                         return Outcome(out: try FileOps.lock(url, identity: key.identity, cancel: flag, progress: progress).lastPathComponent)
                     case .unlock:
-                        let r = try FileOps.unlock(url, namespaces: namespaces, resolveIdentity: { _ in key.identity }, cancel: flag, progress: progress)
+                        let decrypted = try FileOps.decrypt(url, namespaces: namespaces, resolveIdentity: { _ in key.identity }, cancel: flag, progress: progress)
+                        guard case .file(let r) = decrypted else {
+                            if case .recoveryFile(let contents) = decrypted { return Outcome(out: "", recovery: contents) }
+                            throw FileKeyError("unexpected", "unexpected result")
+                        }
                         let from = r.file.suite == FK.suiteHPKE && !r.file.selfEncrypted
                             ? ", shared by \(identityFingerprint(r.file.senderPk).display)" : ""
                         // A folder that came back as its zip is named in the report as the folder it held.
@@ -2141,6 +2677,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // shown, so what became of the file is told without its name, in lines a later lock keeps too.
             let named = locks == screenLocks
             switch result {
+            case .success(let outcome) where outcome.recovery != nil:
+                // A recovery file: nothing was written, and its code shows in a window, unless the request was
+                // stopped meanwhile (a stop, sleep, a screen lock), which then never puts the code up.
+                let contents = outcome.recovery!
+                if current(), named {
+                    say("\(name) is a recovery file. It holds the recovery code for passkey code \(contents.identity.fingerprint.display).")
+                    showRecoveryFile(contents)
+                } else {
+                    say("A recovery file was opened just as FileKey stopped, so its code isn't shown.")
+                }
+                event("done mode=unlock recovery-file=\(current() && named ? "shown" : "dropped")")
             case .success(let outcome):
                 let out = outcome.out, quarantined = outcome.quarantined
                 // FileKey checks for a stop right up to the moment the finished file is renamed into place; one
@@ -2148,6 +2695,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // since whoever stopped it expects nothing.
                 let done = mode == .lock ? "Encrypted" : "Decrypted"
                 if mode == .lock, named { locked.append(FileOps.displayName(out)) }
+                if mode == .lock, job.firstLocked == nil { job.firstLocked = url.deletingLastPathComponent().appendingPathComponent(out) }
                 if named {
                     say("\(done) \(name) → \(FileOps.displayName(out)) (\(secs))\(flag.isCancelled ? " (finished anyway, since it was almost done)" : "")")
                     if flag.isCancelled { reportLines(["\(done) \(name) anyway, since it was almost done."]) }
@@ -2184,7 +2732,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     event("stopped mode=\(mode.rawValue)")
                 } else {
                     let line = named
-                        ? "Couldn't \(mode.verb) \(name): \(sentence(message(error, via: job.keySource)))"
+                        ? "Couldn't \(mode.verb) \(name): \(sentence(message(error, via: job.keyUsed ?? job.keySource)))"
                         : "Couldn't \(mode.verb) a file (\(errorTag(error)))."
                     say(line)
                     reportLines([line], keep: !named)
@@ -2319,7 +2867,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    // MARK: Recovery Codes
+    // MARK: Recovery
 
     /// Show Recovery Code…: a passkey touch, like any request (its turn at the sheet, the time limit, a stop ends
     /// it), then the code in its own window, behind a warning. While that window is open, this brings it forward
@@ -2340,7 +2888,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             event("recovery-show-refused busy")
             // The menu brings back an open recovery code's window, whichever passkey it's for, so that one has to be
             // closed before asking again.
-            let line = "Didn't show the new passkey's recovery code because another one was already waiting to be shown. When that's done and its window is closed, choose Show Recovery Code… from the FileKey menu and pick the new passkey."
+            let line = "Didn't show the new passkey's recovery code, since another was waiting. Once that one's closed, choose Recovery > Show Recovery Code in the FileKey menu."
             say(line)
             reportLines([line])
             return
@@ -2361,6 +2909,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // A stop, a screen lock or quitting since the touch: the code isn't shown.
                 guard gen == generation, !quitting else { return }
                 recoveryShownFor = credential
+                // A recovery file's code that came up meanwhile gives way properly: its window session ends first.
+                if recoveryWindow.isOpen { recoveryWindow.close(by: "another") }
                 recoveryWindow.show(words: words, passkeyCode: code)
                 say("Opened the recovery code window for passkey code \(code).")
                 event("recovery-window shown")
@@ -2382,6 +2932,797 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
         }
+    }
+
+    // MARK: A recovery file's code
+
+    /// A recovery file was decrypted (with the backup key, or that key's recovery code): its code shows in the
+    /// recovery code window, behind the same warning as Show Recovery Code…, with Decrypt Files with This Code….
+    /// FileKey holds the code only while that window is open. A window showing another code gives way to this one.
+    private func showRecoveryFile(_ contents: RecoveryFileContents) {
+        if recoveryWindow.isOpen { recoveryWindow.close(by: "another") }
+        let logger = self.logger
+        recoveredKey = RequestKey(contents.identity) { logger.debug("event recovered-key-dropped") }
+        recoveryShownFor = nil
+        recoveryWindow.show(words: contents.words, passkeyCode: contents.identity.fingerprint.display, fromFile: true)
+        event("recovery-window shown from=file")
+    }
+
+    /// Run `work` off the main thread and wait for it, but stop waiting as soon as `stopped` gives an error (a stop,
+    /// a step's time running out, a window closing), which is thrown then: a disk that hangs never holds up FileKey,
+    /// its passkey line, or the stop. A result that comes later is dropped.
+    private func offMain<T>(_ work: @escaping @Sendable () throws -> T, stopped: @escaping () -> Error?) async throws -> T {
+        let box = OffMainResult<T>()
+        Task.detached(priority: .userInitiated) {
+            let result = Result { try work() }
+            await MainActor.run { box.result = result }
+        }
+        while true {
+            if let result = box.result { return try result.get() }
+            if let e = stopped() { throw e }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+
+    /// Decrypt Files with This Code…: a chooser for the files, then a request that decrypts them with the code once
+    /// it's checked against them. Closing the window cancels the chooser.
+    private func chooseFilesWithRecoveredCode() {
+        guard recoveredKey != nil else { return }
+        choose(.withCode, session: recoverySession)
+    }
+
+    /// The key of a Decrypt Files with This Code… request: the code a recovery file held. As with a typed code, it's
+    /// checked against the files first (reading only their start) and must open at least one of them. A check that
+    /// ends after its window closed, or after the window showed another code, counts for nothing. Once the work
+    /// starts, it keeps its own hold on the code until it ends, as every request does with its key.
+    private func presetRecoveryKey(_ preset: Identity, for urls: [URL], session: Int, cancel flag: CancelFlag,
+                                   generation gen: Int) async throws -> RequestKey {
+        do {
+            let namespaces = [namespace]
+            let closed = { gen != self.generation || flag.isCancelled || session != self.recoverySession || self.recoveredKey == nil }
+            guard !closed() else { throw FileKeyError("cancelled", "Closed") }
+            // A file at a time, stopping as soon as the window closes or a stop comes; a disk that hangs never holds
+            // up the rest of FileKey (offMain stops waiting for it).
+            let opens = try await offMain({ () -> Bool in
+                for url in urls {
+                    if flag.isCancelled { return false }
+                    if (try? FileOps.trialOpen(url, namespaces: namespaces, identity: preset)) != nil { return true }
+                }
+                return false
+            }, stopped: { closed() ? FileKeyError("cancelled", "Closed") : nil })
+            guard !closed() else { throw FileKeyError("cancelled", "Closed") }
+            guard opens else { throw FileKeyError("recovery_no_match", "the recovery code from your recovery file doesn't open them") }
+            event("key via=recovery-file")
+            say("Recovery code for passkey code \(preset.fingerprint.display), from a recovery file.")
+            let logger = self.logger
+            return RequestKey(preset) { logger.debug("event key-dropped") }
+        } catch {
+            event("key-failed \(errorTag(error))")
+            if gen == generation {
+                let cancelled = (error as? FileKeyError)?.code == "cancelled"
+                let why = cancelled ? "the recovery code's window was closed" : (error as? FileKeyError)?.message ?? "\(error)"
+                let line = "Didn't decrypt \(names(urls)) because \(why)."
+                say(line)
+                if !cancelled { reportLines([line], present: true) }
+            }
+            throw error
+        }
+    }
+
+    /// A Decrypt with Backup Key… request's key: the usual passkey sheet, for the backup key (nothing about where it
+    /// answered from is noted as the person's own passkey), whose answer must open the recovery file chosen, read in
+    /// memory with nothing written. The code in it, the main passkey's, must then open at least one of these files. A
+    /// passkey that opens them itself (the main one, picked after all) is used as it is.
+    private func obtainBackupKey(for urls: [URL], job: Job, mode: Mode, origin: Origin, generation gen: Int) async throws -> RequestKey {
+        guard let file = job.recoveryFile else { throw FileKeyError("cancelled", "No recovery file") }
+        let picked = try await obtainKey(for: urls, job: job, mode: mode, origin: origin, generation: gen, role: .backup)
+        let namespaces = [namespace]
+        let flag = job.cancel
+        let stopped = { () -> Error? in gen == self.generation && !flag.isCancelled ? nil : FileKeyError("cancelled", "Stopped") }
+        do {
+            let identity = picked.identity
+            // A file at a time, stopping at the next one once the request is stopped (offMain only stops waiting).
+            let opensItself = try await offMain({ () -> Bool in
+                for url in urls {
+                    if flag.isCancelled { return false }
+                    if (try? FileOps.trialOpen(url, namespaces: namespaces, identity: identity)) != nil { return true }
+                }
+                return false
+            }, stopped: stopped)
+            if let e = stopped() { throw e }
+            if opensItself {
+                event("backup-key opens=itself")
+                job.keyUsed = .passkey
+                return picked
+            }
+            let contents: RecoveryFileContents
+            do {
+                contents = try await offMain({ try FileOps.openRecoveryFile(file, namespaces: namespaces, identity: identity, cancel: flag) }, stopped: stopped)
+            } catch let e as FileKeyError where e.code == "auth_failed" || e.code == "hpke_setup_failed" {
+                throw FileKeyError("backup_wrong_key", "that passkey doesn't open \(display(file)). Use your backup key")
+            }
+            let main = contents.identity
+            let opens = try await offMain({ () -> Bool in
+                for url in urls {
+                    if flag.isCancelled { return false }
+                    if (try? FileOps.trialOpen(url, namespaces: namespaces, identity: main)) != nil { return true }
+                }
+                return false
+            }, stopped: stopped)
+            if let e = stopped() { throw e }
+            guard opens else { throw FileKeyError("recovery_no_match", "the recovery code in \(display(file)) doesn't open them") }
+            if let e = stopped() { throw e }
+            event("key via=backup-key")
+            say("Backup key: \(display(file)) holds the recovery code for passkey code \(main.fingerprint.display).")
+            let logger = self.logger
+            return RequestKey(main) { logger.debug("event key-dropped") }
+        } catch {
+            event("key-failed \(errorTag(error))")
+            if gen == generation, (error as? FileKeyError)?.code != "cancelled" {
+                let line = "Didn't decrypt \(names(urls)) because \((error as? FileKeyError)?.message ?? "\(error)")."
+                say(line)
+                reportLines([line], present: true)
+            }
+            throw error
+        }
+    }
+
+    // MARK: Set Up a Backup Key…
+
+    /// Recovery > Set Up a Backup Key…: this passkey's recovery code, saved in a file only a second passkey (the
+    /// backup key) opens (RecoveryFile.swift). Lose the passkey, and the backup key opens the file, whose code opens
+    /// everything the passkey did. One at a time: picked again while it's underway, it brings its window forward.
+    @objc private func setUpBackupKey() { startBackupKey(checkFile: nil, mainID: nil) }
+
+    /// `checkFile`: a file the main passkey has just encrypted, when the setup window offers this after a first lock
+    /// (`mainID` is that new passkey, so its sheet offers just it). From the menu there's none.
+    private func startBackupKey(checkFile: URL?, mainID: Data?) {
+        if backupWindow.isOpen { return backupWindow.bringForward() }
+        if backupPending { return event("backup already-underway") }
+        backupPending = true
+        // Up at once, so a window closing as this starts (the setup window's, after a first lock) finds it there and
+        // doesn't hand the keyboard back to another app. A press before the steps below ask for it still counts.
+        backupWindow.show(backupIntroScreen(), keepingAnswer: true)
+        let gen = generation
+        Task {
+            defer { backupPending = false }
+            await runBackupKey(checkFile: checkFile, mainID: mainID, generation: gen)
+        }
+    }
+
+    private static let backupTitle = "Set Up a Backup Key"
+
+    /// The steps, in the backup window: what it does, where the recovery file goes, then the passkey touches (Set Up a
+    /// Backup Key's own turn at the passkey sheet), and how it went. Cancel, or
+    /// closing the window, ends it, and so does a stop; nothing is saved until the very last step.
+    private func runBackupKey(checkFile given: URL?, mainID: Data?, generation gen: Int) async {
+        let stillOn = { gen == self.generation && !self.quitting }
+        let stopped = { stillOn() ? nil : FileKeyError("cancelled", "Stopped") }
+        backupKeyLeft = nil
+        defer { noteBackupKeyLeft() }
+        #if FILEKEY_TEST_HOOKS
+        // FKTestBackupAskDelayMs: the steps start that much later, so the suite can press on the first screen before
+        // anything asks for it.
+        let delay = UserDefaults.standard.integer(forKey: "FKTestBackupAskDelayMs")
+        if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000) }
+        #endif
+        // A stop that came before this got going leaves the window closed: nothing puts it up again.
+        guard stillOn(), await backupWindow.ask(backupIntroScreen()) == .ok, stillOn() else { return backupWindow.close(by: "cancel") }
+        // After a first lock, the file it just encrypted: the passkey touched first has to open it. From the menu there's
+        // no file to choose: the passkey touched first is the one backed up (never a backup key FileKey made). Test
+        // builds: FKTestBackupFile gives a file, as a first lock does.
+        var file = given
+        #if FILEKEY_TEST_HOOKS
+        if file == nil, let path = UserDefaults.standard.string(forKey: "FKTestBackupFile") { file = URL(fileURLWithPath: path) }
+        #endif
+        // Where the recovery file goes, checked before any passkey: a disk where FileKey writes it with no name and
+        // then names it in one step that never replaces a file.
+        #if FILEKEY_TEST_HOOKS
+        // FKTestNoClone (true): this disk can't, as a disk without those would.
+        FileOps.testNoClone = UserDefaults.standard.bool(forKey: "FKTestNoClone")
+        #endif
+        var folder: FileOps.RecoveryFolder?
+        while folder == nil {
+            guard stillOn() else { return backupWindow.close(by: "cancel") }
+            backupWindow.show(backupFolderScreen())
+            guard let picked = await backupChooseFolder(), stillOn() else { return backupWindow.close(by: "cancel") }
+            do {
+                folder = try await offMain({ try FileOps.recoveryFolder(picked) }, stopped: stopped)
+            } catch {
+                guard stillOn() else { return backupWindow.close(by: "cancel") }
+                event("backup folder-refused \(errorTag(error))")
+                guard await backupWindow.ask(backupFolderRefusedScreen(error)) == .again, stillOn() else { return backupWindow.close(by: "cancel") }
+            }
+        }
+        guard let folder else { return }
+        // Said before its sheet: the passkey being backed up. Then, while it may wait its turn behind another request's
+        // sheet, a screen with nothing to press (Stop in the menu still stops it).
+        guard stillOn(), await backupStep(backupMainAskScreen(file)), stillOn() else { return backupWindow.close(by: "cancel") }
+        backupWindow.show(backupMainScreen(file))
+        let flag = CancelFlag()
+        backupCancel = flag
+        defer { if backupCancel === flag { backupCancel = nil } }
+        do {
+            let checked = try await withKeyTurn(for: "setting up a backup key", title: Self.backupTitle, generation: gen) { step in
+                backupHoldsKey = true
+                defer { backupHoldsKey = false }
+                return try await backupTouches(step, file: file, folder: folder, mainID: mainID, generation: gen)
+            }
+            // Named once the passkey turn is over, so a slow disk never holds up other requests' sheets. Naming is the
+            // commit point: a stop before it leaves nothing; once it's named, the file stays. Try Again names it
+            // again, with no more touches: it's already checked.
+            var saved: SavedRecoveryFile?
+            while saved == nil {
+                guard stillOn() else { return backupWindow.close(by: "cancel") }
+                // Nothing to press while it's named (Stop in the menu still stops it, until the rename).
+                backupWindow.show(backupSavingScreen())
+                do {
+                    let url = try await Task.detached(priority: .userInitiated) { try checked.staged.publish(cancel: flag) }.value
+                    event("backup saved")
+                    backupKeyLeft = nil
+                    if let id = checked.adopted { rememberBackupKey(id) }
+                    // Where Decrypt with Backup Key…'s chooser for the recovery file starts.
+                    UserDefaults.standard.set(url.deletingLastPathComponent().path, forKey: "FKRecoveryFolder")
+                    saved = SavedRecoveryFile(url: url, code: checked.code)
+                } catch let e as FileKeyError where e.code == "cancelled" {
+                    throw e
+                } catch {
+                    guard stillOn() else { return backupWindow.close(by: "cancel") }
+                    event("backup publish-failed \(errorTag(error))")
+                    guard await backupWindow.ask(backupSaveFailedScreen(error)) == .again else { return backupWindow.close(by: "cancel") }
+                }
+            }
+            guard let saved else { return }
+            guard stillOn() else {
+                // Stopped just as it was named: naming is the last step, so the file stays, and that's said.
+                let line = "Saved a recovery file anyway, since it was almost done when FileKey stopped."
+                say(line)
+                reportLines([line], keep: true)
+                return
+            }
+            say("Saved \(saved.name). Your backup key opens the recovery code for passkey code \(saved.code).")
+            let choice = await backupWindow.ask(backupDoneScreen(saved))
+            if choice == .show, stillOn() { NSWorkspace.shared.activateFileViewerSelecting([saved.url]) }
+            backupWindow.close(by: choice.rawValue)
+        } catch {
+            event("backup-failed \(errorTag(error))")
+            // A stop closed the window already, and says what it stopped. Cancel, or a no on a sheet, needs no word.
+            guard stillOn() else { return }
+            if (error as? FileKeyError)?.code == "cancelled" || answeredNo(error) { return backupWindow.close(by: "cancel") }
+            let line = keyFailure(error, "Didn't set up a backup key")
+            say(line)
+            _ = await backupWindow.ask(backupFailedScreen(line))
+            backupWindow.close(by: "failed")
+        }
+    }
+
+    /// A recovery file just saved: where, and whose code it holds.
+    private struct SavedRecoveryFile {
+        let url: URL
+        let code: String
+        var name: String { FileOps.displayName(url.lastPathComponent) }
+    }
+
+    /// A recovery file written with no name and checked with the backup key's fresh answer, ready to be named, and
+    /// whose code it holds. Its file goes when the last hold on it does (a check still running off the main thread
+    /// keeps it), so nothing can read a descriptor that's been closed and reused.
+    private struct CheckedRecoveryFile {
+        let staged: FileOps.StagedRecoveryFile
+        let code: String
+        /// A passkey that was already there, taken as the backup key: remembered as one only once the file is named.
+        var adopted: Data? = nil
+    }
+
+    /// The touches, inside Set Up a Backup Key's turn at the passkey sheet: the passkey to back up (never a backup key
+    /// FileKey made, and when there's a `file`, it must open it), the
+    /// backup key's save (a new passkey, whose key the recovery file is encrypted with), and the backup key again (its
+    /// fresh answer must open the file as written, read back from disk), and only then the file is named. What goes
+    /// wrong says which, and Try Again goes back to that touch. Each sheet gets a time limit of its own; a screen
+    /// waiting for a press has none.
+    private func backupTouches(_ step: KeyStep, file: URL?, folder: FileOps.RecoveryFolder, mainID: Data?,
+                               generation gen: Int) async throws -> CheckedRecoveryFile {
+        let namespaces = [namespace]
+        let anchor = backupWindow.window
+        func stillOn() throws {
+            if let e = step.ended { throw e }
+            guard gen == generation else { throw FileKeyError("cancelled", "Stopped") }
+        }
+        // For offMain: a stop or the step ending stops the wait.
+        let stopped = { () -> Error? in step.ended ?? (gen == self.generation ? nil : FileKeyError("cancelled", "Stopped")) }
+        // A passkey sheet, with the window saying what it's for. A no on the sheet asks whether to try again. The time
+        // limit is the sheet's: it stops once the sheet has answered.
+        func touch(_ screen: PasskeySetupWindow.Screen, only: Data? = nil, role: TestKeyRole, noteVia: Bool = true,
+                   securityKey: Bool = false) async throws -> PRFAssertion {
+            while true {
+                try stillOn()
+                backupWindow.show(screen)
+                startTimeLimit(for: step)
+                do {
+                    let (a, tag) = try await ceremony(step, generation: gen, salt1: FK.prfInputSalt, only: only, on: anchor, test: role,
+                                                      noteVia: noteVia, securityKey: securityKey)
+                    pauseTimeLimit(for: step)
+                    // Not "key via=": no request key comes of it (the tests count those against keys freed).
+                    event("backup-touch via=\(tag) for=\(screen.state) offered=\(only == nil ? "any" : securityKey ? "key" : "one")")
+                    return a
+                } catch where step.ended == nil && gen == generation && answeredNo(error) {
+                    pauseTimeLimit(for: step)
+                    guard await backupWindow.ask(backupSaidNoScreen()) == .again else { throw FileKeyError("cancelled", "Cancelled") }
+                    try stillOn()
+                }
+            }
+        }
+        // Why that didn't work: Try Again goes on, anything else ends the setup.
+        func refused(_ screen: PasskeySetupWindow.Screen) async throws {
+            try stillOn()
+            event("backup refused=\(screen.state)")
+            pauseTimeLimit(for: step)
+            guard await backupWindow.ask(screen) == .again else { throw FileKeyError("cancelled", "Cancelled") }
+            try stillOn()
+        }
+
+        // The backup key's save sheet, with the window saying what it's for. A no on it asks whether to try again.
+        // Each save has a name of its own, so one left behind is told from the one that's set up.
+        // The backup key's window: create a new one, under the name in its box (the usual one, to keep or change), or use
+        // one that's already there.
+        enum Pick { case create(String), existing }
+        func pick() async throws -> Pick {
+            let usual = backupPasskeyName
+            backupWindow.startName(usual)
+            let choice = await backupChoice(backupNameScreen())
+            try stillOn()
+            switch choice {
+            case .ok:
+                let typed = backupWindow.passkeyName
+                return .create(typed.isEmpty ? usual : typed)
+            case .existing:
+                return .existing
+            default:
+                throw FileKeyError("cancelled", "Cancelled")
+            }
+        }
+        func save(_ name: String) async throws -> CreatedPasskey {
+            while true {
+                try stillOn()
+                // One saved before and set aside (it turned out to be the main passkey, or gives no key) is left.
+                noteBackupKeyLeft()
+                backupKeyLeft = name
+                backupWindow.show(backupSaveScreen(name))
+                startTimeLimit(for: step)
+                do {
+                    let made = try await createBackupPasskey(step, name: name, generation: gen, on: anchor)
+                    pauseTimeLimit(for: step)
+                    return made
+                } catch where step.ended == nil && gen == generation && answeredNo(error) {
+                    pauseTimeLimit(for: step)
+                    // A no saves nothing.
+                    backupKeyLeft = nil
+                    guard await backupWindow.ask(backupSaidNoScreen(saving: true)) == .again else { throw FileKeyError("cancelled", "Cancelled") }
+                    try stillOn()
+                }
+            }
+        }
+
+        // 1. The passkey to back up: never a backup key FileKey made, and after a first lock, it must open the file just
+        //    encrypted.
+        var main: Identity?
+        var mainCredential = Data()
+        while main == nil {
+            // Where it answered from is noted only once it's taken: a backup key refused here isn't the person's own.
+            let a = try await touch(backupMainScreen(file), only: mainID, role: .usual, noteVia: false)
+            if !a.credentialID.isEmpty, backupKeyIDs.contains(a.credentialID.hex) {
+                try await refused(backupMainIsBackupScreen())
+                continue
+            }
+            let candidate = try Identity.fromPrf(a.first, namespace: namespace)
+            if let file {
+                let opens = try await offMain({ (try? FileOps.trialOpen(file, namespaces: namespaces, identity: candidate)) != nil }, stopped: stopped)
+                try stillOn()
+                guard opens else {
+                    try await refused(backupMainWrongScreen(file))
+                    continue
+                }
+            }
+            main = candidate
+            mainCredential = a.credentialID
+            notePasskeyVia(a.via)
+            noteKeyPasskey(a)
+        }
+        guard let main else { throw FileKeyError("cancelled", "Cancelled") }
+        say("Set Up a Backup Key: backing up passkey code \(main.fingerprint.display)\(file.map { ", which opens \(display($0))" } ?? "").")
+
+        // 2. The backup key: a new passkey, saved wherever the person picks in the passkey window, so it's never the
+        //    one just used. Made once: Try Again after it's saved uses it again (a sheet that offers just it) rather
+        //    than saving another, and its key from the save serves only the first try.
+        var made: CreatedPasskey?
+        // A passkey that was already there, taken as the backup key (Use Existing Passkey), until another is chosen.
+        var adopted: Data?
+        while true {
+            let b: PRFAssertion
+            if let made {
+                guard await backupStep(backupSpareAskScreen()) else { throw FileKeyError("cancelled", "Cancelled") }
+                try stillOn()
+                b = try await touch(backupSpareScreen(), only: made.credentialID, role: .backup, securityKey: made.via == "security key")
+            } else if case .create(let name) = try await pick() {
+                adopted = nil
+                let fresh = try await save(name)
+                // Every backup key FileKey saves is remembered, so it's never backed up as the main passkey; never the
+                // main passkey's own credential, should a password manager answer with it.
+                if fresh.credentialID != mainCredential { rememberBackupKey(fresh.credentialID) }
+                guard fresh.prf else {
+                    // Saved where FileKey can't get a key from it: no use as a backup. Try Again saves another.
+                    say("Set Up a Backup Key: “\(fresh.name)” was saved but doesn't work with FileKey. You can delete it.")
+                    try await refused(backupNoKeyScreen(fresh.name))
+                    continue
+                }
+                made = fresh
+                if let first = fresh.first {
+                    b = PRFAssertion(first: first, second: nil, credentialID: fresh.credentialID, via: fresh.via)
+                } else {
+                    guard await backupStep(backupSpareAskScreen()) else { throw FileKeyError("cancelled", "Cancelled") }
+                    try stillOn()
+                    b = try await touch(backupSpareScreen(), only: fresh.credentialID, role: .backup, securityKey: fresh.via == "security key")
+                }
+            } else {
+                // One that's already there: any passkey on the usual sheet (this Mac, a phone, another password manager),
+                // or on the security key touched instead, never the main one (checked below). Its sign-in gives its key. A
+                // backup key saved by an earlier try and set aside is left behind, and the Logs say so.
+                noteBackupKeyLeft()
+                let a = try await touch(backupExistingScreen(), role: .backup)
+                made = CreatedPasskey(credentialID: a.credentialID, name: "", via: a.via, prf: true)
+                adopted = !a.credentialID.isEmpty && a.credentialID != mainCredential ? a.credentialID : nil
+                if a.via == "security key" { savedOnSecurityKey.insert(a.credentialID) }
+                b = a
+            }
+            // The answer must be the saved passkey's own, whatever its sheet was asked to offer.
+            guard let saved = made, !saved.credentialID.isEmpty, b.credentialID == saved.credentialID else {
+                try await refused(backupOtherPasskeyScreen())
+                continue
+            }
+            let backup = try Identity.fromPrf(b.first, namespace: namespace)
+            // Never the main passkey (a new one can't be, unless a password manager answers with another). Try Again
+            // saves a new one.
+            let sameKey = sameKeys(main, backup)
+            if sameKey || (!b.credentialID.isEmpty && b.credentialID == mainCredential) {
+                made = nil
+                adopted = nil
+                try await refused(sameKey ? backupSameScreen() : backupInconsistentScreen())
+                continue
+            }
+            // Written into a file with no name in the folder, encrypted with the backup key's answer.
+            let staged: FileOps.StagedRecoveryFile
+            do {
+                staged = try await offMain({ try FileOps.stageRecoveryFile(in: folder, main: main, backup: backup) }, stopped: stopped)
+            } catch {
+                try stillOn()
+                event("backup stage-failed \(errorTag(error))")
+                try await refused(backupSaveFailedScreen(error))
+                continue
+            }
+            try stillOn()
+            // 3. The backup key again: the same passkey (its sheet offers just it), whose fresh answer opens the file as
+            //    written.
+            guard await backupStep(backupCheckAskScreen()) else { throw FileKeyError("cancelled", "Cancelled") }
+            try stillOn()
+            let c = try await touch(backupCheckScreen(), only: saved.credentialID, role: .backupCheck, securityKey: saved.via == "security key")
+            if c.credentialID != saved.credentialID {
+                try await refused(backupOtherPasskeyScreen())
+                continue
+            }
+            let fresh = try Identity.fromPrf(c.first, namespace: namespace)
+            let failed = try await offMain({ () -> Error? in
+                do {
+                    try staged.check(with: fresh, holds: main, namespaces: namespaces)
+                    return nil
+                } catch {
+                    return error
+                }
+            }, stopped: stopped)
+            try stillOn()
+            if let failed {
+                event("backup check-failed \(errorTag(failed))")
+                try await refused(backupAnsweredDifferentlyScreen())
+                continue
+            }
+            // 4. Checked: it's named once the passkey turn is over (runBackupKey).
+            return CheckedRecoveryFile(staged: staged, code: main.fingerprint.display, adopted: adopted)
+        }
+    }
+
+    /// Set Up a Backup Key's new passkey, saved from the backup window, with its key asked for in the save too. It
+    /// isn't the person's own passkey: nothing is noted about it (FKPasskeyReady, FKPasskeyElsewhere). Test builds:
+    /// a stand-in sheet, held like a passkey sheet (FKTestKeyHold, FKTestKeyDelayMs), whose passkey has the backup
+    /// test key (FKTestBackupPRFHex) and that key's ID (SHA-256 of it, cut to 16 bytes, as its sign-ins give), from
+    /// FKTestBackupVia. FKTestBackupCreateResult: "cancel" (a no), "fail", "no-prf" (saved where FileKey gets no key),
+    /// "no-key-at-save" (no key from the save, so a sign-in gets it), or saved with its key.
+    private func createBackupPasskey(_ step: KeyStep, name: String, generation gen: Int, on anchor: NSWindow) async throws -> CreatedPasskey {
+        passkey.anchor = anchor
+        let made: CreatedPasskey
+        let tag: String
+        #if FILEKEY_TEST_HOOKS
+        let d = UserDefaults.standard
+        if let hex = d.string(forKey: "FKTestPRFHex") {
+            testKeyReleased = false
+            let stand = await testSheet(on: anchor, for: step)
+            defer { if let stand { anchor.endSheet(stand) } }
+            let until = Date().addingTimeInterval(TimeInterval(max(0, d.integer(forKey: "FKTestKeyDelayMs"))) / 1000)
+            let hold = d.bool(forKey: "FKTestKeyHold")
+            while step.ended == nil, hold ? !testKeyReleased : Date() < until {
+                try? await Task.sleep(nanoseconds: 20_000_000)
+            }
+            if let e = step.ended { throw e }
+            guard gen == generation else { throw FileKeyError("cancelled", "Stopped") }
+            let key = Data(hex: d.string(forKey: "FKTestBackupPRFHex") ?? hex) ?? Data()
+            let id = Data(SHA256.hash(data: key).prefix(16))
+            let via = d.string(forKey: "FKTestBackupVia") ?? "the test stand-in"
+            switch d.string(forKey: "FKTestBackupCreateResult") ?? "ok" {
+            case "cancel": throw FileKeyError("cancelled", "Cancelled (test hook)")
+            case "fail": throw FileKeyError("failed", "The test stand-in failed")
+            case "no-prf": made = CreatedPasskey(credentialID: id, name: name, via: via, prf: false)
+            case "no-key-at-save": made = CreatedPasskey(credentialID: id, name: name, via: via, prf: true)
+            default: made = CreatedPasskey(credentialID: id, name: name, via: via, prf: true, first: SymmetricKey(data: key))
+            }
+            tag = "test-hook"
+        } else {
+            made = try await createPasskey(step, generation: gen, name: name, for: "Set Up a Backup", prfSalt: FK.prfInputSalt)
+            tag = "passkey"
+        }
+        #else
+        made = try await createPasskey(step, generation: gen, name: name, for: "Set Up a Backup", prfSalt: FK.prfInputSalt)
+        tag = "passkey"
+        #endif
+        if made.via == "security key" { savedOnSecurityKey.insert(made.credentialID) }
+        event("backup-saved-key via=\(tag) prf=\(made.prf ? "yes" : "no") key-at-save=\(made.first == nil ? "no" : "yes")")
+        say("Set Up a Backup Key: saved “\(name)”, via \(made.via).")
+        // Stopped, or out of time, while the sheet was open: drop it.
+        if let e = step.ended { throw e }
+        guard gen == generation else { throw FileKeyError("cancelled", "Stopped") }
+        return made
+    }
+
+    /// Whether two identities are the same passkey's: their keys compared in full, never by passkey code (32 bits).
+    private func sameKeys(_ a: Identity, _ b: Identity) -> Bool {
+        var x = a.masterPrkBytes, y = b.masterPrkBytes
+        defer {
+            wipe(&x)
+            wipe(&y)
+        }
+        return constantTimeEquals(x, y)
+    }
+
+    /// The chooser on the backup window for the recovery file's folder. A stop cancels it. Test builds:
+    /// FKTestBackupFolder answers instead (a path, or "-" for Cancel).
+    private func backupChooseFolder() async -> URL? {
+        #if FILEKEY_TEST_HOOKS
+        if let path = UserDefaults.standard.string(forKey: "FKTestBackupFolder") {
+            event("backup-chooser mode=folder answered=test")
+            return path == "-" ? nil : URL(fileURLWithPath: path)
+        }
+        #endif
+        let p = NSOpenPanel()
+        p.allowsMultipleSelection = false
+        p.canChooseFiles = false
+        p.canChooseDirectories = true
+        p.canCreateDirectories = true
+        p.prompt = "Save Here"
+        p.message = "Choose where to save the recovery file. You can copy it somewhere else after."
+        p.directoryURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        backupPanel = p
+        defer { if backupPanel === p { backupPanel = nil } }
+        event("backup-chooser mode=folder")
+        let response = await withCheckedContinuation { c in p.beginSheetModal(for: backupWindow.window) { c.resume(returning: $0) } }
+        return response == .OK ? p.url : nil
+    }
+
+    // The backup window's screens. Plain words, short: say what to do.
+
+    private func backupScreen(_ state: String, _ headline: String, _ detail: String, note: String = "",
+                              buttons: [PasskeySetupWindow.Button] = [], waiting: Bool = false) -> PasskeySetupWindow.Screen {
+        .init(state: state, title: Self.backupTitle, headline: headline, detail: detail, note: note, buttons: buttons, waiting: waiting)
+    }
+
+    private static let cancelButton = PasskeySetupWindow.Button(title: "Cancel", choice: .cancel, role: .cancel)
+    private static let tryAgainButton = PasskeySetupWindow.Button(title: "Try Again", choice: .again, role: .preferred)
+
+    /// The first screen, laid out as the welcome window is: the two things it makes, a row each. The user's own words.
+    private func backupIntroScreen() -> PasskeySetupWindow.Screen {
+        .init(state: "intro", title: Self.backupTitle,
+              headline: "Set up a backup",
+              detail: "If you lose your passkey, these two get you back in.",
+              buttons: [Self.cancelButton, .init(title: "Continue", choice: .ok, role: .preferred)],
+              centered: true,
+              rows: [.init(symbol: "key", title: "Backup key",
+                           text: "A second passkey. Save it somewhere other than your main one, like another password manager or security key."),
+                     .init(symbol: "lock.doc", title: "Encrypted recovery file",
+                           text: "Save a copy of this file somewhere you can always access. It contains your recovery code, encrypted with your backup key.")])
+    }
+
+    /// The name a backup key gets, so pickers tell it from the main passkey, and one from another: FileKey Backup,
+    /// the day and the minute it was saved.
+    private var backupPasskeyName: String {
+        // As the name box would keep it (one line, at most its length), so what shows is what's saved.
+        PasskeySetupWindow.cleanName("FileKey Backup · \(Date().formatted(.dateTime.month(.abbreviated).day().year().hour().minute()))")
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Passkeys FileKey saved on a security key since it started (their credential IDs): a sheet for one of them asks
+    /// that security key alone.
+    private var savedOnSecurityKey: Set<Data> = []
+
+    /// The backup keys FileKey made on this Mac (their credential IDs, in hex, newest first; FKBackupKeyIDs): never
+    /// taken as the passkey to back up.
+    private var backupKeyIDs: [String] { UserDefaults.standard.stringArray(forKey: "FKBackupKeyIDs") ?? [] }
+
+    private func rememberBackupKey(_ credentialID: Data) {
+        guard !credentialID.isEmpty else { return }
+        var ids = backupKeyIDs.filter { $0 != credentialID.hex }
+        ids.insert(credentialID.hex, at: 0)
+        UserDefaults.standard.set(Array(ids.prefix(50)), forKey: "FKBackupKeyIDs")
+    }
+
+    /// The name of a backup key this setup saved, or asked to save, that isn't set up yet: if the setup ends before
+    /// its recovery file is named, or saves another instead, the Logs say it may be left in the password manager.
+    private var backupKeyLeft: String?
+
+    private func noteBackupKeyLeft() {
+        guard let name = backupKeyLeft else { return }
+        backupKeyLeft = nil
+        event("backup-left")
+        say("Set Up a Backup Key didn't use “\(name)”. If it was saved, it isn't a backup key, and you can delete it where it was saved.")
+    }
+
+    private func backupSaveScreen(_ name: String) -> PasskeySetupWindow.Screen {
+        backupScreen("save", "Save your backup key",
+                     oneKeyPluggedIn ? "Save “\(name)” in the passkey window, or touch your security key to save it there."
+                                     : "Save “\(name)” in the passkey window.", waiting: true)
+    }
+
+    private func backupNoKeyScreen(_ name: String) -> PasskeySetupWindow.Screen {
+        backupScreen("no-key", "That passkey can't be a backup key",
+                     "“\(name)” was saved, but it doesn't work with FileKey. Try again and save it somewhere else. You can delete that one.",
+                     buttons: [Self.cancelButton, Self.tryAgainButton])
+    }
+
+    private func backupFolderScreen() -> PasskeySetupWindow.Screen {
+        backupScreen("choose-folder", "Choose where to save the recovery file", "You can copy it somewhere else after.", waiting: true)
+    }
+
+    private func backupFolderRefusedScreen(_ error: Error) -> PasskeySetupWindow.Screen {
+        (error as? FileKeyError)?.code == "recovery_folder"
+            ? backupScreen("folder-refused", "Choose a folder on this Mac",
+                           "FileKey can't save the recovery file on that disk. Save it on this Mac, then copy it to the drive.",
+                           buttons: [Self.cancelButton, .init(title: "Choose Another Folder…", choice: .again, role: .preferred)])
+            : backupScreen("folder-refused", "Choose another folder", errorSentence(error),
+                           buttons: [Self.cancelButton, .init(title: "Choose Another Folder…", choice: .again, role: .preferred)])
+    }
+
+    /// A step's own window, before its passkey sheet: what the sheet is for, and the button that brings it down. Test
+    /// builds: FKTestBackupStepsAuto answers it at once, as that button would.
+    private func backupStep(_ screen: PasskeySetupWindow.Screen) async -> Bool {
+        #if FILEKEY_TEST_HOOKS
+        if UserDefaults.standard.bool(forKey: "FKTestBackupStepsAuto") {
+            backupWindow.show(screen)
+            event("backup-step auto=\(screen.state)")
+            return true
+        }
+        #endif
+        return await backupWindow.ask(screen) == .ok
+    }
+
+    /// The backup key's window: Create Backup Key or Use Existing Passkey (or Cancel). Test builds: FKTestBackupStepsAuto
+    /// answers it at once, with Use Existing Passkey when FKTestBackupUseExisting is set.
+    private func backupChoice(_ screen: PasskeySetupWindow.Screen) async -> PasskeySetupWindow.Choice {
+        #if FILEKEY_TEST_HOOKS
+        if UserDefaults.standard.bool(forKey: "FKTestBackupStepsAuto") {
+            backupWindow.show(screen)
+            let existing = UserDefaults.standard.bool(forKey: "FKTestBackupUseExisting")
+            event("backup-step auto=\(screen.state)\(existing ? " existing" : "")")
+            return existing ? .existing : .ok
+        }
+        #endif
+        return await backupWindow.ask(screen)
+    }
+
+    private func backupExistingScreen() -> PasskeySetupWindow.Screen {
+        backupScreen("existing", "Use your backup key",
+                     oneKeyPluggedIn ? "Choose it in the passkey window, or touch your security key. It can't be your main passkey."
+                                     : "Choose it in the passkey window. It can't be your main passkey.", waiting: true)
+    }
+
+    private static let continueButton = PasskeySetupWindow.Button(title: "Continue", choice: .ok, role: .preferred)
+
+    private func backupMainAskScreen(_ file: URL?) -> PasskeySetupWindow.Screen {
+        backupScreen("main-ask", "First, your passkey",
+                     file == nil ? "Use the passkey you encrypt your files with. It's the one you're backing up."
+                                 : "Use the passkey you just encrypted with. It's the one you're backing up.",
+                     buttons: [Self.cancelButton, Self.continueButton])
+    }
+
+    private func backupNameScreen() -> PasskeySetupWindow.Screen {
+        .init(state: "name", title: Self.backupTitle, headline: "Next, create your backup key",
+              detail: "It's a new passkey. Name it, then save it somewhere other than your main passkey, like another password manager or a security key.",
+              buttons: [.init(title: "Use Existing Passkey", choice: .existing, role: .leading), Self.cancelButton,
+                        .init(title: "Create Backup Key", choice: .ok, role: .preferred)], showsName: true)
+    }
+
+    private func backupSpareAskScreen() -> PasskeySetupWindow.Screen {
+        backupScreen("spare-ask", "Now use your backup key", "Use it in the passkey window.", buttons: [Self.cancelButton, Self.continueButton])
+    }
+
+    private func backupCheckAskScreen() -> PasskeySetupWindow.Screen {
+        backupScreen("check-ask", "Last, check your backup key", "Use your backup key once more, so FileKey knows it works.",
+                     buttons: [Self.cancelButton, Self.continueButton])
+    }
+
+    private func backupMainIsBackupScreen() -> PasskeySetupWindow.Screen {
+        backupScreen("main-is-backup", "That's a backup key", "Use the passkey you encrypt your files with.",
+                     buttons: [Self.cancelButton, Self.tryAgainButton])
+    }
+
+    private func backupMainScreen(_ file: URL?) -> PasskeySetupWindow.Screen {
+        backupScreen("main", "Use your passkey",
+                     file.map { "Use the passkey you encrypted \(display($0)) with." } ?? "Use the passkey you encrypt your files with.", waiting: true)
+    }
+
+    private func backupMainWrongScreen(_ file: URL) -> PasskeySetupWindow.Screen {
+        backupScreen("main-wrong", "That passkey doesn't open \(display(file))", "Try again with the passkey you encrypted it with.",
+                     buttons: [Self.cancelButton, Self.tryAgainButton])
+    }
+
+    private func backupSpareScreen() -> PasskeySetupWindow.Screen {
+        backupScreen("spare", "Now use your backup key", "Use it in the passkey window.", waiting: true)
+    }
+
+    private func backupSameScreen() -> PasskeySetupWindow.Screen {
+        backupScreen("same", "That's the same passkey",
+                     "Your backup key has to be a different passkey. Try again with another one.",
+                     buttons: [Self.cancelButton, Self.tryAgainButton])
+    }
+
+    private func backupInconsistentScreen() -> PasskeySetupWindow.Screen {
+        backupScreen("inconsistent", "That's the same passkey",
+                     "It also answered differently than a moment ago. Try again with another one.",
+                     buttons: [Self.cancelButton, Self.tryAgainButton])
+    }
+
+    private func backupCheckScreen() -> PasskeySetupWindow.Screen {
+        backupScreen("check", "Use your backup key once more", "FileKey checks it opens the recovery file before saving it.", waiting: true)
+    }
+
+    private func backupOtherPasskeyScreen() -> PasskeySetupWindow.Screen {
+        backupScreen("other-passkey", "That was a different passkey", "Use the same backup key as a moment ago.",
+                     buttons: [Self.cancelButton, Self.tryAgainButton])
+    }
+
+    private func backupAnsweredDifferentlyScreen() -> PasskeySetupWindow.Screen {
+        backupScreen("answered-differently", "Your backup key answered differently",
+                     "It gave a different answer the second time, so FileKey didn't save the recovery file. Try again.",
+                     buttons: [Self.cancelButton, Self.tryAgainButton])
+    }
+
+    private func backupSavingScreen() -> PasskeySetupWindow.Screen {
+        backupScreen("saving", "Saving the recovery file", "FileKey is saving it in the folder you chose.", waiting: true)
+    }
+
+    private func backupSaveFailedScreen(_ error: Error) -> PasskeySetupWindow.Screen {
+        backupScreen("save-failed", "Couldn't save the recovery file", errorSentence(error), buttons: [Self.cancelButton, Self.tryAgainButton])
+    }
+
+    private func backupSaidNoScreen(saving: Bool = false) -> PasskeySetupWindow.Screen {
+        backupScreen("said-no", saving ? "Your backup key wasn't saved" : "No passkey was used", "Try again when you're ready.",
+                     buttons: [Self.cancelButton, Self.tryAgainButton])
+    }
+
+    private func backupDoneScreen(_ saved: SavedRecoveryFile) -> PasskeySetupWindow.Screen {
+        // The older-file note only when this folder had one already (the new file took a numbered name).
+        backupScreen("done", "Your backup key is set up",
+                     "Keep a copy of “\(saved.name)” somewhere off this Mac, like your email.",
+                     note: saved.url.lastPathComponent == FileOps.lockedName(FileOps.recoveryFileName, 0) ? ""
+                         : "Keep your older recovery file too, as long as you have files from its passkey.",
+                     buttons: [.init(title: "Show in Finder", choice: .show, role: .leading), .init(title: "Done", choice: .done, role: .preferred)])
+    }
+
+    private func backupFailedScreen(_ line: String) -> PasskeySetupWindow.Screen {
+        backupScreen("failed", "Couldn't set up a backup key", line, buttons: [.init(title: "OK", choice: .done, role: .preferred)])
     }
 
     /// Enter Recovery Code in the menu: the window waiting for a code, brought forward.
@@ -2616,6 +3957,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// report not yet seen.
     private var updateWouldInterrupt: Bool {
         !jobs.isEmpty || keyBusy || !places.isEmpty || sheetAnchor.isUp || setupWindow.isOpen || chooser != nil
+            || backupPending || backupWindow.isOpen
             || showingRecovery || recoveryWindow.isOpen || recoveryEntryBusy || recoveryEntry.isOpen
             || recoveryClipboard.holdsCopy || !progressIdle
     }
@@ -2809,10 +4151,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Misc
 
     /// This copy's version (what people see) and build (yyyymmdd.hhmm).
-    private var appVersion: (version: String, build: String) {
-        let info = Bundle.main.infoDictionary
-        return (info?["CFBundleShortVersionString"] as? String ?? "?", info?["CFBundleVersion"] as? String ?? "?")
-    }
+    private var appVersion: (version: String, build: String) { LogsWindow.thisCopy }
 
     /// The Logs window: only when asked for (Logs in the menu, the passkey match check's codes, Contact Us
     /// with no email app, opening the app with nothing in progress), never for a lock or unlock.
@@ -2833,8 +4172,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// request waiting may not be the one asked about. A menu left open while the work ended offers them still,
     /// with nothing left to show.
     @objc private func showProgress() {
+        // The security key's own window, once the key took over from Apple's sheet.
+        if keyPrompt.isOpen { return keyPrompt.window.bringForward() }
         if sheetAnchor.holding { return sheetAnchor.present() }
         if setupHoldsKey { return setupWindow.bringForward() }
+        if backupHoldsKey { return backupWindow.bringForward() }
         guard !progressIdle else { return }
         presentProgressWindow()
     }
@@ -3014,6 +4356,30 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         event("setup-window-shows \(setupWindow.shown(mentions: note.object as? String))")
     }
 
+    /// Tests/services.sh: Set Up a Backup Key…'s window, read back as the setup window is (with a picture of it when
+    /// FKTestSnapshotDir is set); a press of one of its buttons, by title; and its close button.
+    @objc private func testBackupWindow(_ note: Notification) {
+        if let dir = UserDefaults.standard.string(forKey: "FKTestSnapshotDir"), backupWindow.isOpen {
+            testSnapshots += 1
+            _ = backupWindow.window.saveSnapshot(to: URL(fileURLWithPath: dir).appendingPathComponent(String(format: "%02d.backup-%@.png", testSnapshots, backupWindow.state)))
+        }
+        event("backup-window-shows \(backupWindow.shown(mentions: note.object as? String))")
+    }
+    /// Tests/services.sh: where "Or touch your security key." is next to the sheet it follows, with a picture of it
+    /// when FKTestSnapshotDir is set.
+    @objc private func testSecurityKeyHint() {
+        if let dir = UserDefaults.standard.string(forKey: "FKTestSnapshotDir") {
+            testSnapshots += 1
+            _ = keyHint.testSnapshot(to: URL(fileURLWithPath: dir).appendingPathComponent(String(format: "%02d.security-key-hint.png", testSnapshots)))
+        }
+        event("security-key-hint where=\(keyHint.testWhere())")
+    }
+
+    @objc private func testBackupPress(_ note: Notification) {
+        event("test-backup-press pressed=\(backupWindow.testPress(note.object as? String ?? "") ? "yes" : "no")")
+    }
+    @objc private func testBackupClose() { event("test-backup-close closed=\(backupWindow.testClose() ? "yes" : "no")") }
+
     /// Tests/services.sh: press one of the setup window's buttons (the notice's text is its title), or close it as
     /// its close button would.
     @objc private func testSetupPress(_ note: Notification) {
@@ -3027,6 +4393,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func testSetupName(_ note: Notification) {
         let typed = (note.object as? String).map { setupWindow.testTypeName($0) ? "yes" : "no" } ?? "no"
         event("test-setup-name typed=\(typed) value=[\(setupWindow.testNameText)]")
+    }
+    /// ...and the same for the backup window's name box.
+    @objc private func testBackupName(_ note: Notification) {
+        let typed = (note.object as? String).map { backupWindow.testTypeName($0) ? "yes" : "no" } ?? "no"
+        event("test-backup-name typed=\(typed) value=[\(backupWindow.testNameText)]")
     }
     /// ...and empty the box, as selecting all and deleting would.
     @objc private func testSetupNameClear() {
@@ -3139,6 +4510,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         Task { event("passkey-late \(await passkey.testLateAnswers())") }
+    }
+
+    /// Tests/services.sh: the passkey client's own sorting of how a lock's look ended (no real request), while no
+    /// key step is underway.
+    @objc private func testPasskeyLook() {
+        guard keyStep == nil else {
+            event("passkey-look busy")
+            return
+        }
+        Task { event("passkey-look \(await passkey.testQuickLook())") }
     }
 
     /// Tests/services.sh: a recovery code's trial held by FKTestTrialHold hands in its result.
@@ -3287,3 +4668,8 @@ final class TestOnce: @unchecked Sendable {
     }
 }
 #endif
+
+/// Where `offMain` puts the result of its work, read on the main thread.
+private final class OffMainResult<T> {
+    var result: Result<T, Error>?
+}

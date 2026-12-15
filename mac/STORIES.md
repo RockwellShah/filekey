@@ -579,7 +579,7 @@ As someone who starts from the menu bar, I can choose Decrypt Files… and pick 
 - Accept: there's one chooser at a time: asking again brings it forward, and asking for Encrypt Files… closes it first.
 - Accept: it isn't modal, so requests from Finder still go ahead while it's open.
 - Accept: other files aren't greyed out in it; one that isn't a FileKey file is turned away before the passkey, as in UL-11.
-- Tests: services: "one chooser at a time: asking for it again brings it forward, and asking for the other one closes it first" | services: "the items that open a window (Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, both Recovery Codes items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't" | services: "Decrypt Files… opens a chooser that says what to pick"
+- Tests: services: "one chooser at a time: asking for it again brings it forward, and asking for the other one closes it first" | services: "the items that open a window (Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, the four Recovery items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't" | services: "Decrypt Files… opens a chooser that says what to pick"
 - Gaps: The test answers the chooser itself, as its button would (a chooser can't be made to pick files); a click in it is by hand only. A Finder request is sent while Encrypt Files… is open, not Decrypt Files….
 
 ### UL-04 Every unlock asks for the passkey
@@ -1095,7 +1095,7 @@ As someone who has a FileKey that can't write its Application Support folder, I 
 As someone who checks what FileKey did, I can read a line for each unlock in the Logs window so that I can see what came back and where.
 - Accept: each unlock adds "Decrypted notes.txt.filekey → notes.txt (0.4s)"; one that failed adds "Couldn't decrypt x.filekey: <why>."; one turned away adds "Not decrypted: <why>."
 - Accept: the Logs window never opens by itself for a lock or an unlock.
-- Tests: services: "Unlock refuses, before the key step, a file that isn't locked, a Vault package, an original FileKey file, one that needs a newer FileKey and one for another site, each with its reason, changing nothing" | services: "a file locked with another passkey and one changed since it was locked: one key step, then each fails with its reason, and nothing is written" | services: "locking and unlocking never opened the Logs window" | services: "the Logs window has stayed closed through every lock and unlock, and is a log: titled FileKey Logs, the log under a heading for each day, Copy All and Clear below it, and no other buttons ("
+- Tests: services: "Unlock refuses, before the key step, a file that isn't locked, a Vault package, an original FileKey file, one that needs a newer FileKey and one for another site, each with its reason, changing nothing" | services: "a file locked with another passkey and one changed since it was locked: one key step, then each fails with its reason, and nothing is written" | services: "locking and unlocking never opened the Logs window" | services: "the Logs window has stayed closed through every lock and unlock, and is a log: titled FileKey Logs, this copy's version and build above the log, the log under a heading for each day, Copy All and Clear below it, and no other buttons ("
 - Gaps: The "Decrypted notes.txt.filekey → notes.txt" line itself is never read back.
 
 ### UL-64 Nothing about my files reaches the system log
@@ -1160,14 +1160,14 @@ As someone who uses FileKey's menu, I can choose Encrypt Files… and pick files
 - Accept: A chooser opens with FileKey in front, takes several files and folders, says "Choose files or folders to encrypt. Encrypted copies are saved next to them." and has the button Encrypt.
 - Accept: Choosing Lock starts one request from the menu, which asks for the passkey like any other; Cancel closes the chooser and nothing happens.
 - Accept: It isn't modal: Encrypt with FileKey from Finder still works while it's open, and the chooser stays open.
-- Tests: services: "Lock from Finder still works while the Encrypt Files chooser is open, and the chooser stays open" | services: "the items that open a window (Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, both Recovery Codes items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't" | services: "Encrypt Files… opens a chooser that says what to pick (its button says Encrypt; several files and folders), and a file and a folder it's answered with encrypt next to them after one key step"
+- Tests: services: "Lock from Finder still works while the Encrypt Files chooser is open, and the chooser stays open" | services: "the items that open a window (Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, the four Recovery items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't" | services: "Encrypt Files… opens a chooser that says what to pick (its button says Encrypt; several files and folders), and a file and a folder it's answered with encrypt next to them after one key step"
 - Gaps: The chooser is answered by a test-build hook that runs what its Lock button runs, not by a click.
 
 ### AP-08 Decrypt Files… chooser
 As someone who uses FileKey's menu, I can choose Decrypt Files… and pick .filekey files so that they unlock without going through Finder's menu.
 - Accept: A chooser opens with FileKey in front, takes several files (no folders), says "Choose .filekey files to decrypt. Decrypted copies are saved next to them." and has the button Decrypt.
 - Accept: It doesn't limit the choice to .filekey files; a file that isn't locked is refused before the passkey, with its reason.
-- Tests: services: "one chooser at a time: asking for it again brings it forward, and asking for the other one closes it first" | services: "the items that open a window (Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, both Recovery Codes items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't" | services: "Decrypt Files… opens a chooser that says what to pick (its button says Decrypt; several files, no folders), and the files it's answered with decrypt next to them after one key step"
+- Tests: services: "one chooser at a time: asking for it again brings it forward, and asking for the other one closes it first" | services: "the items that open a window (Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, the four Recovery items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't" | services: "Decrypt Files… opens a chooser that says what to pick (its button says Decrypt; several files, no folders), and the files it's answered with decrypt next to them after one key step"
 - Gaps: That it doesn't limit the choice to .filekey files isn't read back; the chooser is answered by a test-build hook that runs what its Unlock button runs, not by a click.
 
 ### AP-09 One chooser at a time
@@ -1198,16 +1198,16 @@ As someone who has two requests working at once, I can see a row for each in the
 
 ### AP-12 The menu
 As someone who clicks FileKey's lock icon in the menu bar, I can see what FileKey offers in a short menu so that I can find it quickly.
-- Accept: With nothing going on: Encrypt Files…, Decrypt Files…; a line; Create Passkey…, Logs, Recovery Codes (a submenu with Show Recovery Code… and Decrypt with Recovery Code…); a line; Open filekey.app, Check for Updates…, Contact Us; a line; Open at Login, Quit FileKey; nothing above Encrypt Files….
+- Accept: With nothing going on: Encrypt Files…, Decrypt Files…; a line; Create Passkey…, Logs, Recovery (a submenu with Set Up a Backup Key…, Show Recovery Code…, Decrypt with Recovery Code… and Decrypt with Backup Key…); a line; Open filekey.app, Check for Updates…, Contact Us; a line; Open at Login, Quit FileKey; nothing above Encrypt Files….
 - Accept: Holding Option while clicking adds Check Passkey Match… right after Logs.
-- Tests: services: "the menu: Encrypt Files… and Decrypt Files…, then Create Passkey…, Logs and Recovery Codes (a submenu with Show Recovery Code… and Decrypt with Recovery Code…), then Open filekey.app, Check for Updates… and Contact Us, then Open at Login and Quit, with no line above them; Option-click adds Check Passkey Match… after Logs"
+- Tests: services: "the menu: Encrypt Files… and Decrypt Files…, then Create Passkey…, Logs and Recovery (a submenu with Set Up a Backup Key…, Show Recovery Code…, Decrypt with Recovery Code… and Decrypt with Backup Key…), then Open filekey.app, Check for Updates… and Contact Us, then Open at Login and Quit, with no line above them; Option-click adds Check Passkey Match… after Logs"
 - Gaps: none
 
 ### AP-13 Picks that open a window bring FileKey forward
 As someone who picks a menu item that opens a window, I can have FileKey come to the front first so that the window or sheet opens in front, with the keyboard.
-- Accept: Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, both Recovery Codes items and Check for Updates… bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit FileKey don't.
+- Accept: Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, the Recovery items and Check for Updates… bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit FileKey don't.
 - Accept: Show Progress, Show Passkey Prompt and Enter Recovery Code come forward only while there's something to show, so one left in a menu that stayed open while the work ended does nothing.
-- Tests: services: "the items that open a window (Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, both Recovery Codes items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't" | services: "a Show Progress left in a menu that stayed open while the work ended shows nothing and doesn't bring FileKey to the front" | services: "while a request waits for its key, only its sheet is up (from a window that shows nothing: not the progress window, not the Logs window), and the menu leads with Show Passkey Prompt, which brings FileKey and the sheet forward, and Stop" | services: "while a request works, the menu has Show Progress (which brings FileKey to the front) and Stop, the progress window shows how far it has got with Stop, and that Stop stops it: no output, nothing to report, and the window closes" | services: "while it waits for the code, the menu leads with Enter Recovery Code (which brings FileKey to the front) and Stop" | services: "Decrypt with Recovery Code…, picked from the menu, asks to bring FileKey to the front and opens a chooser for the locked files first (active="
+- Tests: services: "the items that open a window (Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, the four Recovery items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't" | services: "a Show Progress left in a menu that stayed open while the work ended shows nothing and doesn't bring FileKey to the front" | services: "while a request waits for its key, only its sheet is up (from a window that shows nothing: not the progress window, not the Logs window), and the menu leads with Show Passkey Prompt, which brings FileKey and the sheet forward, and Stop" | services: "while a request works, the menu has Show Progress (which brings FileKey to the front) and Stop, the progress window shows how far it has got with Stop, and that Stop stops it: no output, nothing to report, and the window closes" | services: "while it waits for the code, the menu leads with Enter Recovery Code (which brings FileKey to the front) and Stop" | services: "Decrypt with Recovery Code…, picked from the menu, asks to bring FileKey to the front and opens a chooser for the locked files first (active="
 - Gaps: Only Decrypt with Recovery Code… is picked and seen to ask for the front (whether macOS lets a test's pick bring it forward is shown, not checked); for the others, the menu's own list of which items ask is read back.
 
 ### AP-14 The menu bar icon while a passkey is wanted
@@ -1223,7 +1223,7 @@ As someone who has something in progress, I can see at the top of the menu what 
 - Accept: While work runs: Working…, Show Progress and Stop, then a line and the usual items; Show Progress isn't there while any request has its turn at the passkey sheet (Show Passkey Prompt leads instead).
 - Accept: While a request waits for its recovery code: Enter Recovery Code, a line, Working… and Stop.
 - Accept: Show Passkey Prompt brings FileKey and the sheet forward; Show Progress brings FileKey and the progress window forward.
-- Tests: services: "while a request waits for its key, only its sheet is up (from a window that shows nothing: not the progress window, not the Logs window), and the menu leads with Show Passkey Prompt, which brings FileKey and the sheet forward, and Stop" | services: "while a request works, the menu has Show Progress (which brings FileKey to the front) and Stop, the progress window shows how far it has got with Stop, and that Stop stops it: no output, nothing to report, and the window closes" | services: "while it waits for the code, the menu leads with Enter Recovery Code (which brings FileKey to the front) and Stop" | services: "the first lock on a Mac opens the setup window before any passkey sheet (it names the file, and the menu leads with Show Passkey Setup); Cancel closes it, writes nothing and reports nothing"
+- Tests: services: "while a request waits for its key, only its sheet is up (from a window that shows nothing: not the progress window, not the Logs window), and the menu leads with Show Passkey Prompt, which brings FileKey and the sheet forward, and Stop" | services: "while a request works, the menu has Show Progress (which brings FileKey to the front) and Stop, the progress window shows how far it has got with Stop, and that Stop stops it: no output, nothing to report, and the window closes" | services: "while it waits for the code, the menu leads with Enter Recovery Code (which brings FileKey to the front) and Stop" | services: "the first lock on a Mac opens the setup window before any passkey sheet (the menu leads with Show Passkey Setup); Cancel closes it, writes nothing and reports nothing"
 - Gaps: none
 
 ### AP-16 No Stop in the menu for a sheet that isn't a lock or unlock
@@ -1279,7 +1279,7 @@ As someone who made a request that didn't fully happen, I can read what didn't i
 As someone who pressed Stop, or Cancel on a sheet, I can get on without a window about it so that I'm not told what I already know.
 - Accept: Stop and Cancel add nothing to report, so no window comes up for them.
 - Accept: What was turned away before the sheet (a file that isn't locked, in a mixed selection) is still reported after a Stop or a Cancel.
-- Tests: services: "while a request works, the menu has Show Progress (which brings FileKey to the front) and Stop, the progress window shows how far it has got with Stop, and that Stop stops it: no output, nothing to report, and the window closes" | services: "saying no at the key step shows nothing: no window comes up, and there's nothing to report (whoever said no knows)" | services: "the first lock on a Mac opens the setup window before any passkey sheet (it names the file, and the menu leads with Show Passkey Setup); Cancel closes it, writes nothing and reports nothing" | services: "a mixed unlock cancelled at the key step: the file already turned away stays reported, the cancel adds nothing, and nothing is written"
+- Tests: services: "while a request works, the menu has Show Progress (which brings FileKey to the front) and Stop, the progress window shows how far it has got with Stop, and that Stop stops it: no output, nothing to report, and the window closes" | services: "saying no at the key step shows nothing: no window comes up, and there's nothing to report (whoever said no knows)" | services: "the first lock on a Mac opens the setup window before any passkey sheet (the menu leads with Show Passkey Setup); Cancel closes it, writes nothing and reports nothing" | services: "a mixed unlock cancelled at the key step: the file already turned away stays reported, the cancel adds nothing, and nothing is written"
 - Gaps: A Stop after a refusal isn't tried (a Cancel is, and both leave the report alone the same way).
 
 ### AP-23 At most six report lines
@@ -1375,36 +1375,37 @@ As someone who opens FileKey again (its Dock icon, Spotlight, or the app in Find
 
 ### AP-35 Every step is in the log
 As someone who wonders what FileKey did, I can read every step in the Logs window, with file names, so that I can check what happened to which file.
-- Accept: It starts with "FileKey for Mac <version> (build <build>) started".
+- Accept: It starts with "FileKey started".
 - Accept: Each request gets a line as it arrives, naming its files and how it came: "Finder: encrypt “a.txt”", "Opened: decrypt “a.txt.filekey”" or "Menu: encrypt …" (up to three names, then "and N more").
 - Accept: After each touch it says "Passkey code <code>, via <how>.", and each finished file gets a line such as "Encrypted a.txt → a.txt.filekey (0.4s)".
 - Tests: services: "...and the Logs window keeps the request, naming its file and the way it came (Finder)" | services: "...the passkey code it used and how it got the key, and what it locked into what, with how long it took" | unit
-- Gaps: The first line ("FileKey for Mac <version> (build <build>) started") isn't read back.
+- Gaps: The first line ("FileKey started") isn't read back.
 
 ### AP-36 The Logs window's layout
 As someone who opens the Logs window, I can read a plain log so that nothing in it changes, or gets pressed, by accident.
 - Accept: Titled "FileKey Logs", the log fills it, under a heading for each day (the full date), each line starting with its time (HH:mm:ss).
+- Accept: Above the log, this copy's version and build: "FileKey for Mac 1.2 (build 20261214.0900)". Clear and a screen lock leave it.
 - Accept: Below it: Copy All, Clear, and the note "Not saved to disk. Cleared when the screen locks or FileKey quits."; no other buttons.
 - Accept: The log can't be edited, and opening the window puts the keyboard in it, so typing meant for another app can't press a button.
-- Tests: services: "the Logs window has stayed closed through every lock and unlock, and is a log: titled FileKey Logs, the log under a heading for each day, Copy All and Clear below it, and no other buttons ("
+- Tests: services: "the Logs window has stayed closed through every lock and unlock, and is a log: titled FileKey Logs, this copy's version and build above the log, the log under a heading for each day, Copy All and Clear below it, and no other buttons ("
 - Gaps: The note's words, the times and where the keyboard goes aren't read back (the check sees note=shown and counts days and lines); add the note's text and the view with the keyboard to the window read-back (needs the app).
 
 ### AP-37 The Logs window opens only when asked
 As someone who locks and unlocks files, I can open the Logs window when I ask for it so that it's never pushed at me otherwise.
 - Accept: Locking and unlocking never open it.
 - Accept: It opens for Logs in the menu, a passkey match check's result (its codes, to compare with filekey.app), Contact Us with no email app, and opening FileKey with nothing in progress and no welcome window up.
-- Tests: services: "locking and unlocking never opened the Logs window" | services: "the Logs window has stayed closed through every lock and unlock, and is a log: titled FileKey Logs, the log under a heading for each day, Copy All and Clear below it, and no other buttons (" | checklist: 1 | checklist: 2 | checklist: 5
+- Tests: services: "locking and unlocking never opened the Logs window" | services: "the Logs window has stayed closed through every lock and unlock, and is a log: titled FileKey Logs, this copy's version and build above the log, the log under a heading for each day, Copy All and Clear below it, and no other buttons (" | checklist: 1 | checklist: 2 | checklist: 5
 - Gaps: The suite never opens it, so Logs in the menu, Contact Us's fallback and opening FileKey with nothing going on are untested; services picks Logs from the menu and looks for "logs-window shown" (needs the app; the last privacy check would then have to count only locks and unlocks).
 
 ### AP-38 Clear
 As someone who wants a clean log, I can press Clear so that the log starts over.
-- Accept: Clear empties the log, and the next line starts under a new heading for the day.
-- Tests: services: "Clear empties the log, and the next line starts under a new heading for the day"
+- Accept: Clear empties the log, but not the version line above it, and the next line starts under a new heading for the day.
+- Tests: services: "Clear empties the log but leaves the version above it, and the next line starts under a new heading for the day"
 - Gaps: none
 
 ### AP-39 Copy All
 As someone who is writing to FileKey about a problem, I can press Copy All so that the whole log is on the clipboard, ready to paste.
-- Accept: Copy All replaces what's on the clipboard with the whole log, as plain text.
+- Accept: Copy All replaces what's on the clipboard with this copy's version and the whole log, as plain text.
 - Tests: unit
 - Gaps: The button itself isn't pressed in the app; the unit test runs what it runs, on a clipboard of its own.
 
@@ -1419,18 +1420,18 @@ As someone who locks the screen, I can trust FileKey's windows to forget my file
 
 ### AP-41 A welcome window on the first launch
 As someone who just installed FileKey, I can read a welcome window a moment after the first launch so that I know where FileKey is and how to lock a file.
-- Accept: About a second after the first launch, a window opens, laid out as macOS's own welcome windows are: FileKey's icon on top, then "Welcome to FileKey" and "We built FileKey to make it easy to protect your data with strong encryption.", centered, with no title in the title bar.
-- Accept: Three rows follow, each with a symbol at its left: "Encrypt from Finder" over "Right-click any file and choose Encrypt with FileKey. It's near the bottom of the menu, or under Services.", "Double-click to decrypt" over "Your encrypted copy sits right next to the original.", and "Always in your menu bar" over "Click the lock at the top of your screen."
-- Accept: It has one button, Continue (the default), and doesn't take the keyboard from the app in front unless FileKey was made the active app.
+- Accept: About a second after the first launch, a window opens, laid out as macOS's own welcome windows are: FileKey's icon on top, then "Welcome to FileKey", centered, with no gray line under it and no title in the title bar.
+- Accept: Three rows follow, each with a symbol at its left: "Right-click any file or folder to encrypt" over "In Finder, choose “Encrypt with FileKey”.", "Double-click to decrypt" over "Only you can open it.", and "Find us up top" over "Look for the little lock in your menu bar."
+- Accept: It has one button, "Let's Go" (the default), and doesn't take the keyboard from the app in front unless FileKey was made the active app.
 - Accept: It shows once: the next launch shows none.
 - Tests: services: "the first launch shows the welcome window a moment later (where FileKey is, how to lock and unlock), without taking the keyboard from the app in front when FileKey wasn't made the active app" | services: "...once only: the next launch shows no welcome window"
 - Gaps: The read-back checks the title, the button, the default, that the three rows show with their symbols and that it mentions Encrypt with FileKey, not the rest of the text or how it looks (looked at by hand in light and dark mode).
 
 ### AP-42 Getting to and out of the welcome window
-As someone who has the welcome window up, I can bring it back by opening FileKey and close it with Continue so that I'm returned to what I was doing.
+As someone who has the welcome window up, I can bring it back by opening FileKey and close it with "Let's Go" so that I'm returned to what I was doing.
 - Accept: Opening FileKey again while it's up brings it forward with the keyboard, not the Logs window.
-- Accept: Continue (or Return, or its close button) closes it, and the app that was in front before gets the keyboard back.
-- Tests: services: "...opening FileKey again while it's up brings it forward with the keyboard, not the Logs window" | services: "...and Continue closes it and gives the keyboard back to the app that was in front before"
+- Accept: "Let's Go" (or Return, or its close button) closes it, and the app that was in front before gets the keyboard back.
+- Tests: services: "...opening FileKey again while it's up brings it forward with the keyboard, not the Logs window" | services: "...and pressing Let's Go closes it and gives the keyboard back to the app that was in front before"
 - Gaps: Return and the close button aren't tried (README); a test-build close of the window, then the hand-back event (needs the app).
 
 ### AP-44 No welcome when the launch has something to do
@@ -1809,8 +1810,8 @@ As someone who had a request stopped just as its sheet was answered, I can rely 
 As someone who is working in another app when I lock a file from Finder or pick a FileKey menu item, I can answer the passkey sheet right away so that I don't have to hunt for it behind my windows.
 - Accept: A request from Finder, an opened file, or a menu item that opens a window asks to bring FileKey to the front as it arrives.
 - Accept: The sheet opens only once FileKey is in front (it waits up to a second), with no Continue when FileKey gets there in time.
-- Accept: Create Passkey…, Check Passkey Match… and both Recovery Codes items bring FileKey to the front when picked.
-- Tests: services: "a request from Finder asks to bring FileKey to the front as it arrives, and its sheet opens once FileKey is in front, with no Continue (in front: " | services: "open events (a double-click, or any program running open) ask too, ask to bring FileKey to the front as they arrive, and free the key" | services: "the items that open a window (Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, both Recovery Codes items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't" | checklist: 7
+- Accept: Create Passkey…, Check Passkey Match… and the Recovery items bring FileKey to the front when picked.
+- Tests: services: "a request from Finder asks to bring FileKey to the front as it arrives, and its sheet opens once FileKey is in front, with no Continue (in front: " | services: "open events (a double-click, or any program running open) ask too, ask to bring FileKey to the front as they arrive, and free the key" | services: "the items that open a window (Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, the four Recovery items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't" | checklist: 7
 - Gaps: macOS turning down the activation call isn't tested (README), and elsewhere in the suite the test build goes on as if FileKey were in front when macOS keeps another app there; checklist 7 on the current build, from Finder's menu with another app in front, covers it with the real sheet.
 
 ### PK-11 Only the sheet appears for quick work
@@ -1840,7 +1841,7 @@ As someone who never clicks Continue, I can leave the request alone so that the 
 
 ### PK-14 The keyboard goes back to the app before
 As someone who was typing in another app when a request came, I can go on typing there once the sheet is done so that FileKey never keeps my keyboard.
-- Accept: Once the sheet is gone and the file is written, the app that was in front before gets the keyboard back.
+- Accept: Once the sheet is gone and the file is written, the app that was in front before gets the keyboard back: the app in front when FileKey last brought itself forward, not whichever app came forward last (another app's own comings and goings meanwhile don't count), or failing that the last app in front.
 - Accept: If slow work's progress window is closed while the work goes on, the keyboard goes back right away, and the window doesn't come back when the work finishes.
 - Accept: If another request is still on its way to its sheet, FileKey keeps the front for that one and gives it back once that one is done.
 - Tests: services: "...and once it's done (its sheet gone, the file written), the app that was in front before gets the keyboard back" | services: "...and so does the progress window of slow work, closed while the work goes on: right away; the work finishes without it, and the window doesn't come back" | services: "closing the recovery code's window while a lock still checks its files keeps the keyboard for that lock's sheet, and the lock gives it back once it's done" | checklist: 7
@@ -1861,7 +1862,7 @@ As someone who lost the sheet behind other windows, I can click FileKey's Dock i
 - Accept: While a lock or unlock waits, the menu also has Working… and Stop.
 - Accept: A click on FileKey's Dock icon brings the sheet back in front.
 - Accept: While Continue waits, either one counts as the go-ahead, as Continue does.
-- Tests: services: "while a request waits for its key, only its sheet is up (from a window that shows nothing: not the progress window, not the Logs window), and the menu leads with Show Passkey Prompt, which brings FileKey and the sheet forward, and Stop" | services: "the first lock on a Mac opens the setup window before any passkey sheet (it names the file, and the menu leads with Show Passkey Setup); Cancel closes it, writes nothing and reports nothing" | checklist: 13
+- Tests: services: "while a request waits for its key, only its sheet is up (from a window that shows nothing: not the progress window, not the Logs window), and the menu leads with Show Passkey Prompt, which brings FileKey and the sheet forward, and Stop" | services: "the first lock on a Mac opens the setup window before any passkey sheet (the menu leads with Show Passkey Setup); Cancel closes it, writes nothing and reports nothing" | checklist: 13
 - Gaps: The Dock click itself was never made in checklist 13 and no check sends one; neither counting as Continue's go-ahead is checked; while only a Show Recovery Code…, Check Passkey Match… or Create Passkey… sheet waits, the menu has no Working… or Stop (they aren't jobs), which no check reads; a services check that sends a reopen while a held sheet is hidden.
 
 ### PK-17 The menu bar icon shows a passkey is wanted
@@ -1920,11 +1921,11 @@ As someone who lets the Mac sleep or lock while a sheet is up, I can count on Fi
 ### PK-23 The first lock opens the setup window
 As someone who just installed FileKey and locks a file for the first time, I can set up a passkey first so that the lock has a passkey to use.
 - Accept: Without the FKPasskeyReady note, a lock (from Finder, Encrypt Files… or another program) opens the Set Up FileKey window before any passkey sheet; an unlock never does.
-- Accept: The window says "Create a passkey to encrypt files", names the files, and offers Use Existing Passkey, Cancel and Create Passkey (the default).
+- Accept: The window says "Create a passkey to encrypt files" and offers Use Existing Passkey, Cancel and Create Passkey (the default).
 - Accept: While it's up, the menu leads with Show Passkey Setup, then Working… and Stop.
 - Accept: Cancel, or closing the window, writes nothing and reports nothing.
-- Tests: services: "the first lock on a Mac opens the setup window before any passkey sheet (it names the file, and the menu leads with Show Passkey Setup); Cancel closes it, writes nothing and reports nothing" | services: "closing the setup window is Cancel: nothing is written"
-- Gaps: The headline, detail and note aren't read back (the check reads the window's state, buttons, default and that it names the file), nor Return and Escape (README); a plain unit test of the screen's text, once `chooseScreen` moves out of AppController into Wording.
+- Tests: services: "the first lock on a Mac opens the setup window before any passkey sheet (the menu leads with Show Passkey Setup); Cancel closes it, writes nothing and reports nothing" | services: "closing the setup window is Cancel: nothing is written"
+- Gaps: The headline, detail and note aren't read back (the check reads the window's state, buttons and default), nor Return and Escape (README); a plain unit test of the screen's text, once `chooseScreen` moves out of AppController into Wording.
 
 ### PK-24 Create Passkey saves a passkey, then locks with it alone
 As someone who is new to FileKey, I can press Create Passkey and save a new passkey so that my first file locks with that passkey.
@@ -1932,16 +1933,17 @@ As someone who is new to FileKey, I can press Create Passkey and save a new pass
 - Accept: While that sheet is up the window says "Save your new passkey", its buttons are off, it can't be closed, and the name can't be changed.
 - Accept: Then it says "Passkey created", and a second sheet that offers only the new passkey gives the key that locks the file.
 - Accept: The locked copy opens with the new passkey's key and not with any other.
+- Accept: With a security key plugged in, a touch on it while the save sheet is up saves the passkey on the key instead (SK-12). A passkey saved on one is then asked for on that security key alone, in FileKey's window, and FileKey notes that the person's passkey isn't on this Mac (FKPasskeyElsewhere), so later locks go to the usual sheet.
 - Tests: services: "Create Passkey: the save sheet, then the new passkey's own sheet locks the file (" | services: "...with the new passkey's own key: the locked copy opens with that key and not with the usual one" | unit
-- Gaps: Apple's real save sheet was tried once by hand (2026-11-26, prf=yes); a passkey saved on a phone through the QR code isn't tried; a hand run that saves one on an iPhone by QR.
+- Gaps: Apple's real save sheet was tried once by hand (2026-11-26, prf=yes); a passkey saved on a phone through the QR code isn't tried; a hand run that saves one on an iPhone by QR. A main passkey saved on a real security key isn't tried yet (with the YubiKey test).
 
 ### PK-25 The setup window says how the first lock went
 As someone who just created a passkey for my first lock, I can read in the setup window whether my files locked so that I know what to do next.
-- Accept: All locked: "Encrypted with your new passkey" and, for one file, "“a.txt.filekey” is next to the original. You can delete the original if you only want the encrypted copy. Double-click the encrypted copy to decrypt it."
-- Accept: Some locked: "Your passkey is ready" and "Encrypted 1 of 2 items. The other FileKey window says why the rest weren't. …", with nothing about deleting originals.
+- Accept: All locked: "Encrypted with your new passkey" and, for one file, "“a.txt.filekey” is next to the original."
+- Accept: Some locked: "Your passkey is ready" and "Encrypted 1 of 2 items. The other FileKey window says why the rest weren't.", with nothing about deleting originals.
 - Accept: Cancel on the new passkey's sheet: "Your passkey is ready", saying the new passkey is saved but the file wasn't locked, and nothing for the progress window.
 - Accept: Any other way that sheet ends without a key (it runs out of time, the passkey can't give FileKey its key, an error) shows on the same screen, saying why, again with nothing for the progress window.
-- Accept: Each of these has the recovery code note, Show Recovery Code… and Done; Done closes the window and gives the keyboard back to the app that was in front when the lock came.
+- Accept: Each of these has one short note, "If you lose this passkey, you'll need a backup key or its recovery code to open your files.", which names no button (a sentence never names one with its "…"), then Set Up a Backup Key…, Show Recovery Code… and Done; Done closes the window and gives the keyboard back to the app that was in front when the lock came.
 - Tests: services: "Create Passkey: the save sheet, then the new passkey's own sheet locks the file (" | services: "a first lock where only some items lock (one changed while it was being locked): the setup window says how many and nothing about deleting originals, and the progress window says why the other didn't" | services: "a passkey made, then Cancel on its sheet for the lock: nothing is written, and the setup window says the passkey is ready but the file wasn't encrypted (nothing for the progress window)" | services: "...and Done gives the keyboard back to the app that was in front when the lock came" | services: "...and one whose sheet for the lock goes unanswered: the same screen, saying the passkey prompt closed with no answer (nothing for the progress window)"
 - Gaps: The wording for several files all locked, and for none locked, isn't read, nor the recovery code note; the Cancel screen is read only for the file's name; a plain unit test of the last screen's four outcomes, once `readyScreen` moves into Wording.
 
@@ -1950,21 +1952,21 @@ As someone who cancels Apple's sheet during setup, I can go back to the setup wi
 - Accept: Cancel on the save sheet brings back the first screen (Use Existing Passkey, Cancel, Create Passkey), with nothing written.
 - Accept: Cancel on the Use Existing Passkey sheet brings back the first screen too.
 - Accept: No time limit runs while the setup window waits for a press; each sheet from it gets a whole minute of its own.
-- Tests: services: "Cancel on the save sheet comes back to the first screen; a passkey saved where it can't make FileKey's key isn't used (the window says why, with Try Again); Try Again saves one and locks with it, and Done closes the window" | services: "Use Existing Passkey: the usual passkey sheet, from the setup window (Cancel on it comes back to the first screen); its key locks the file and the window goes" | services: "no time limit while the setup window waits for a press; the save sheet has the usual one, and running out ends the request: nothing is written, and the progress window says so" | unit
+- Tests: services: "Cancel on the save sheet comes back to the first screen; a passkey saved where it can't make FileKey's key isn't used (the window says why, with Try Again, and the name box moves on to FileKey 2); Try Again saves one and locks with it, and Done closes the window" | services: "Use Existing Passkey: the usual passkey sheet, from the setup window (Cancel on it comes back to the first screen); its key locks the file and the window goes" | services: "no time limit while the setup window waits for a press; the save sheet has the usual one, and running out ends the request: nothing is written, and the progress window says so" | unit
 - Gaps: none
 
 ### PK-27 A new passkey saved without PRF can't be used
 As someone who saved the new passkey where it can't work with FileKey, I can read why and try again so that I end up with a passkey that works.
-- Accept: A passkey saved without PRF isn't used: the window says "This passkey can't be used" and "Your passkey was saved, but it doesn't work with FileKey. Some password managers and older devices don't support FileKey yet. Try again and save it in Apple's Passwords app. You can delete this passkey, since it can't encrypt files."
+- Accept: A passkey saved without PRF isn't used: the window says "This passkey can't be used" and "Your passkey was saved, but it doesn't work with FileKey. Try again and save it in Apple's Passwords app. You can delete the one you just saved."
 - Accept: Saved on a phone or tablet by QR, it starts "Your passkey was saved on that phone or tablet, but it doesn't work with FileKey."
 - Accept: The window offers Use Existing Passkey (first lock only), Cancel and Try Again (the default), and FKPasskeyReady stays unset.
 - Accept: Any other failure to save says "Couldn't create a passkey" and "The passkey wasn't saved. …", with Try Again.
-- Tests: services: "Cancel on the save sheet comes back to the first screen; a passkey saved where it can't make FileKey's key isn't used (the window says why, with Try Again); Try Again saves one and locks with it, and Done closes the window"
+- Tests: services: "Cancel on the save sheet comes back to the first screen; a passkey saved where it can't make FileKey's key isn't used (the window says why, with Try Again, and the name box moves on to FileKey 2); Try Again saves one and locks with it, and Done closes the window"
 - Gaps: The wording isn't read back (the check reads the failed state and its buttons); the phone wording, the "Couldn't create a passkey" screen (the test setting FKTestCreateResult=fail is never used) and a real password manager without PRF aren't tried; a services pass with FKTestCreateResult=fail, and a hand run with such a password manager.
 
 ### PK-28 Use Existing Passkey
 As someone who already uses FileKey on filekey.app or another device, I can choose Use Existing Passkey so that my first lock on this Mac uses the passkey I already have.
-- Accept: Use Existing Passkey shows "Use your passkey" ("Choose the passkey you already use with FileKey. If it's on your phone, that works too.") and brings down the usual sheet from the setup window.
+- Accept: Use Existing Passkey shows "Use your passkey" ("Choose it in the passkey window. One on your phone works too.") and brings down the usual sheet from the setup window.
 - Accept: That passkey's key locks the file, and the setup window goes.
 - Accept: Cancel on that sheet comes back to the first screen; any other failure closes the setup window, and the progress window says why.
 - Tests: services: "Use Existing Passkey: the usual passkey sheet, from the setup window (Cancel on it comes back to the first screen); its key locks the file and the window goes"
@@ -1973,31 +1975,42 @@ As someone who already uses FileKey on filekey.app or another device, I can choo
 ### PK-29 FileKey remembers it has a passkey
 As someone who has used a passkey with FileKey on this Mac, I can lock without seeing the setup window again so that every lock goes straight to its sheet.
 - Accept: Once a passkey has answered a sheet here (a lock, an unlock, a match check, Show Recovery Code…) or the setup window has saved one with PRF, FileKey keeps the FKPasskeyReady note.
-- Accept: With the note, a lock goes straight to its sheet: no setup window.
+- Accept: With the note, a lock goes straight to its sheet: no setup window, unless no passkey turns up on this Mac (PK-37).
 - Accept: An unlock never opens the setup window, note or not.
 - Accept: A passkey saved without PRF doesn't set the note.
 - Accept: A lock waiting behind the setup goes straight to its sheet if the setup made a passkey, and opens the setup window itself if not.
-- Tests: services: "once FileKey has a passkey, a lock goes straight to its sheet: no setup window" | services: "Create Passkey: the save sheet, then the new passkey's own sheet locks the file (" | services: "Cancel on the save sheet comes back to the first screen; a passkey saved where it can't make FileKey's key isn't used (the window says why, with Try Again); Try Again saves one and locks with it, and Done closes the window"
+- Tests: services: "once FileKey has a passkey, a lock goes straight to its sheet: no setup window" | services: "Create Passkey: the save sheet, then the new passkey's own sheet locks the file (" | services: "Cancel on the save sheet comes back to the first screen; a passkey saved where it can't make FileKey's key isn't used (the window says why, with Try Again, and the name box moves on to FileKey 2); Try Again saves one and locks with it, and Done closes the window"
 - Gaps: The note set by an unlock, a match check or Show Recovery Code… isn't checked, nor an unlock without the note, nor a lock waiting behind the setup; a services pass that clears FKPasskeyReady, unlocks a file, and checks that its sheet came with no setup window and the note is set after.
+
+### PK-37 No passkey on this Mac: a lock opens the setup window
+As someone whose FileKey passkey is gone from this Mac (I deleted it, say), I can encrypt and be taken to the setup window so that I can create a passkey, instead of facing Apple's passkey window with nothing to pick.
+- Accept: With the FKPasskeyReady note, a lock first looks for a passkey on this Mac alone (its Passwords, and password managers that list their passkeys with macOS), with no phone or security key. When there's one, that is the lock's sheet, and one touch locks as before.
+- Accept: When there's none, no sheet comes down: the Set Up FileKey window opens as for a first lock (PK-23), with Use Existing Passkey, Cancel and Create Passkey. Cancel writes nothing and reports nothing. macOS answers "canceled" both for none there and for a no on the look's sheet; only with no sheet seen does it count as none.
+- Accept: A stop, the time limit, sleep or a screen lock that crosses the look's finding none wins: the setup window doesn't open.
+- Accept: A no on the look's sheet ends that lock as any no does, and the next lock gets the usual sheet (a phone or a security key too); the one after looks first again.
+- Accept: Use Existing Passkey there brings down the usual sheet, and FileKey then keeps the FKPasskeyElsewhere note. So it does whenever the person's own passkey answers from a phone or a security key, whatever it was asked for (a file request, Show Recovery Code…, the match check, a backup key setup's first touch), or a passkey is saved on a phone; a backup key's own answers don't count. With the note, a lock goes straight to the usual sheet, with no look first. The note is never cleared.
+- Accept: An unlock never looks first, and never opens the setup window.
+- Tests: services: "a lock's look for a passkey on this Mac tells none there (no sheet came down) from a no on its sheet" | services: "with no passkey on this Mac, a lock opens the setup window instead of an empty passkey sheet" | services: "...Create Passkey there saves one and locks with it, as on a first lock" | services: "...Use Existing Passkey there locks with the usual sheet, and later locks go straight to that sheet" | services: "...an unlock never looks first nor opens the setup window" | services: "...and once a passkey has answered a file request from a security key, locks go straight to the usual sheet too" | services: "...a stop that crosses the look's finding none wins" | services: "...a no on the look's sheet writes and reports nothing, and the next lock gets the usual sheet" | services: "...and so does Show Recovery Code… answered from a phone" | services: "a security key is taken as the backup key, its check asks that security key alone" | unit
+- Gaps: Apple's real look is only tried by hand: with no passkey on this Mac, and with one (whether its sheet still offers a phone or a security key). Someone whose own passkey is on a phone or a security key and who also has one on this Mac, on a Mac where FileKey hasn't yet seen theirs answer from elsewhere, is offered this Mac's at first; a no there brings the usual sheet next time.
 
 ### PK-30 The passkey name box
 As someone who is creating a passkey, I can name it in the setup window so that I can tell it apart from others in my passkey list.
-- Accept: Each setup starts the box with the usual name, "FileKey · " and the date (such as "FileKey · Nov 27, 2026"), and the box doesn't have the keyboard until it's clicked.
+- Accept: Each setup starts the box with the usual name: "FileKey" for the first passkey FileKey saves on this Mac, then "FileKey 2", "FileKey 3" and so on (the first is "FileKey 2" when a passkey from filekey.app or another Mac already works here), with no date (a name shows in passkey lists and on security keys). A save FileKey can't use still takes its number, so the box moves on to the next, unless the person typed a name of their own, which stays. The box doesn't have the keyboard until it's clicked.
 - Accept: What's typed stays on one line of at most 40 characters: a line break becomes a space, and a full box takes no more.
 - Accept: The passkey gets the name without spaces at the ends, and an emptied box gives the usual name.
-- Accept: Create Passkey… from the menu ends with "It's called “Work laptop”. Choose it the next time you encrypt or decrypt."
-- Tests: services: "the name box: each setup starts it with the usual name, without the keyboard; typing keeps it on one line of at most 40 characters and keeps the keyboard; the passkey gets the name without spaces at the ends, and an emptied box gives the usual name" | unit
+- Accept: Create Passkey… from the menu ends with "It's called “Work laptop”."
+- Tests: services: "the name box: each setup starts it with the usual name (FileKey for the first passkey, FileKey 2 for the next, then FileKey 3), without the keyboard; typing keeps it on one line of at most 40 characters and keeps the keyboard; the passkey gets the name without spaces at the ends, and an emptied box gives the usual name" | services: "...a name of the person's own stays through a save FileKey can't use, and that save still takes its number, so the next suggestion goes on from both" | unit
 - Gaps: Typing in the box by hand, and Return and Escape there, aren't tried (README); a plain unit test of `PasskeySetupWindow.cleanName` for line breaks, control characters and the 40-character cut.
 
 ## Passkey and recovery codes: Menu items and keys
 
 ### PK-31 Create Passkey… in the menu
 As someone who wants a passkey before locking anything, or another one, I can choose Create Passkey… so that FileKey saves one without locking a file.
-- Accept: Without a passkey it offers "Create a passkey" with Cancel and Create Passkey; with one it asks "Create another passkey?" ("You already have a FileKey passkey. Most people need just one. A new passkey won't open files you've encrypted before.").
+- Accept: Without a passkey it offers "Create a passkey" with Cancel and Create Passkey; with one it asks "Create another passkey?" ("Most people need just one. A new passkey won't open files you've already encrypted.").
 - Accept: Create Passkey saves one from the save sheet alone (nothing is locked), then says "Your passkey is ready", with Show Recovery Code… and Done.
 - Accept: Picking it again while the window is open only brings the window forward, and picking it again while its request waits for its turn adds nothing: one setup window comes.
 - Accept: If it doesn't finish, the progress window says so ("Didn't create a passkey …"), except after Cancel.
-- Tests: services: "Create Passkey… in the menu: with a passkey already, it asks whether another is wanted (Cancel closes it); without one, it offers one, saves it from the save sheet alone (nothing is locked), says it's ready, and Done closes it" | services: "the menu: Encrypt Files… and Decrypt Files…, then Create Passkey…, Logs and Recovery Codes (a submenu with Show Recovery Code… and Decrypt with Recovery Code…), then Open filekey.app, Check for Updates… and Contact Us, then Open at Login and Quit, with no line above them; Option-click adds Check Passkey Match… after Logs" | services: "Create Passkey… picked twice while another request has the passkey: it waits its turn, the second pick adds nothing, and one setup window comes after that request (Cancel closes it, and no other follows)" | unit
+- Tests: services: "Create Passkey… in the menu: with a passkey already, it asks whether another is wanted (Cancel closes it); without one, it offers one, saves it from the save sheet alone (nothing is locked), says it's ready, and Done closes it" | services: "the menu: Encrypt Files… and Decrypt Files…, then Create Passkey…, Logs and Recovery (a submenu with Set Up a Backup Key…, Show Recovery Code…, Decrypt with Recovery Code… and Decrypt with Backup Key…), then Open filekey.app, Check for Updates… and Contact Us, then Open at Login and Quit, with no line above them; Option-click adds Check Passkey Match… after Logs" | services: "Create Passkey… picked twice while another request has the passkey: it waits its turn, the second pick adds nothing, and one setup window comes after that request (Cancel closes it, and no other follows)" | unit
 - Gaps: A save that fails or runs out of time from the menu isn't checked.
 
 ### PK-32 Check Passkey Match…
@@ -2007,7 +2020,7 @@ As someone who wants to check that a passkey gives the same key here as on filek
 - Accept: The Logs window comes forward with the passkey's code on the raw line ("raw salt (browsers):", the code and its six words), a different code on the pre-hashed control line, and "Compare with filekey.app > Your FileKey. The raw line should match; the control must not."
 - Accept: A passkey that gives no second answer leaves the control line saying "none returned", and the check still finishes.
 - Accept: If it doesn't finish, the progress window says "The passkey match check didn't finish because …", except after Cancel.
-- Tests: services: "the menu: Encrypt Files… and Decrypt Files…, then Create Passkey…, Logs and Recovery Codes (a submenu with Show Recovery Code… and Decrypt with Recovery Code…), then Open filekey.app, Check for Updates… and Contact Us, then Open at Login and Quit, with no line above them; Option-click adds Check Passkey Match… after Logs" | services: "a passkey match check nobody answers ends at the time limit too, and the request waiting behind it then gets its own turn (the progress window reports both)" | services: "a passkey match check answered: the Logs window comes forward with the passkey's code and six words on the raw line, the control's own, different code below it, and what to compare them with; nothing is locked or unlocked" | checklist: 1 | checklist: 2 | checklist: 5
+- Tests: services: "the menu: Encrypt Files… and Decrypt Files…, then Create Passkey…, Logs and Recovery (a submenu with Set Up a Backup Key…, Show Recovery Code…, Decrypt with Recovery Code… and Decrypt with Backup Key…), then Open filekey.app, Check for Updates… and Contact Us, then Open at Login and Quit, with no line above them; Option-click adds Check Passkey Match… after Logs" | services: "a passkey match check nobody answers ends at the time limit too, and the request waiting behind it then gets its own turn (the progress window reports both)" | services: "a passkey match check answered: the Logs window comes forward with the passkey's code and six words on the raw line, the control's own, different code below it, and what to compare them with; nothing is locked or unlocked" | checklist: 1 | checklist: 2 | checklist: 5
 - Gaps: A real passkey's lines are checked by hand (checklist 1, 2 and 5; 3, a security key, and 4, 1Password, were never tried); the test build's stand-in answers both inputs, so the "none returned" line isn't read back.
 
 ### PK-33 The same key as filekey.app
@@ -2046,18 +2059,18 @@ As someone who sees a passkey sheet fail for a reason other than Cancel or the t
 ## Passkey and recovery codes: Show Recovery Code…
 
 ### RC-01 Show Recovery Code… asks for the passkey first
-As someone who wants my recovery code, I can choose Recovery Codes > Show Recovery Code… and answer a passkey sheet so that only someone with my passkey sees the code.
+As someone who wants my recovery code, I can choose Recovery > Show Recovery Code… and answer a passkey sheet so that only someone with my passkey sees the code.
 - Accept: Show Recovery Code… asks for the passkey like any request: its turn at the sheet and the time limit.
 - Accept: After the touch, its window opens at a warning, not at the words.
 - Accept: Asking again while the window is open only brings it forward: no second sheet.
 - Accept: Picking it brings FileKey to the front.
-- Tests: services: "Show Recovery Code… asks for the key like any request (the test key here), then opens at a warning: no words yet, the passkey code, Cancel and Show Recovery Code (" | services: "...and asking again while it's open only brings it forward: no second key step" | services: "the items that open a window (Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, both Recovery Codes items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't" | services: "the menu: Encrypt Files… and Decrypt Files…, then Create Passkey…, Logs and Recovery Codes (a submenu with Show Recovery Code… and Decrypt with Recovery Code…), then Open filekey.app, Check for Updates… and Contact Us, then Open at Login and Quit, with no line above them; Option-click adds Check Passkey Match… after Logs"
+- Tests: services: "Show Recovery Code… asks for the key like any request (the test key here), then opens at a warning: no words yet, the passkey code, Cancel and Show Recovery Code (" | services: "...and asking again while it's open only brings it forward: no second key step" | services: "the items that open a window (Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, the four Recovery items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't" | services: "the menu: Encrypt Files… and Decrypt Files…, then Create Passkey…, Logs and Recovery (a submenu with Set Up a Backup Key…, Show Recovery Code…, Decrypt with Recovery Code… and Decrypt with Backup Key…), then Open filekey.app, Check for Updates… and Contact Us, then Open at Login and Quit, with no line above them; Option-click adds Check Passkey Match… after Logs"
 - Gaps: Asking again while its sheet is still waiting (it brings the sheet or the progress window forward) isn't checked; the real sheet was tried by hand once (2026-11-19).
 
 ### RC-02 A warning comes before the words
 As someone who is about to show my recovery code, I can read a warning first so that I don't reveal it with someone watching.
-- Accept: The window, titled Recovery Code, first says "Show your recovery code?" and "Anyone with this recovery code can open everything encrypted with this passkey. You can't cancel or change it. Make sure no one can see or record your screen."
-- Accept: It shows no words yet, but its note names the passkey code: "Recovery code for filekey.app, passkey code XXXX XXXX. If you lose your passkey, choose Recovery Codes > Decrypt with Recovery Code… in FileKey's menu, or use the offline recovery tool on filekey.app."
+- Accept: The window, titled Recovery Code, first says "Show your recovery code?" and "Anyone with it can open everything encrypted with this passkey. Make sure no one can see or record your screen."
+- Accept: It shows no words yet, but its note names the passkey code: "For passkey code XXXX XXXX. If you lose that passkey, choose Recovery > Decrypt with Recovery Code in the FileKey menu, or use the offline recovery tool on filekey.app."
 - Accept: Its buttons are Cancel (Escape) and Show Recovery Code.
 - Tests: services: "Show Recovery Code… asks for the key like any request (the test key here), then opens at a warning: no words yet, the passkey code, Cancel and Show Recovery Code (" | services: "Cancel at the warning closes it without showing the words"
 - Gaps: The warning's and the note's wording aren't read back (the check reads the state, the passkey code and the buttons), nor Escape (README); the link to the offline tool isn't tried (README).
@@ -2117,7 +2130,7 @@ As someone who walks away with my recovery code on screen, I can count on a scre
 As someone who just created a passkey in the setup window, I can press Show Recovery Code… there so that I get that passkey's code and not another's.
 - Accept: Show Recovery Code… on the setup window's last screen closes it and asks with a sheet that offers just the new passkey, then shows its code behind the usual warning.
 - Accept: If the recovery code's window is open for another passkey, that window closes first, then the new passkey's sheet and code follow.
-- Accept: If a Show Recovery Code… from the menu is still waiting for its passkey, the new one isn't asked for, and the progress window says "Didn't show the new passkey's recovery code because another one was already waiting to be shown. When that's done and its window is closed, choose Show Recovery Code… from the FileKey menu and pick the new passkey."
+- Accept: If a Show Recovery Code… from the menu is still waiting for its passkey, the new one isn't asked for, and the progress window says "Didn't show the new passkey's recovery code, since another was waiting. Once that one's closed, choose Recovery > Show Recovery Code in the FileKey menu."
 - Tests: services: "...and Show Recovery Code… there closes it and shows the new passkey's recovery code (its sheet offers just that passkey), behind the usual warning" | services: "Show Recovery Code… for a passkey just made, while the recovery code's window is open for another: that window goes first, then the new passkey's own sheet and its own code (not the usual passkey's)" | services: "...but not while a Show Recovery Code… from the menu still waits for its passkey: the new passkey's code isn't asked for behind it, and the progress window says to close the other's window and ask again"
 - Gaps: The refusal's wording isn't read back (the check sees only that the progress window reports it); a report-contain read of that line in the same check.
 
@@ -2131,10 +2144,10 @@ As someone who uses recovery codes, I can share FileKey's logs for help so that 
 ## Passkey and recovery codes: Decrypt with Recovery Code…
 
 ### RC-11 Choose the locked files first
-As someone who lost my passkey, I can choose Recovery Codes > Decrypt with Recovery Code… and pick the locked files so that FileKey knows what the code should open.
+As someone who lost my passkey, I can choose Recovery > Decrypt with Recovery Code… and pick the locked files so that FileKey knows what the code should open.
 - Accept: Picking it brings FileKey to the front and opens a chooser of .filekey files that says "Choose .filekey files to decrypt with your recovery code. Decrypted copies are saved next to them.", with Continue.
 - Accept: The Logs window notes the request, such as "Menu: decrypt “a.txt.filekey” with a recovery code".
-- Tests: services: "Decrypt with Recovery Code…, picked from the menu, asks to bring FileKey to the front and opens a chooser for the locked files first (active=" | services: "the items that open a window (Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, both Recovery Codes items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't"
+- Tests: services: "Decrypt with Recovery Code…, picked from the menu, asks to bring FileKey to the front and opens a chooser for the locked files first (active=" | services: "the items that open a window (Encrypt Files…, Decrypt Files…, Create Passkey…, Logs, Check Passkey Match…, the four Recovery items and Check for Updates…) bring FileKey to the front when picked; Open filekey.app, Contact Us, Open at Login and Quit don't"
 - Gaps: The chooser's message and button, and the Logs line, aren't read back; picking it again while its chooser is open isn't checked; a services readback of the chooser's prompt and message.
 
 ### RC-12 A code window instead of a passkey sheet
@@ -2241,3 +2254,181 @@ As someone who has only a recovery code and a browser, I can open a file FileKey
 - Accept: The recovery code window's note points to the tool ("…or use the offline recovery tool on filekey.app.", linking to https://filekey.app/recover.html).
 - Tests: checklist: 11
 - Gaps: Checked once by hand (2026-11-15) with a file, not a locked folder, and the note's link isn't tried (README). No suite runs recover.html: a browser harness that loads it with files and codes made by the Swift core would.
+
+## Passkey and recovery codes: A backup key
+
+### BK-01 Set Up a Backup Key… from the menu
+As someone who worries about losing my passkey, I can choose Recovery > Set Up a Backup Key… and have FileKey make a second passkey so that a file only that second passkey opens keeps my recovery code.
+- Accept: Set Up a Backup Key… is the first item under Recovery, and picking it brings FileKey to the front.
+- Accept: The first screen, laid out as the welcome window is, says "Set up a backup" and "If you lose your passkey, these two get you back in.", then a row each for the backup key (a second passkey, saved somewhere other than the main one) and the encrypted recovery file (keep a copy somewhere you can always reach; it holds the recovery code, encrypted with the backup key), with Cancel and Continue. While it's underway, the menu offers Stop.
+- Accept: A press on the first screen counts even the moment it comes up: Continue goes on, and Cancel or the close button ends it.
+- Accept: Each passkey sheet comes after a window of its own saying what it's for, with Cancel and a button that brings it down: "First, your passkey" (Continue), "Next, create your backup key" (a name box, then Create Backup Key, or Use Existing Passkey), "Now use your backup key" when its save gave no key, and "Last, check your backup key" (Continue).
+- Accept: After the folder, the passkey to back up, the backup key's save and the backup key once more, FileKey recovery code.txt.filekey is in the folder chosen and nothing else is; the last screen names the file and says to keep a copy off this Mac (and, only when the folder had one already, to keep the older one too), with Show in Finder and Done.
+- Tests: services: "Set Up a Backup Key… (Recovery) says what it does" | services: "...while it's underway the menu offers Stop" | services: "each passkey sheet of Set Up a Backup Key… has a window of its own first" | services: "a press on Set Up a Backup Key…'s first screen before its steps ask for it still counts" | services: "the menu: Encrypt Files… and Decrypt Files…" | services: "the items that open a window"
+- Gaps: The screens' text isn't read back; Show in Finder isn't pressed; the setup window's Set Up a Backup Key… after a first lock isn't driven.
+
+### BK-02 The passkey to back up
+As someone setting up a backup key, I can just use the passkey I want to back up so that there's nothing to pick but the passkey itself.
+- Accept: From the menu FileKey asks for no file: the passkey touched first ("Use the passkey you encrypt your files with.") is the one backed up. A backup key FileKey made on this Mac is refused there ("That's a backup key", Cancel and Try Again), and where it answered from isn't noted as the person's own passkey. A save that answers as the passkey being backed up is never remembered as a backup key.
+- Accept: After a first lock, the setup window's Set Up a Backup Key… offers just the new passkey, which must open the file just encrypted, or the setup stops at "That passkey doesn't open …" with Cancel and Try Again.
+- Tests: services: "the passkey to back up is never a backup key FileKey made" | services: "a backup key's save that answers as the passkey being backed up is refused" | services: "a passkey that doesn't open the file given (after a first lock) is refused as the one to back up" | services: "...a second recovery file in the same folder takes the next free name"
+- Gaps: With several passkeys of their own, someone can back up one their files don't use (nothing checks it from the menu); the setup window's path is driven through FKTestBackupFile, not a real first lock; FileKey knows only the backup keys it made on this Mac (the last 50, while its settings last), so the guard is a convenience, not a proof.
+
+### BK-03 The backup key is a new passkey
+As someone setting up a backup key, I can have FileKey make the backup key for me so that I never need a second passkey ready beforehand, and it's never the passkey I already have.
+- Accept: FileKey saves a new passkey, under the name in the window's name box (it starts as "FileKey Backup · <day and minute>"), wherever the person picks in the passkey window ("Save your backup key"), never a passkey already there. Its key comes from the save when the save gives one; otherwise from a sheet that offers just it ("Now use your backup key").
+- Accept: A no on the save sheet says "Your backup key wasn't saved", with Cancel and Try Again. One saved where FileKey gets no key from it is refused ("That passkey can't be a backup key", naming it and saying it can be deleted). Try Again saves another.
+- Accept: Once saved, Try Again after a later refusal uses it again rather than saving another, and its key from the save serves the first try only.
+- Accept: Use Existing Passkey on that window takes a passkey that's already there instead: the usual sheet (this Mac, a phone, another password manager, or a security key where they're allowed), never the main passkey, with no save and nothing left behind, then the same check. It's remembered as a backup key (so never backed up as the main passkey) only once its recovery file is saved.
+- Accept: A backup key whose key is the main passkey's, or that comes back with its credential ID (a password manager answering with another passkey), is refused with "That's the same passkey", Cancel and Try Again, and Try Again saves a new one. Keys are compared in full, never by passkey code.
+- Accept: Nothing about the backup key is noted as the person's own passkey (FKPasskeyReady, FKPasskeyElsewhere).
+- Tests: services: "Set Up a Backup Key… (Recovery) says what it does" | services: "...one whose save gives no key (a phone may not) gets it from a sheet that offers just it" | services: "a no on the backup key's save sheet asks whether to try again" | services: "a backup key saved where FileKey gets no key from it is refused" | services: "the same passkey twice is refused as a backup key" | services: "Try Again once the backup key is saved uses it again" | services: "...but Try Again after one that turned out to be the main passkey saves a new one" | services: "Use Existing Passkey on the backup key's window takes a passkey already there" | services: "...and a passkey already there, taken with Use Existing Passkey and then refused" | unit
+- Gaps: Apple's real save sheet for a backup key isn't tried yet (whether Passwords gives the key in the save, a phone by QR, another password manager); a backup key saved and then left stays in the password manager (BK-08: the Logs say so); the same credential answering with another key isn't driven.
+
+### BK-04 A security key as the backup key
+As someone whose backup is a security key, I can save my backup key on it so that my backup works wherever I need it.
+- Accept: With a security key plugged in, a touch on it while the backup key's save sheet is up saves the backup key on the key instead (SK-12): a passkey kept on the key (discoverable), ES256, verified, with hmac-secret. Its key comes from a sign-in on that key alone, then the check, both in FileKey's window. The first screens mention security keys.
+- Accept: Use Existing Passkey and Decrypt with Backup Key… take a security key touched while the usual sheet is up.
+- Tests: services: "a security key is taken as the backup key, its check asks that security key alone" | services: "...and a security key whose save gives no key gets it from a sheet for that security key alone" | unit
+- Gaps: The test build stands in for the key (FKTestBackupVia); a real YubiKey Bio backup, Decrypt with Backup Key… with it later, and the recovery file opened with it on filekey.app in Chrome are hand checks.
+
+### BK-05 What a recovery file holds
+As someone who keeps a recovery file, I can open it anywhere FileKey runs so that my code is never stuck in one app.
+- Accept: It's an ordinary suite 0x02 file for the backup key, stored as FileKey recovery code.txt (text/plain), with the filekey.recovery-code extra holding the main passkey's fkeyrec1 code. Its text has the 24 words on one line of their own, LF line endings, and says how to use them and to delete it after.
+- Accept: filekey.app opens it with the backup key as text, its words work in the offline recovery tool, and the main passkey can't open it.
+- Accept: The fixed recovery file the first version wrote is still recognized.
+- Tests: unit | interop: "a Swift-made recovery file opens in TS" | interop: "...its filekey.recovery-code extra, as TS reads it" | interop: "...and the words from its text work in filekey.app's offline recovery tool" | interop: "...the main passkey (Alice) can't open it"
+- Gaps: none
+
+### BK-06 Saved only where nothing can be replaced
+As someone saving a recovery file, I can count on FileKey never writing over a file so that an older recovery file is never lost.
+- Accept: The folder is checked before any passkey: one on a disk where FileKey can't write with no name and name it in one step that never replaces a file is refused ("Choose a folder on this Mac").
+- Accept: The file is written with no name and named FileKey recovery code.txt.filekey, or the next free numbered name; an existing one stays exactly as it was.
+- Tests: unit | services: "a folder on a disk where FileKey can't write with no name" | services: "...a second recovery file in the same folder takes the next free name"
+- Gaps: A real exFAT or network folder isn't tried (FKTestNoClone stands in).
+
+### BK-07 Checked with a fresh touch before it's saved
+As someone setting up a backup key, I can have FileKey ask for the backup key once more and open the file as written so that I know it opens before I rely on it.
+- Accept: The second answer comes from a sheet that offers just the backup key, must come from it (credential ID) and must open the file read back from disk, holding the main passkey's code; otherwise "Your backup key answered differently" or "That was a different passkey", and nothing is saved. The sign-in that gets its key when the save gave none must answer as it too.
+- Tests: unit | services: "a backup key that answers differently the second time is refused" | services: "...as is a second answer from a different passkey" | services: "...and so is the backup key's own sign-in answering as another passkey"
+- Gaps: none
+
+### BK-08 Cancel and a stop leave nothing
+As someone who changes my mind halfway, I can cancel or stop so that no half-made recovery file is left.
+- Accept: Cancel on any screen, or a stop, sleep or screen lock, closes the window; before the file is named nothing of it is left. A stop that comes as it's named is too late, and FileKey says the file was saved anyway.
+- Accept: One that ends after its backup key's save sheet came up, before the file is named, or that saves another backup key in its place, says in the Logs that “FileKey Backup · …” may be left in the password manager, isn't a backup key and can be deleted. A no on the save sheet saves nothing and says nothing.
+- Tests: unit | services: "Stop in the menu while Set Up a Backup Key… waits for a touch" | services: "Stop while the backup key's save sheet waits"
+- Gaps: A stop during naming isn't driven in the app.
+
+### BK-09 Decrypting a recovery file shows its code
+As someone who lost my passkey, I can decrypt my recovery file with my backup key so that I get my code without it being saved anywhere.
+- Accept: Decrypting a recovery file (with the backup key, or with that key's recovery code) writes nothing and shows the recovery code window: "This file holds a recovery code", its passkey code, behind the usual warning, with Decrypt Files with This Code…. Show Recovery Code shows the 24 words.
+- Accept: fkcli's plain unlock refuses it (recovery_file), and a file someone shared with you (suite 0x01) with the same extra isn't taken for one.
+- Tests: unit | services: "decrypting a recovery file with the backup key shows the code it holds" | services: "...Show Recovery Code shows the main passkey's 24 words" | interop: "decrypting it as the app does gives Alice's code" | interop: "...a plain unlock refuses it" | interop: "a TS-made recovery file" | interop: "a file shared with Bob"
+- Gaps: none
+
+### BK-10 Decrypt Files with This Code…
+As someone who opened my recovery file, I can decrypt my files with its code straight away so that I don't have to type 24 words.
+- Accept: A chooser, then the files, decrypted with the code once it's checked against them, with no passkey sheet. Closing the window lets go of the code and cancels its chooser; a decrypt already started finishes.
+- Tests: services: "...Decrypt Files with This Code… decrypts files" | services: "...closing the window lets go of the code"
+- Gaps: Closing the window during the check, or while its chooser is open, isn't driven.
+
+### BK-11 A damaged recovery file
+As someone whose recovery file got damaged, I can see that it's damaged so that I don't trust a wrong code.
+- Accept: A recovery file whose extra isn't a strict code for this site, whose text lacks the words line (or has it twice, another passkey's words, CRLF line endings, text that isn't UTF-8), that's over 4 KiB or cut short is refused as damaged, and nothing is written.
+- Tests: unit | interop: "a TS-made one whose text lacks the words line"
+- Gaps: none
+
+### BK-12 Decrypt with Backup Key…
+As someone who lost my passkey but has my backup key, I can choose Recovery > Decrypt with Backup Key… so that my files open with the backup key without my seeing or typing the recovery code.
+- Accept: It asks for the .filekey files, then the recovery file (its chooser starts in the folder where FileKey last saved one, if it did), then shows the usual passkey sheet. Cancel at either chooser asks for no passkey.
+- Accept: The backup key's answer opens the recovery file in memory, writing nothing; the code in it, the main passkey's, must open at least one of the files, and then decrypts them. A passkey that opens the files itself (the main one, picked after all) decrypts them as it is.
+- Accept: A passkey that opens neither is refused: "that passkey doesn't open “FileKey recovery code.txt.filekey”. Use your backup key", and nothing is written. Nothing about where the backup key answered from is noted as the person's own passkey.
+- Accept: Only the recovery file chooser opened for those files uses them: a late answer from an earlier one changes nothing. A stop ends its checks at the next file. It keeps its place in line for the passkey sheet, and a file that then fails is worded for the key actually used.
+- Tests: services: "Decrypt with Backup Key… (Recovery) asks for the files" | services: "...a passkey that opens neither the files nor the recovery file is refused" | services: "...and the main passkey, picked there after all, decrypts them itself" | services: "...and with no recovery file chosen there's no request and no passkey sheet" | unit
+- Gaps: A recovery file whose code opens none of the chosen files isn't driven (recovery_no_match); the late-answer race, a real Cancel (the test hook answers with nothing instead) and a stop during its checks aren't driven; the real passkey sheet for it isn't tried by hand yet.
+
+## Passkey and recovery codes: Security keys
+
+FileKey asks a USB security key itself, over CTAP2 (Sources/SecurityKey), the way Chrome does: macOS's own passkey
+sheet can't get a fingerprint key's PRF (WebKit bug 314934), so it offers no security keys.
+
+### SK-01 FileKey reads and writes what security keys speak
+As someone with a security key, I can count on FileKey's requests being ones my key accepts so that it never refuses FileKey for a malformed request.
+- Accept: CTAP2 CBOR is written canonically (shortest forms, map keys by encoded length, then byte by byte) and read strictly (no tags, floats or indefinite lengths, no key twice, a depth limit, nothing left over), except that text with broken UTF-8 is read with replacements (keys cut long names short).
+- Tests: unit
+- Gaps: none
+
+### SK-02 The PIN and fingerprint secrets travel encrypted
+As someone typing my security key's PIN into FileKey, I can count on it reaching only my key so that nothing listening on USB learns it or the key it gives back.
+- Accept: PIN/UV auth protocol 2 (HKDF keys, a random IV, full HMAC) when the key lists it, else protocol 1 (SHA-256, zero IV, HMAC cut to 16 bytes), each checked against LibreSSL; the key's agreement point must be on P-256. The PIN goes only as the first 16 bytes of its SHA-256, encrypted.
+- Tests: unit
+- Gaps: none
+
+### SK-03 The same key as Chrome on filekey.app
+As someone who uses my security key on filekey.app too, I can open in FileKey for Mac what I encrypted there, and the other way round, so that one passkey works everywhere.
+- Accept: FileKey's PRF input becomes the hmac-secret salt WebAuthn's PRF extension gives (SHA-256 of "WebAuthn PRF", a zero byte and the input), and the decrypted output is the key as is; every sign-in verifies the person, since a key's hmac-secret differs without that.
+- Tests: unit | checklist: 17
+- Gaps: The same passkey code in Chrome and in FileKey is checked by hand only.
+
+### SK-04 Save a passkey on a security key
+As someone who wants my passkey on a security key, I can save one there from FileKey so that it lives only on that key.
+- Accept: filekey.app, ES256, kept on the key, a random user ID (so it never replaces another passkey on the key), hmac-secret, and credProtect level 2 where the key has it (as Chrome asks). Verified by fingerprint or PIN; refused if the answer isn't verified.
+- Tests: unit
+- Gaps: The app's windows for it aren't built yet.
+
+### SK-05 Sign in with a fingerprint security key
+As someone with a fingerprint security key, I can touch it once so that FileKey gets its key with no PIN.
+- Accept: A token for filekey.app by fingerprint, then the sign-in with hmac-secret over a fresh key agreement; "Touch your security key" isn't shown over the fingerprint step.
+- Tests: unit
+- Gaps: The app's windows for it aren't built yet.
+
+### SK-06 Sign in with a PIN
+As someone whose security key has a PIN, I can type it in FileKey's window so that the key lets FileKey in.
+- Accept: CTAP 2.1 keys get a token for filekey.app by PIN, CTAP 2.0 keys getPinToken. A wrong PIN says so with the tries left; one shorter than the key's least is asked again without being sent. After the PIN, the key's "touch needed" shows as "Touch your security key".
+- Tests: unit
+- Gaps: The app's windows for it aren't built yet.
+
+### SK-07 A fingerprint the key doesn't know
+As someone whose finger didn't read, I can try again or use the PIN so that one bad read doesn't stop me.
+- Accept: A miss says so with the tries left and waits for another; once the key stops taking fingerprints, its PIN works instead, giving the same key.
+- Tests: unit
+- Gaps: none
+
+### SK-08 Several FileKey passkeys on one key
+As someone with more than one FileKey passkey on my security key, I can pick the one I want by name so that FileKey uses the right one.
+- Accept: A sign-in with no list gets every filekey.app passkey on the key in one touch (getNextAssertion), newest first, each with its own key; with more than one, the person picks by name or cancels. One that answers without FileKey's key is left out.
+- Tests: unit
+- Gaps: The picker window isn't built yet.
+
+### SK-09 Keys and passkeys FileKey can't use
+As someone whose key can't work with FileKey, I can see why so that I know what to do.
+- Accept: No PIN set and no fingerprint: "Set a PIN on this security key first". A key that can't verify anyone, or has no hmac-secret, is refused before any touch. No FileKey passkey on the key, a passkey without hmac-secret, an unverified answer and a locked PIN each say so.
+- Tests: unit
+- Gaps: none
+
+### SK-10 Cancel while the key waits
+As someone who changes my mind while my key blinks, I can cancel so that the key stops waiting.
+- Accept: Cancel sends CTAPHID CANCEL; the request ends as cancelled and the key is let go.
+- Tests: unit
+- Gaps: none
+
+### SK-11 Plug in one security key
+As someone with no key in, or several, I can plug in or take out keys while FileKey waits so that it goes on with the one I mean.
+- Accept: With none, FileKey asks for one; with more than one, it asks for just one; it goes on as soon as there's one, and Cancel ends the wait.
+- Tests: unit
+- Gaps: Unplugging mid-request is only covered by the real HID link's unplugged error.
+
+### SK-12 Touch the key instead of Apple's window
+As someone whose passkey is on a security key, I can just touch the key while Apple's passkey window is up so that FileKey uses the key instead.
+- Accept: While Apple's window is up and one security key is plugged in, FileKey watches it, showing nothing: a fingerprint key waits for a finger, a PIN key for a touch (authenticatorSelection, or CTAP 2.0's zero-length request). Once the key is used, FileKey hears it first (Apple's window goes) and the rest shows in FileKey's window; a fingerprint key needs no more.
+- Accept: With no key, several, or one FileKey can't use, it ends at once and silently; nobody touching it ends it after the key's own number of asks; Apple's window answering first tells the key to stop waiting.
+- Tests: unit
+- Gaps: The app's own windows for it aren't built yet; a real key alongside Apple's window is checked by hand.
+
+### SK-13 Told to touch the key
+As someone with a security key plugged in, I can see that touching it works while Apple's passkey window is up so that I don't have to know it beforehand.
+- Accept: While FileKey watches the one key plugged in alongside Apple's sheet, "Or touch your security key." shows just under the sheet (over it when the screen has no room under), follows it, and goes when the sheet goes, when the key is touched, or when the watch ends (a key FileKey can't use, or nobody touching it in its time). Clicks go through it. AppKit's attached sheet is a 1 by 0 placeholder for Apple's sheet, so FileKey finds the sheet itself in the window server's list (one of its own windows, centered on the window it hangs from, its top under that window's title bar).
+- Accept: With one key plugged in, the setup window's Use Existing Passkey and Create Passkey screens, and the backup key's save and Use Existing Passkey screens, say the key can be touched instead. With none, they read as before.
+- Tests: services: "with a security key plugged in, " | services: "...and with none plugged in, no line" | services: "...and the setup window's Use Existing Passkey says "
+- Gaps: The test build's stand-in sheet is the attached sheet itself, so finding Apple's real sheet through the window server was checked by hand (2026-12-13, build 20261213.2035, the Sign In sheet: just under it). The backup windows' lines aren't driven.

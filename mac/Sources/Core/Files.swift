@@ -383,19 +383,42 @@ public enum FileOps {
         }
     }
 
-    /// Unlock a .filekey next to itself. `resolveIdentity` runs only after the header checks pass.
+    /// What decrypting a file gave: the decrypted copy, or, for a recovery file (RecoveryFile.swift), the code it
+    /// holds, with nothing written.
+    public enum Decrypted {
+        case file(Unlocked)
+        case recoveryFile(RecoveryFileContents)
+    }
+
+    /// Unlock a .filekey next to itself, as `decrypt` does, for a file that isn't a recovery file. A recovery file is
+    /// refused (recovery_file), unwritten: its code is shown, never saved as plain text.
+    public static func unlock(_ url: URL, namespaces: [Namespace], resolveIdentity: (Namespace) throws -> Identity,
+                              cancel: CancelFlag? = nil, progress: ((Progress) throws -> Void)? = nil) throws -> Unlocked {
+        switch try decrypt(url, namespaces: namespaces, resolveIdentity: resolveIdentity, cancel: cancel, progress: progress) {
+        case .file(let unlocked):
+            return unlocked
+        case .recoveryFile:
+            throw FileKeyError("recovery_file", "it's a recovery file, which FileKey for Mac shows instead of saving")
+        }
+    }
+
+    /// Decrypt a .filekey next to itself. `resolveIdentity` runs only after the header checks pass.
     /// The result is readable by this user only (0600), whatever the locked file's permissions: who could
     /// read the encrypted file says nothing about who should read what's inside. A locked folder comes back as
     /// the folder (see Unpack.swift), or, when its zip isn't one FileKey unpacks, as the zip, saying why. What
     /// comes back gets the quarantine flag, as a download does; something from someone else that can't have it
-    /// (a disk that can't store it) doesn't come back at all.
-    public static func unlock(_ url: URL, namespaces: [Namespace], resolveIdentity: (Namespace) throws -> Identity,
-                              cancel: CancelFlag? = nil, progress: ((Progress) throws -> Void)? = nil) throws -> Unlocked {
+    /// (a disk that can't store it) doesn't come back at all. A recovery file is told apart right after its
+    /// metadata is authenticated, before anything is written, and gives its code instead (or recovery_damaged).
+    public static func decrypt(_ url: URL, namespaces: [Namespace], resolveIdentity: (Namespace) throws -> Identity,
+                               cancel: CancelFlag? = nil, progress: ((Progress) throws -> Void)? = nil) throws -> Decrypted {
         try cancel?.check()
         try requireLocked(url)
         let src = try FileSource(url: url)
         let dest = try openDestination(url.deletingLastPathComponent(), holding: url, src.opened)
         let opened = try openHead(source: src, namespaces: namespaces, resolveIdentity: resolveIdentity)
+        if isRecoveryFile(opened) {
+            return .recoveryFile(try readRecoveryFile(src, opened, namespaces: namespaces, cancel: cancel))
+        }
         let foreign = !opened.selfEncrypted
         let quarantine = newQuarantineValue()
         let payload: (_ write: (Data) throws -> Void) throws -> Void = { write in
@@ -419,7 +442,7 @@ public enum FileOps {
                 do {
                     let folder = try unpackFolder(try ZipFile(staged.fd), in: nil, into: dest, base: folderBase, foreign: foreign,
                                                   quarantine: marked ? quarantine : nil, cancel: cancel, progress: progress)
-                    return Unlocked(output: folder.url, file: opened, quarantined: folder.quarantined, isFolder: true)
+                    return .file(Unlocked(output: folder.url, file: opened, quarantined: folder.quarantined, isFolder: true))
                 } catch let r as ZipReason {
                     reason = r
                 }
@@ -427,7 +450,7 @@ public enum FileOps {
             let output = try staged.publish(mode: 0o600, cancel: cancel, name: { numbered(base, $0) })
             // Checked where it ended up (through the folder it's in, wherever that is now), so the app never says a file
             // is marked when it isn't.
-            return Unlocked(output: output, file: opened, quarantined: marked && isQuarantined(in: dest.fd, output.lastPathComponent), zipReason: reason)
+            return .file(Unlocked(output: output, file: opened, quarantined: marked && isQuarantined(in: dest.fd, output.lastPathComponent), zipReason: reason))
         }
         let work = try scratchDirectory(near: dest.url)
         defer { removeScratch(work) }
@@ -441,14 +464,14 @@ public enum FileOps {
             do {
                 let folder = try unpackFolder(try ZipFile(zipFD), in: work, into: dest, base: folderBase, foreign: foreign,
                                               quarantine: marked ? quarantine : nil, cancel: cancel, progress: progress)
-                return Unlocked(output: folder.url, file: opened, quarantined: folder.quarantined, isFolder: true)
+                return .file(Unlocked(output: folder.url, file: opened, quarantined: folder.quarantined, isFolder: true))
             } catch let r as ZipReason {
                 reason = r
             }
         }
         let output = try publish("pending", from: work, in: dest, mode: 0o600, cancel: cancel, name: { numbered(base, $0) },
                                  quarantine: marked ? quarantine : nil, required: foreign, progress: progress)
-        return Unlocked(output: output, file: opened, quarantined: marked && isQuarantined(in: dest.fd, output.lastPathComponent), zipReason: reason)
+        return .file(Unlocked(output: output, file: opened, quarantined: marked && isQuarantined(in: dest.fd, output.lastPathComponent), zipReason: reason))
     }
 
     /// Why something from someone else wasn't unlocked: what's in it couldn't be marked as downloaded, which is what
@@ -699,8 +722,9 @@ public enum FileOps {
         }
 
         /// Give the finished file `mode`, and its first free name in the destination (never replacing anything), so it
-        /// appears complete or not at all. `cancel` is checked right up to the rename.
-        func publish(mode: mode_t, cancel: CancelFlag?, name: (Int) -> String) throws -> URL {
+        /// appears complete or not at all. `cancel` is checked right up to the rename. `exclusiveOnly`: only the exclusive
+        /// rename, with no fallback for a disk without one (see `renameExclusive`), so nothing can ever be replaced.
+        func publish(mode: mode_t, cancel: CancelFlag?, name: (Int) -> String, exclusiveOnly: Bool = false) throws -> URL {
             guard fchmod(fd, mode) == 0 else { throw FileKeyError("write_failed", "can't set permissions: \(FileOps.posixMessage(errno))") }
             let folder = try FileOps.privateDirectory(in: dest)
             defer { FileOps.removeScratch(folder) }
@@ -715,7 +739,8 @@ public enum FileOps {
             while n <= 999 {
                 try cancel?.check()
                 let to = name(n)
-                let err = FileOps.renameExclusive(dirFD, "done", dest.fd, to, folder: false, toPath: dest.path(to), cancel: cancel)
+                let err = FileOps.renameExclusive(dirFD, "done", dest.fd, to, folder: false, toPath: dest.path(to), cancel: cancel,
+                                                  exclusiveOnly: exclusiveOnly)
                 if err == ECANCELED { try cancel?.check() }
                 if err == 0 {
                     let out = URL(fileURLWithPath: dest.path(to))
@@ -806,12 +831,13 @@ public enum FileOps {
     /// has the name. Such a disk can't keep another program from writing into a file placeholder, or putting its own in
     /// its place, between that check and the rename (a folder can't be renamed over one that isn't empty), and a crash
     /// right then leaves it there, empty. A stop (`cancel`) that comes while the placeholder is made still stops it:
-    /// the placeholder goes again, and that's ECANCELED. `toPath` is `to`'s path, for the tests. Returns 0, or the errno.
+    /// the placeholder goes again, and that's ECANCELED. `toPath` is `to`'s path, for the tests. `exclusiveOnly`: the
+    /// exclusive rename alone, ENOTSUP on a disk without it. Returns 0, or the errno.
     static func renameExclusive(_ fromFD: Int32, _ from: String, _ toFD: Int32, _ to: String, folder: Bool, toPath: String,
-                                cancel: CancelFlag? = nil) -> Int32 {
+                                cancel: CancelFlag? = nil, exclusiveOnly: Bool = false) -> Int32 {
         if renameatx_np(fromFD, from, toFD, to, UInt32(RENAME_EXCL)) == 0 { return 0 }
         let err = errno
-        guard err == ENOTSUP else { return err }
+        guard err == ENOTSUP, !exclusiveOnly else { return err }
         if !folder, keepsAttributes(fd: toFD) == true {
             if linkat(fromFD, from, toFD, to, 0) == 0 {
                 unlinkat(fromFD, from, 0)

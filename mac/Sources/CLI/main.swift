@@ -19,7 +19,14 @@
 //   fkcli recovery-decode <code>                     either form back to master_prk (JSON), or "error <code>: ..."
 //   fkcli recovery-entry < text                      how the app's recovery code window reads typed text (JSON)
 //   fkcli recovery-trial <code> <file>               "opens" if the code opens the file (reads its head only)
+//   fkcli recovery-file-make <main> <backup> <out>   a recovery file: <main>'s code, encrypted for <backup> (PRF hex)
+//   fkcli recovery-file-read <prfhex> <file>         decrypt as the app does: a recovery file's code (JSON), or the file
 //   fkcli bech32-raw <hrp> <payloadhex> m|1 [extra-words] [last-word]   a Bech32(m) string, for broken test codes
+//   fkcli security-key info                          the USB security key plugged in: what it can do (JSON, no touch)
+//   fkcli security-key codes [seconds]               sign in on the key with FileKey's PRF input, the way the app does:
+//                                                    each filekey.app passkey on it and its passkey code (JSON). Keeps
+//                                                    asking (the key blinks) until touched, or for <seconds> (60)
+//   fkcli security-key create <name>                 save a new filekey.app passkey on the key (JSON)
 //
 // Environment: FK_SCRATCH_LEDGER=<dir> records scratch folders the way the app does; FK_FORCE_TEMP_SCRATCH=1
 // stages on the boot volume (to exercise the cross-volume path); FK_NO_CLONE=1 stages in a named scratch file even on
@@ -283,6 +290,26 @@ do {
         try FileOps.trialOpen(URL(fileURLWithPath: args[2]), namespaces: [ns], identity: try Identity.fromMasterPrk(r.masterPrk, namespace: r.namespace ?? ns))
         print("opens")
 
+    case "recovery-file-make":
+        // A recovery file as the app's Set Up a Backup Key… writes it: <main>'s code, encrypted for <backup>.
+        guard args.count == 4 else { fail("usage: fkcli recovery-file-make <main-prfhex> <backup-prfhex> <out>") }
+        try FileOps.recoveryFileBytes(main: identity(args[1]), backup: identity(args[2])).write(to: URL(fileURLWithPath: args[3]))
+        print(args[3])
+
+    case "recovery-file-read":
+        // Decrypt as the app does: a recovery file gives the code it holds (nothing written); anything else is
+        // decrypted next to itself, as unlock does.
+        guard args.count == 3 else { fail("usage: fkcli recovery-file-read <prfhex> <file>") }
+        let id = identity(args[1])
+        switch try FileOps.decrypt(URL(fileURLWithPath: args[2]), namespaces: [ns], resolveIdentity: { _ in id }) {
+        case .recoveryFile(let c):
+            print(json(["recovery": true, "display": c.identity.fingerprint.display, "fingerprint": c.identity.fingerprint.hex,
+                        "words_sha256": sha256(Data(c.words.utf8)).hex]))
+        case .file(let r):
+            print(json(["recovery": false, "output": r.output.path, "suite": Int(r.file.suite), "self": r.file.selfEncrypted,
+                        "sha256": (try? fileSHA256(r.output)) ?? ""]))
+        }
+
     case "bech32-raw":
         // Any prefix, payload and checksum constant, for the broken codes interop.sh feeds both cores. `words`
         // appends extra zero words to the payload's own (to test padding), `last` sets the last word's value.
@@ -293,6 +320,9 @@ do {
         if args.count > 4, let extra = Int(args[4]) { words += [UInt8](repeating: 0, count: extra) }
         if args.count > 5, let last = UInt8(args[5]), !words.isEmpty { words[words.count - 1] = last }
         print(RecoveryCode.bech32Encode(hrp: args[1], words: words, constant: args[3] == "1" ? 1 : RecoveryCode.bech32mConstant))
+
+    case "security-key":
+        securityKeyCommand(Array(args.dropFirst()))
 
     default:
         fail("unknown command \(cmd)")
@@ -708,4 +738,92 @@ func runSelfTest() throws {
 
     print(failures == 0 ? "selftest: ALL PASS" : "selftest: \(failures) FAILURE(S)")
     if failures > 0 { exit(1) }
+}
+
+// MARK: security-key
+
+/// Prints what the session shows, and asks for a PIN on the terminal (never on a pipe).
+@MainActor
+final class CLIPrompter: SecurityKeyPrompter {
+    func securityKey(showing step: SecurityKeyStep) {
+        FileHandle.standardError.write(Data("step \(step)\n".utf8))
+    }
+
+    func securityKeyPIN(_ ask: SecurityKeyPINAsk, minimum: Int) async -> String? {
+        guard isatty(0) == 1 else {
+            FileHandle.standardError.write(Data("pin needed (\(ask)), but stdin isn't a terminal\n".utf8))
+            return nil
+        }
+        let prompt = "Security key PIN (\(ask)): "
+        // Off the main actor: the session's touch notices keep coming while the terminal waits.
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                var buffer = [CChar](repeating: 0, count: 128)
+                defer { buffer.withUnsafeMutableBytes { _ = memset_s($0.baseAddress, $0.count, 0, $0.count) } }
+                let p = readpassphrase(prompt, &buffer, buffer.count, 0)
+                continuation.resume(returning: p.map { String(cString: $0) })
+            }
+        }
+    }
+
+    func securityKeyPick(_ names: [String]) async -> Int? { 0 }
+
+    func securityKeyTouched() {}
+}
+
+func securityKeyCommand(_ rest: [String]) -> Never {
+    // A PIN prompt cut off by the time limit leaves the terminal's echo off: put it back before leaving.
+    var terminal = termios()
+    let isTerminal = isatty(0) == 1 && tcgetattr(0, &terminal) == 0
+    let saved = terminal
+    func restoreTerminal() {
+        guard isTerminal else { return }
+        var t = saved
+        tcsetattr(0, TCSANOW, &t)
+    }
+    Task { @MainActor in
+        let prompter = CLIPrompter()
+        let session = SecurityKeySession(prompter: prompter)
+        @MainActor func finish(_ out: [String: Any]) -> Never {
+            var o = out
+            o["log"] = session.log
+            print(json(o))
+            exit(0)
+        }
+        do {
+            switch rest.first {
+            case "info":
+                let i = try await session.info()
+                finish(["versions": i.versions, "extensions": i.extensions, "options": i.options,
+                        "pin_uv_protocols": i.pinUvAuthProtocols, "min_pin": i.minPINLength,
+                        "firmware": i.firmwareVersion ?? -1, "aaguid": i.aaguid.hex,
+                        "uv_attempts": i.preferredUVAttempts ?? -1, "force_pin_change": i.forcePINChange])
+            case "codes":
+                session.deadline = Date().addingTimeInterval(TimeInterval(rest.count > 1 ? Int(rest[1]) ?? 60 : 60))
+                let answers = try await session.signIn(rpId: FK.defaultRpId, salt1: FK.prfInputSalt)
+                var list: [[String: Any]] = []
+                for a in answers {
+                    let fp = try Identity.fromPrf(a.first, namespace: ns).fingerprint
+                    list.append(["credential_id": a.credentialID.hex, "name": a.name ?? "", "code": fp.display, "words": fp.words])
+                }
+                finish(["passkeys": list])
+            case "create":
+                guard rest.count == 2 else { fail("usage: fkcli security-key create <name>") }
+                session.deadline = Date().addingTimeInterval(120)
+                let made = try await session.create(rpId: FK.defaultRpId, name: rest[1])
+                finish(["credential_id": made.credentialID.hex, "prf": made.prf, "product": made.product])
+            default:
+                fail("usage: fkcli security-key info | codes [seconds] | create <name>")
+            }
+        } catch let e as FileKeyError {
+            restoreTerminal()
+            FileHandle.standardError.write(Data("log \(session.log)\n".utf8))
+            fail("error \(e.code): \(e.message)")
+        } catch {
+            restoreTerminal()
+            FileHandle.standardError.write(Data("log \(session.log)\n".utf8))
+            fail("error \(error)")
+        }
+    }
+    dispatchMain()
 }
