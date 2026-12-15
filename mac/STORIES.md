@@ -1420,18 +1420,18 @@ As someone who locks the screen, I can trust FileKey's windows to forget my file
 
 ### AP-41 A welcome window on the first launch
 As someone who just installed FileKey, I can read a welcome window a moment after the first launch so that I know where FileKey is and how to lock a file.
-- Accept: About a second after the first launch, a window opens, laid out as macOS's own welcome windows are: FileKey's icon on top, then "Welcome to FileKey" and "We built FileKey to make it easy to protect your data with strong encryption.", centered, with no title in the title bar.
-- Accept: Three rows follow, each with a symbol at its left: "Encrypt from Finder" over "Right-click any file and choose Encrypt with FileKey. It's near the bottom of the menu, or under Services.", "Double-click to decrypt" over "Your encrypted copy sits right next to the original.", and "Always in your menu bar" over "Click the lock at the top of your screen."
-- Accept: It has one button, Continue (the default), and doesn't take the keyboard from the app in front unless FileKey was made the active app.
+- Accept: About a second after the first launch, a window opens, laid out as macOS's own welcome windows are: FileKey's icon on top, then "Welcome to FileKey", centered, with no gray line under it and no title in the title bar.
+- Accept: Three rows follow, each with a symbol at its left: "Right-click any file or folder to encrypt" over "In Finder, choose “Encrypt with FileKey”.", "Double-click to decrypt" over "Only you can open it.", and "Find us up top" over "Look for the little lock in your menu bar."
+- Accept: It has one button, "Let's Go" (the default), and doesn't take the keyboard from the app in front unless FileKey was made the active app.
 - Accept: It shows once: the next launch shows none.
 - Tests: services: "the first launch shows the welcome window a moment later (where FileKey is, how to lock and unlock), without taking the keyboard from the app in front when FileKey wasn't made the active app" | services: "...once only: the next launch shows no welcome window"
 - Gaps: The read-back checks the title, the button, the default, that the three rows show with their symbols and that it mentions Encrypt with FileKey, not the rest of the text or how it looks (looked at by hand in light and dark mode).
 
 ### AP-42 Getting to and out of the welcome window
-As someone who has the welcome window up, I can bring it back by opening FileKey and close it with Continue so that I'm returned to what I was doing.
+As someone who has the welcome window up, I can bring it back by opening FileKey and close it with "Let's Go" so that I'm returned to what I was doing.
 - Accept: Opening FileKey again while it's up brings it forward with the keyboard, not the Logs window.
-- Accept: Continue (or Return, or its close button) closes it, and the app that was in front before gets the keyboard back.
-- Tests: services: "...opening FileKey again while it's up brings it forward with the keyboard, not the Logs window" | services: "...and Continue closes it and gives the keyboard back to the app that was in front before"
+- Accept: "Let's Go" (or Return, or its close button) closes it, and the app that was in front before gets the keyboard back.
+- Tests: services: "...opening FileKey again while it's up brings it forward with the keyboard, not the Logs window" | services: "...and pressing Let's Go closes it and gives the keyboard back to the app that was in front before"
 - Gaps: Return and the close button aren't tried (README); a test-build close of the window, then the hand-back event (needs the app).
 
 ### AP-44 No welcome when the launch has something to do
@@ -1952,7 +1952,7 @@ As someone who cancels Apple's sheet during setup, I can go back to the setup wi
 - Accept: Cancel on the save sheet brings back the first screen (Use Existing Passkey, Cancel, Create Passkey), with nothing written.
 - Accept: Cancel on the Use Existing Passkey sheet brings back the first screen too.
 - Accept: No time limit runs while the setup window waits for a press; each sheet from it gets a whole minute of its own.
-- Tests: services: "Cancel on the save sheet comes back to the first screen; a passkey saved where it can't make FileKey's key isn't used (the window says why, with Try Again); Try Again saves one and locks with it, and Done closes the window" | services: "Use Existing Passkey: the usual passkey sheet, from the setup window (Cancel on it comes back to the first screen); its key locks the file and the window goes" | services: "no time limit while the setup window waits for a press; the save sheet has the usual one, and running out ends the request: nothing is written, and the progress window says so" | unit
+- Tests: services: "Cancel on the save sheet comes back to the first screen; a passkey saved where it can't make FileKey's key isn't used (the window says why, with Try Again, and the name box moves on to FileKey 2); Try Again saves one and locks with it, and Done closes the window" | services: "Use Existing Passkey: the usual passkey sheet, from the setup window (Cancel on it comes back to the first screen); its key locks the file and the window goes" | services: "no time limit while the setup window waits for a press; the save sheet has the usual one, and running out ends the request: nothing is written, and the progress window says so" | unit
 - Gaps: none
 
 ### PK-27 A new passkey saved without PRF can't be used
@@ -1961,7 +1961,7 @@ As someone who saved the new passkey where it can't work with FileKey, I can rea
 - Accept: Saved on a phone or tablet by QR, it starts "Your passkey was saved on that phone or tablet, but it doesn't work with FileKey."
 - Accept: The window offers Use Existing Passkey (first lock only), Cancel and Try Again (the default), and FKPasskeyReady stays unset.
 - Accept: Any other failure to save says "Couldn't create a passkey" and "The passkey wasn't saved. …", with Try Again.
-- Tests: services: "Cancel on the save sheet comes back to the first screen; a passkey saved where it can't make FileKey's key isn't used (the window says why, with Try Again); Try Again saves one and locks with it, and Done closes the window"
+- Tests: services: "Cancel on the save sheet comes back to the first screen; a passkey saved where it can't make FileKey's key isn't used (the window says why, with Try Again, and the name box moves on to FileKey 2); Try Again saves one and locks with it, and Done closes the window"
 - Gaps: The wording isn't read back (the check reads the failed state and its buttons); the phone wording, the "Couldn't create a passkey" screen (the test setting FKTestCreateResult=fail is never used) and a real password manager without PRF aren't tried; a services pass with FKTestCreateResult=fail, and a hand run with such a password manager.
 
 ### PK-28 Use Existing Passkey
@@ -1979,7 +1979,7 @@ As someone who has used a passkey with FileKey on this Mac, I can lock without s
 - Accept: An unlock never opens the setup window, note or not.
 - Accept: A passkey saved without PRF doesn't set the note.
 - Accept: A lock waiting behind the setup goes straight to its sheet if the setup made a passkey, and opens the setup window itself if not.
-- Tests: services: "once FileKey has a passkey, a lock goes straight to its sheet: no setup window" | services: "Create Passkey: the save sheet, then the new passkey's own sheet locks the file (" | services: "Cancel on the save sheet comes back to the first screen; a passkey saved where it can't make FileKey's key isn't used (the window says why, with Try Again); Try Again saves one and locks with it, and Done closes the window"
+- Tests: services: "once FileKey has a passkey, a lock goes straight to its sheet: no setup window" | services: "Create Passkey: the save sheet, then the new passkey's own sheet locks the file (" | services: "Cancel on the save sheet comes back to the first screen; a passkey saved where it can't make FileKey's key isn't used (the window says why, with Try Again, and the name box moves on to FileKey 2); Try Again saves one and locks with it, and Done closes the window"
 - Gaps: The note set by an unlock, a match check or Show Recovery Code… isn't checked, nor an unlock without the note, nor a lock waiting behind the setup; a services pass that clears FKPasskeyReady, unlocks a file, and checks that its sheet came with no setup window and the note is set after.
 
 ### PK-37 No passkey on this Mac: a lock opens the setup window
@@ -1995,11 +1995,11 @@ As someone whose FileKey passkey is gone from this Mac (I deleted it, say), I ca
 
 ### PK-30 The passkey name box
 As someone who is creating a passkey, I can name it in the setup window so that I can tell it apart from others in my passkey list.
-- Accept: Each setup starts the box with the usual name: "FileKey" for the first passkey FileKey has, then "FileKey 2", "FileKey 3" and so on, with no date (a name shows in passkey lists and on security keys). The box doesn't have the keyboard until it's clicked.
+- Accept: Each setup starts the box with the usual name: "FileKey" for the first passkey FileKey saves on this Mac, then "FileKey 2", "FileKey 3" and so on (the first is "FileKey 2" when a passkey from filekey.app or another Mac already works here), with no date (a name shows in passkey lists and on security keys). A save FileKey can't use still takes its number, so the box moves on to the next, unless the person typed a name of their own, which stays. The box doesn't have the keyboard until it's clicked.
 - Accept: What's typed stays on one line of at most 40 characters: a line break becomes a space, and a full box takes no more.
 - Accept: The passkey gets the name without spaces at the ends, and an emptied box gives the usual name.
 - Accept: Create Passkey… from the menu ends with "It's called “Work laptop”."
-- Tests: services: "the name box: each setup starts it with the usual name (FileKey for the first passkey, FileKey 2 for the next), without the keyboard; typing keeps it on one line of at most 40 characters and keeps the keyboard; the passkey gets the name without spaces at the ends, and an emptied box gives the usual name" | unit
+- Tests: services: "the name box: each setup starts it with the usual name (FileKey for the first passkey, FileKey 2 for the next, then FileKey 3), without the keyboard; typing keeps it on one line of at most 40 characters and keeps the keyboard; the passkey gets the name without spaces at the ends, and an emptied box gives the usual name" | services: "...a name of the person's own stays through a save FileKey can't use, and that save still takes its number, so the next suggestion goes on from both" | unit
 - Gaps: Typing in the box by hand, and Return and Escape there, aren't tried (README); a plain unit test of `PasskeySetupWindow.cleanName` for line breaks, control characters and the 40-character cut.
 
 ## Passkey and recovery codes: Menu items and keys
@@ -2260,7 +2260,7 @@ As someone who has only a recovery code and a browser, I can open a file FileKey
 ### BK-01 Set Up a Backup Key… from the menu
 As someone who worries about losing my passkey, I can choose Recovery > Set Up a Backup Key… and have FileKey make a second passkey so that a file only that second passkey opens keeps my recovery code.
 - Accept: Set Up a Backup Key… is the first item under Recovery, and picking it brings FileKey to the front.
-- Accept: The first screen, laid out as the welcome window is, says "Set up a backup" and "If you lose your passkey, these two together get you back in.", then a row each for the backup key (a second passkey, saved somewhere other than the main one) and the encrypted recovery file (keep a copy somewhere you can always reach; it holds the recovery code, encrypted with the backup key), with Cancel and Continue. While it's underway, the menu offers Stop.
+- Accept: The first screen, laid out as the welcome window is, says "Set up a backup" and "If you lose your passkey, these two get you back in.", then a row each for the backup key (a second passkey, saved somewhere other than the main one) and the encrypted recovery file (keep a copy somewhere you can always reach; it holds the recovery code, encrypted with the backup key), with Cancel and Continue. While it's underway, the menu offers Stop.
 - Accept: A press on the first screen counts even the moment it comes up: Continue goes on, and Cancel or the close button ends it.
 - Accept: Each passkey sheet comes after a window of its own saying what it's for, with Cancel and a button that brings it down: "First, your passkey" (Continue), "Next, create your backup key" (a name box, then Create Backup Key, or Use Existing Passkey), "Now use your backup key" when its save gave no key, and "Last, check your backup key" (Continue).
 - Accept: After the folder, the passkey to back up, the backup key's save and the backup key once more, FileKey recovery code.txt.filekey is in the folder chosen and nothing else is; the last screen names the file and says to keep a copy off this Mac (and, only when the folder had one already, to keep the older one too), with Show in Finder and Done.

@@ -936,7 +936,7 @@ logs_line() { post_and_wait window "window-shows" && window_line; }
 # check's answers and the email Contact Us starts.
 app_version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
 app_build=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Contents/Info.plist")
-LOGS_TOP="visible=no | title=FileKey Logs | version=FileKey for Mac $app_version (build $app_build) | parts=version,log,footer | buttons=Copy All,Clear | note=shown"
+LOGS_TOP="visible=no | title=FileKey Logs | version=FileKey for Mac $app_version (build $app_build) | fits=yes | parts=version,log,footer | buttons=Copy All,Clear | note=shown"
 RECOVERY="Recovery[Set Up a Backup Key…,Show Recovery Code…,Decrypt with Recovery Code…,Decrypt with Backup Key…]"
 IDLE="Encrypt Files…|Decrypt Files…|-|Create Passkey…|Logs|$RECOVERY|-|Open filekey.app|Check for Updates…|Contact Us|-|Open at Login|Quit FileKey"
 OPTION="Encrypt Files…|Decrypt Files…|-|Create Passkey…|Logs|Check Passkey Match…|$RECOVERY|-|Open filekey.app|Check for Updates…|Contact Us|-|Open at Login|Quit FileKey"
@@ -1564,6 +1564,8 @@ echo "== passkey setup: the first lock on a Mac"
 swin() { if [ -n "${1:-}" ]; then post_with setup-window "$1" "setup-window-shows"; else post_and_wait setup-window "setup-window-shows"; fi; latest "setup-window-shows "; }
 spress() { post_with setup-press "$1" "test-setup-press pressed=" && [ "$(latest "test-setup-press pressed=")" = yes ]; }
 shows() { events "setup-window shown state=$1"; }
+# The setup window's name box as it stands, or after typing $1 into it: "typed=yes|no value=[...]".
+sname() { if [ $# -gt 0 ]; then post_with setup-name "$1" "test-setup-name"; else post_and_wait setup-name "test-setup-name"; fi; latest "test-setup-name "; }
 ready_set() { [ "$(defaults read "$BID" FKPasskeyReady 2> /dev/null)" = 1 ]; }
 # Keys handed out by a sheet that offered every passkey (not just one the setup window had just made).
 plain_keys() { echo $(( $(events "key via=test-hook") - $(events "key via=test-hook only=new") )); }
@@ -1783,6 +1785,7 @@ check '[ $opened = 0 ] && [ "$noted" = 1 ]' \
 defaults delete "$BID" FKPasskeyElsewhere
 # Cancel on the save sheet, then a passkey saved where it can't make FileKey's key, then Try Again.
 defaults write "$BID" FKPasskeyReady -bool false
+defaults delete "$BID" FKPasskeyNumber > /dev/null 2>&1
 defaults write "$BID" FKTestCreateResult cancel
 mkdir -p "$W/set4" && cp "$W/$NAME" "$W/set4/"
 chooses=$(shows choose); faileds=$(shows failed); readies=$(shows ready); fails=$(events "passkey-create-failed no_prf")
@@ -1798,6 +1801,7 @@ defaults write "$BID" FKTestCreateResult no-prf
 spress "Create Passkey"
 wait_for '[ "$(shows failed)" -gt $faileds ]' 5; failed=$?
 failing=$(swin)
+retry_name=$(sname)
 unready=no; ready_set || unready=yes
 defaults delete "$BID" FKTestCreateResult
 spress "Try Again"
@@ -1808,9 +1812,9 @@ wait_for '[ "$(events "front handed-back ok=yes")" -gt $backs ]' 2; handed=$?
 wait_for 'front_is "$COVER_BID"' 3; returned=$?
 wait "$P1"; rc=$?
 wait_for 'all_freed' 3
-check '[ $back = 0 ] && [ $failed = 0 ] && [ "$failing" = "visible=yes | title=Set Up FileKey | state=failed | buttons=Use Existing Passkey,Cancel,Try Again | default=Try Again | enabled=yes | closable=yes | fits=yes | gap=20 | name=editable" ] && [ "$(events "passkey-create-failed no_prf")" = $((fails + 1)) ] && [ $unready = yes ] && [ $done_up = 0 ] && [ $pressed = 0 ] && [ $rc = 0 ] && [ "$(latest "setup-window closed by=")" = done ] && ready_set' \
-  "Cancel on the save sheet comes back to the first screen; a passkey saved where it can't make FileKey's key isn't used (the window says why, with Try Again); Try Again saves one and locks with it, and Done closes the window" \
-  "back=$back failed=$failed failing=$failing unready=$unready done_up=$done_up rc=$rc"
+check '[ $back = 0 ] && [ $failed = 0 ] && [ "$failing" = "visible=yes | title=Set Up FileKey | state=failed | buttons=Use Existing Passkey,Cancel,Try Again | default=Try Again | enabled=yes | closable=yes | fits=yes | gap=20 | name=editable" ] && [ "$retry_name" = "typed=no value=[FileKey 2]" ] && [ "$(events "passkey-create-failed no_prf")" = $((fails + 1)) ] && [ $unready = yes ] && [ $done_up = 0 ] && [ $pressed = 0 ] && [ $rc = 0 ] && [ "$(latest "setup-window closed by=")" = done ] && ready_set' \
+  "Cancel on the save sheet comes back to the first screen; a passkey saved where it can't make FileKey's key isn't used (the window says why, with Try Again, and the name box moves on to FileKey 2); Try Again saves one and locks with it, and Done closes the window" \
+  "back=$back failed=$failed failing=$failing retry_name=$retry_name unready=$unready done_up=$done_up rc=$rc"
 BACK_OK='[ $covered = 0 ] && [ $handed = 0 ] && [ $returned = 0 ]'
 used=no; [ "$(idle_s)" -lt $((SECONDS - began)) ] && used=yes
 check '{ eval "$BACK_OK" || { [ $used = yes ] && ! in_front; }; }' \
@@ -1975,9 +1979,9 @@ check '[ $up = 0 ] && [ "$another" = "visible=yes | title=Create Passkey | state
 # to the buttons. What's typed stays on one line of at most 40 characters, and the box keeps the keyboard while it's
 # cut short. The new passkey gets what the box says, without spaces at the ends, and an emptied box means the usual
 # name.
-sname() { if [ $# -gt 0 ]; then post_with setup-name "$1" "test-setup-name"; else post_and_wait setup-name "test-setup-name"; fi; latest "test-setup-name "; }
 MADE="visible=yes | title=Create Passkey | state=ready | buttons=Show Recovery Code…,Done | default=Done | enabled=yes | closable=yes | fits=yes | gap=20 | mentions=yes"
 defaults write "$BID" FKPasskeyReady -bool false
+defaults delete "$BID" FKPasskeyNumber > /dev/null 2>&1
 offers=$(shows offer); readies=$(shows ready); saved=$(events "passkey-saved via=test-hook prf=yes")
 post_with menu-pick "Create Passkey…" "test-menu-pick found="
 wait_for '[ "$(shows offer)" -gt $offers ]' 5; offered=$?
@@ -2000,9 +2004,37 @@ wait_for '[ "$(shows ready)" -gt $readies ]' 5; remade=$?
 usual=$(swin "It's called “FileKey 2”.")
 spress Done
 wait_for '[ "$(latest "setup-window closed by=")" = done ]' 3; reclosed=$?
-check '[ $offered = 0 ] && [ "$start" = "typed=no value=[FileKey]" ] && [ "$long" = "typed=yes value=[Line one line two is here and it goes on]" ] && [ "$still" = "visible=yes | title=Create Passkey | state=offer | $MENU_BUTTONS,typing" ] && [ "$named" = "typed=yes value=[  Work laptop  ]" ] && [ $made = 0 ] && [ "$called" = "$MADE" ] && [ $closed = 0 ] && [ $up = 0 ] && [ "$again" = "typed=no value=[FileKey 2]" ] && [ "$cleared" = "typed=yes value=[]" ] && [ $remade = 0 ] && [ "$usual" = "$MADE" ] && [ $reclosed = 0 ] && [ "$(events "passkey-saved via=test-hook prf=yes")" = $((saved + 2)) ]' \
-  "the name box: each setup starts it with the usual name (FileKey for the first passkey, FileKey 2 for the next), without the keyboard; typing keeps it on one line of at most 40 characters and keeps the keyboard; the passkey gets the name without spaces at the ends, and an emptied box gives the usual name" \
-  "offered=$offered start=$start long=$long still=$still named=$named made=$made called=$called closed=$closed up=$up again=$again cleared=$cleared remade=$remade usual=$usual reclosed=$reclosed"
+# The number is kept in FileKey's settings, so the setup after that offers FileKey 3 (Cancel, nothing saved).
+number=$(defaults read "$BID" FKPasskeyNumber 2> /dev/null || echo unset)
+anothers=$(shows another)
+post_with menu-pick "Create Passkey…" "test-menu-pick found="
+wait_for '[ "$(shows another)" -gt $anothers ]' 5; third_up=$?
+third=$(sname)
+spress Cancel
+wait_for '[ "$(latest "setup-window closed by=")" = cancel ]' 3; third_gone=$?
+check '[ $offered = 0 ] && [ "$start" = "typed=no value=[FileKey]" ] && [ "$long" = "typed=yes value=[Line one line two is here and it goes on]" ] && [ "$still" = "visible=yes | title=Create Passkey | state=offer | $MENU_BUTTONS,typing" ] && [ "$named" = "typed=yes value=[  Work laptop  ]" ] && [ $made = 0 ] && [ "$called" = "$MADE" ] && [ $closed = 0 ] && [ $up = 0 ] && [ "$again" = "typed=no value=[FileKey 2]" ] && [ "$cleared" = "typed=yes value=[]" ] && [ $remade = 0 ] && [ "$usual" = "$MADE" ] && [ $reclosed = 0 ] && [ "$(events "passkey-saved via=test-hook prf=yes")" = $((saved + 2)) ] && [ "$number" = 2 ] && [ $third_up = 0 ] && [ "$third" = "typed=no value=[FileKey 3]" ] && [ $third_gone = 0 ]' \
+  "the name box: each setup starts it with the usual name (FileKey for the first passkey, FileKey 2 for the next, then FileKey 3), without the keyboard; typing keeps it on one line of at most 40 characters and keeps the keyboard; the passkey gets the name without spaces at the ends, and an emptied box gives the usual name" \
+  "offered=$offered start=$start long=$long still=$still named=$named made=$made called=$called closed=$closed up=$up again=$again cleared=$cleared remade=$remade usual=$usual reclosed=$reclosed number=$number third_up=$third_up third=$third third_gone=$third_gone"
+# A name of the person's own stays through a save FileKey can't use (no key from it), and that save still takes its
+# number: Try Again saves under the same name, and the number goes on from both saves (FileKey 3, then 4).
+faileds=$(shows failed); readies=$(shows ready); anothers=$(shows another)
+post_with menu-pick "Create Passkey…" "test-menu-pick found="
+wait_for '[ "$(shows another)" -gt $anothers ]' 5; own_up=$?
+sname "Spare" > /dev/null
+defaults write "$BID" FKTestCreateResult no-prf
+spress "Create Passkey"
+wait_for '[ "$(shows failed)" -gt $faileds ]' 5; own_failed=$?
+own_kept=$(sname)
+defaults delete "$BID" FKTestCreateResult
+spress "Try Again"
+wait_for '[ "$(shows ready)" -gt $readies ]' 5; own_made=$?
+own_called=$(swin "It's called “Spare”.")
+spress Done
+wait_for '[ "$(latest "setup-window closed by=")" = done ]' 3; own_closed=$?
+own_number=$(defaults read "$BID" FKPasskeyNumber 2> /dev/null || echo unset)
+check '[ $own_up = 0 ] && [ $own_failed = 0 ] && [ "$own_kept" = "typed=no value=[Spare]" ] && [ $own_made = 0 ] && [ "$own_called" = "$MADE" ] && [ $own_closed = 0 ] && [ "$own_number" = 4 ]' \
+  "...a name of the person's own stays through a save FileKey can't use, and that save still takes its number, so the next suggestion goes on from both" \
+  "own_up=$own_up own_failed=$own_failed own_kept=$own_kept own_made=$own_made own_called=$own_called own_closed=$own_closed own_number=$own_number"
 # Show Recovery Code… for a passkey just made, while the recovery code's window is open for another passkey (here,
 # from the menu): that window goes first, and the new passkey's own sheet and code follow, so no one keeps one
 # passkey's code for another's.
@@ -2983,7 +3015,7 @@ echo "== the welcome window on the first launch"
 defaults delete "$BID" FKTestSlowMs > /dev/null 2>&1
 welcomed_set() { [ "$(defaults read "$BID" FKWelcomed 2> /dev/null)" = 1 ]; }
 wwin() { if [ -n "${1:-}" ]; then post_with welcome-window "$1" "welcome-window-shows"; else post_and_wait welcome-window "welcome-window-shows"; fi; latest "welcome-window-shows "; }
-WELCOME="visible=yes | title=Welcome to FileKey | state=welcome | buttons=Continue | default=Continue | enabled=yes | closable=yes | fits=yes | gap=30 | rows=3 | symbols=3"
+WELCOME="visible=yes | title=Welcome to FileKey | state=welcome | buttons=Let's Go | default=Let's Go | enabled=yes | closable=yes | fits=yes | gap=30 | rows=3 | symbols=3"
 # Quit FileKey and launch it again, in the background, as on a first launch (the note cleared first, unless $1 is
 # "again"); with a file in $2, open that as it launches, as a double-click on the file does. Waits for the launch.
 first_launch() {
@@ -3016,10 +3048,10 @@ used=no; [ "$(idle_s)" -lt $((SECONDS - began)) ] && used=yes
 check '[ "${now%% | title=*}" = "visible=yes" ] && [ "$(events "logs-window shown")" = $logs ] && { [ $front = 0 ] || [ $used = yes ]; }' \
   "...opening FileKey again while it's up brings it forward with the keyboard, not the Logs window" \
   "now=$now front=$front used=$used front_app=$(front_app)"
-# Continue closes it, and the app that was in front before FileKey came forward gets the keyboard back. A click in
+# Let's Go closes it, and the app that was in front before FileKey came forward gets the keyboard back. A click in
 # another app meanwhile takes the keyboard there instead; then FileKey not keeping it is all that can be checked.
 backs=$(events "front handed-back ok=yes")
-post_with welcome-press "Continue" "test-welcome-press pressed="; pressed=$(latest "test-welcome-press pressed=")
+post_with welcome-press "Let's Go" "test-welcome-press pressed="; pressed=$(latest "test-welcome-press pressed=")
 wait_for '[ "$(latest "welcome-window closed by=")" = ok ]' 3; closed=$?
 wait_for '[ "$(events "front handed-back ok=yes")" -gt $backs ]' 2; handed=$?
 wait_for 'front_is "$COVER_BID"' 3; returned=$?
@@ -3027,7 +3059,7 @@ after=$(wwin)
 BACK_OK='[ $covered = 0 ] && [ $handed = 0 ] && [ $returned = 0 ]'
 used=no; [ "$(idle_s)" -lt $((SECONDS - began)) ] && used=yes
 check '[ "$pressed" = yes ] && [ $closed = 0 ] && [ "${after%% | title=*}" = "visible=no" ] && { eval "$BACK_OK" || { [ $used = yes ] && ! in_front; }; }' \
-  "...and Continue closes it and gives the keyboard back to the app that was in front before" \
+  "...and pressing Let's Go closes it and gives the keyboard back to the app that was in front before" \
   "pressed=$pressed closed=$closed after=$after covered=$covered handed=$handed returned=$returned used=$used front=$(front_app)"
 if [ $used = yes ] && ! eval "$BACK_OK"; then skip "the Mac was in use, so only FileKey not keeping the keyboard was checked"; fi
 pkill -x FileKeyTestCover

@@ -277,6 +277,13 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         nameField.placeholderString = name
     }
 
+    /// The usual name moved on from `old` to `new` (a save took its number): the hint for an emptied box says the new
+    /// one, and so does the box unless the person typed a name of their own.
+    func moveName(from old: String, to new: String) {
+        if [old, ""].contains(passkeyName) { nameField.stringValue = new }
+        nameField.placeholderString = new
+    }
+
     /// What the name box holds, on one line and trimmed: "" when it's empty.
     var passkeyName: String {
         Self.cleanName(nameField.stringValue).trimmingCharacters(in: .whitespaces)
@@ -489,9 +496,9 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
     }
 
     /// A centered screen's views, made for it, as macOS's own welcome windows have them: the app's icon on top, the
-    /// headline large and the detail in gray under it, both centered, then the rows (each a symbol in the accent
-    /// color, centered in a column of its own, at the left of a bold line and a gray one), and the buttons, wide,
-    /// in the middle under it all.
+    /// headline large and the detail (if any) in gray under it, both centered, then the rows (each a symbol in the
+    /// accent color, centered in a column of its own, at the left of a bold line and a gray one), and the buttons,
+    /// wide, in the middle under it all.
     private func centeredViews(_ screen: Screen) -> NSView {
         let m = Self.centeredMargins
         let inner = Self.centeredWidth - m.left - m.right
@@ -556,7 +563,9 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         views.spacing = 0
         views.edgeInsets = m
         views.setCustomSpacing(10, after: icon)
-        views.setCustomSpacing(8, after: headline)
+        // A hidden detail drops out of the stack, spacing and all: the rows then sit as far under the headline as
+        // they would under the detail.
+        views.setCustomSpacing(screen.detail.isEmpty ? 34 : 8, after: headline)
         views.setCustomSpacing(34, after: detail)
         views.setCustomSpacing(32, after: rows)
         for v in [views, icon, rows] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }

@@ -98,11 +98,16 @@ final class LogsWindow: NSObject {
 
     #if FILEKEY_TEST_HOOKS
     /// Test builds only: how the window is laid out, read back from its views, such as `visible=no | title=FileKey
-    /// Logs | version=FileKey for Mac 1.2 (build 20261214.0900) | parts=version,log,footer | buttons=Copy All,Clear |
-    /// note=shown | days=1 lines=4`: whether it's on screen, the version line above the log, its parts from top to
-    /// bottom, the buttons that show, whether the note about the log shows, and how many day headings and lines the
-    /// log has. No line's text, which can name files.
+    /// Logs | version=FileKey for Mac 1.2 (build 20261214.0900) | fits=yes | parts=version,log,footer | buttons=Copy
+    /// All,Clear | note=shown | days=1 lines=4`: whether it's on screen, the version line above the log and whether it
+    /// shows whole (now, and at the window's smallest), its parts from top to bottom, the buttons that show, whether
+    /// the note about the log shows, and how many day headings and lines the log has. No line's text, which can name
+    /// files.
     var shownWindow: String {
+        window.contentView?.layoutSubtreeIfNeeded()
+        let need = versionLabel.intrinsicContentSize
+        let fits = versionLabel.frame.width + 0.5 >= need.width && versionLabel.frame.height + 0.5 >= need.height
+            && need.width <= window.minSize.width - 28
         let parts = (window.contentView as? NSStackView)?.arrangedSubviews
             .filter { !$0.isHiddenOrHasHiddenAncestor }
             .map { $0 === versionLabel ? "version" : $0 === scrollView ? "log" : "footer" } ?? []
@@ -120,7 +125,7 @@ final class LogsWindow: NSObject {
             }
         }
         let note = noteLabel.isHiddenOrHasHiddenAncestor ? "hidden" : "shown"
-        return "visible=\(window.isVisible ? "yes" : "no") | title=\(window.title) | version=\(versionLabel.stringValue) | parts=\(parts.joined(separator: ",")) | buttons=\(Self.buttonTitles(in: window.contentView).joined(separator: ",")) | note=\(note) | days=\(days) lines=\(lines)"
+        return "visible=\(window.isVisible ? "yes" : "no") | title=\(window.title) | version=\(versionLabel.stringValue) | fits=\(fits ? "yes" : "no") | parts=\(parts.joined(separator: ",")) | buttons=\(Self.buttonTitles(in: window.contentView).joined(separator: ",")) | note=\(note) | days=\(days) lines=\(lines)"
     }
 
     /// The titles of the buttons that show in `view`, in the order they're laid out.

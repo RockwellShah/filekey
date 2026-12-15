@@ -1552,21 +1552,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } // otherwise closed already: its close button, a request, or quitting
     }
 
-    /// The welcome window's one screen, laid out as macOS's own welcome windows are. Plain words: it's the first
-    /// thing someone new to FileKey reads. Under what FileKey is for, a row each for locking, unlocking and where
-    /// FileKey is (otherwise a launch shows only a menu bar icon).
+    /// The welcome window's one screen, laid out as macOS's own welcome windows are, with no gray line under the
+    /// headline: a row each for encrypting, decrypting and where FileKey is (otherwise a launch shows only a menu
+    /// bar icon). It's the first thing someone new to FileKey reads. The user's own words.
     private func welcomeScreen() -> PasskeySetupWindow.Screen {
         .init(state: "welcome", title: "Welcome to FileKey",
               headline: "Welcome to FileKey",
-              detail: "We built FileKey to make it easy to protect your data with strong encryption.",
-              buttons: [.init(title: "Continue", choice: .ok, role: .preferred)],
+              detail: "",
+              buttons: [.init(title: "Let's Go", choice: .ok, role: .preferred)],
               centered: true,
-              rows: [.init(symbol: "lock.doc", title: "Encrypt from Finder",
-                           text: "Right-click any file and choose Encrypt with FileKey. It's near the bottom of the menu, or under Services."),
+              rows: [.init(symbol: "lock.doc", title: "Right-click any file or folder to encrypt",
+                           text: "In Finder, choose “Encrypt with FileKey”."),
                      .init(symbol: "cursorarrow.click.2", title: "Double-click to decrypt",
-                           text: "Your encrypted copy sits right next to the original."),
-                     .init(symbol: "menubar.arrow.up.rectangle", title: "Always in your menu bar",
-                           text: "Click the lock at the top of your screen.")])
+                           text: "Only you can open it."),
+                     .init(symbol: "menubar.arrow.up.rectangle", title: "Find us up top",
+                           text: "Look for the little lock in your menu bar.")])
     }
 
     // MARK: Passkey setup
@@ -1628,13 +1628,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func runSetup(firstLock urls: [URL]?, step: KeyStep, generation gen: Int) async throws -> SetupResult {
         let first = urls.map(chooseScreen) ?? offerScreen()
         // The name box starts with the usual name, and an emptied box means that name.
-        let (usual, number) = newPasskeyName
+        var (usual, number) = newPasskeyName
         setupWindow.startName(usual)
         var screen = first
         while true {
             // A stop, the time limit or a screen lock that came meanwhile ends it before anything more shows.
             if let e = step.ended { throw e }
             guard gen == generation else { throw FileKeyError("cancelled", "Stopped") }
+            // A save that went through took its number (one saved where it can't make FileKey's key, say), so the
+            // usual name moves on to the next: in the box too, unless the person typed a name of their own.
+            let next = newPasskeyName
+            if next.name != usual {
+                setupWindow.moveName(from: usual, to: next.name)
+                (usual, number) = next
+            }
             pauseTimeLimit(for: step)
             let choice = await setupWindow.ask(screen)
             event("setup choice=\(choice.rawValue)")
@@ -1657,9 +1664,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 setupWindow.show(savingScreen(firstLock: urls != nil))
                 startTimeLimit(for: step)
                 do {
-                    let made = try await register(step, generation: gen, name: typed.isEmpty ? usual : typed)
-                    notePasskeyNumber(number)
-                    return .created(made)
+                    return .created(try await register(step, generation: gen, name: typed.isEmpty ? usual : typed, number: number))
                 } catch where saidNo(error) {
                     screen = first
                 } catch where step.ended == nil && gen == generation {
@@ -1678,8 +1683,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// plain sheet, an optional pause (FKTestCreateDelayMs, or FKTestKeyHold until key-release), then the answer
     /// FKTestCreateResult names (ok, cancel, no-prf or fail). Its answer counts only if nothing ended the step
     /// meanwhile, but a passkey it saved is FileKey's to lock with either way. `name` is what passkey pickers will
-    /// call it.
-    private func register(_ step: KeyStep, generation gen: Int, name: String) async throws -> CreatedPasskey {
+    /// call it; `number` is the number in the usual name, noted as soon as the save succeeds (even if a stop comes
+    /// after, or the passkey can't make FileKey's key), so the next passkey's name never repeats it.
+    private func register(_ step: KeyStep, generation gen: Int, name: String, number: Int) async throws -> CreatedPasskey {
         passkey.anchor = setupWindow.window
         var made: CreatedPasskey
         #if FILEKEY_TEST_HOOKS
@@ -1709,6 +1715,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #else
         made = try await createPasskey(step, generation: gen, name: name, for: setupWindow.window.title)
         #endif
+        notePasskeyNumber(number)
         guard made.prf else {
             throw FileKeyError("no_prf", made.via == "phone or tablet (QR)"
                                ? "Your passkey was saved on that phone or tablet, but it doesn't work with FileKey"
@@ -1724,17 +1731,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return made
     }
 
-    /// The name a new passkey gets unless the person types another in the setup window's name box, and its number:
-    /// plain "FileKey" for the first one FileKey has here (filekey.app names its first one so too), then "FileKey 2",
-    /// "FileKey 3" and so on, so one made later never looks the same as another. No date: the name shows in passkey
-    /// lists and on security keys, where a date would tell anyone who sees it when the passkey was made.
+    /// The name a new passkey gets unless the person types another in the setup window's name box, and its number.
+    /// FileKey counts the passkeys it saves here: the first is plain "FileKey" (filekey.app names its first one so
+    /// too), then "FileKey 2", "FileKey 3" and so on, so one made later never looks the same as another. With none
+    /// saved here yet but a passkey that already works (from filekey.app or another Mac), the first is "FileKey 2".
+    /// No date: the name shows in passkey lists and on security keys, where a date would tell anyone who sees it
+    /// when the passkey was made.
     private var newPasskeyName: (name: String, number: Int) {
-        guard passkeyReady else { return ("FileKey", 1) }
-        let next = max(UserDefaults.standard.integer(forKey: "FKPasskeyNumber"), 1) + 1
-        return ("FileKey \(next)", next)
+        // A number no one could have reached (an edited setting) counts as none rather than overflow.
+        let last = UserDefaults.standard.integer(forKey: "FKPasskeyNumber")
+        if (1..<99_999).contains(last) { return ("FileKey \(last + 1)", last + 1) }
+        return passkeyReady ? ("FileKey 2", 2) : ("FileKey", 1)
     }
 
-    /// The number in the usual name of the passkey just made here ("FileKey 2" is 2; plain "FileKey", the first, is
+    /// The number in the usual name of the passkey just saved here ("FileKey 2" is 2; plain "FileKey", the first, is
     /// 1), whatever it was called in the end, so the next one's name goes on from it. Kept in FileKey's preferences.
     private func notePasskeyNumber(_ number: Int) {
         UserDefaults.standard.set(number, forKey: "FKPasskeyNumber")
@@ -3517,7 +3527,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func backupIntroScreen() -> PasskeySetupWindow.Screen {
         .init(state: "intro", title: Self.backupTitle,
               headline: "Set up a backup",
-              detail: "If you lose your passkey, these two together get you back in.",
+              detail: "If you lose your passkey, these two get you back in.",
               buttons: [Self.cancelButton, .init(title: "Continue", choice: .ok, role: .preferred)],
               centered: true,
               rows: [.init(symbol: "key", title: "Backup key",
