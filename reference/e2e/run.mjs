@@ -310,6 +310,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     "static assets served (icons + og card)",
     "site layout: homepage at /, app at /web/, Mac download + update file at /mac/",
     "Mac page video: range requests, index up front, poster",
+    "Homepage video: range requests, index up front, poster",
     "scripts revalidate on every load (Cache-Control: no-cache)",
     "staging self round-trip: small",
     "staging self round-trip: empty file",
