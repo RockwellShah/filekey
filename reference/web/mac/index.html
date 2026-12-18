@@ -118,14 +118,15 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 .meta .dot{margin:0 3px;color:var(--faint);}
 
 /* ---- The video: the FileKey for Mac film (41 seconds) in a white frame. Nothing loads until it's played; the
-   poster is its right-click moment. /blog.js puts the Watch button over it in place of the native controls,
+   poster is its right-click moment. /blog.js puts the Watch button in the middle of it (so a laptop's first screen
+   shows it) in place of the native controls,
    which come back once it plays (and stay throughout if scripts don't run). ---- */
 .film{max-width:1008px;margin-top:clamp(48px,8vh,80px);}
 .film-box{position:relative;aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:#fff;border:1px solid var(--border);box-shadow:var(--tile);}
 .film-box video{display:block;width:100%;height:100%;object-fit:cover;background:#fff;}
 .film-box video:focus-visible{outline-offset:-3px;border-radius:17px;} /* the frame clips anything drawn outside it */
-.film-play{position:absolute;left:20px;bottom:20px;display:flex;align-items:center;gap:8px;height:44px;padding:0 18px 0 14px;border:0;border-radius:999px;background:#0d0d0dcc;color:#fff;font:600 15px/1 'Inter',system-ui,sans-serif;letter-spacing:-.01em;cursor:pointer;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 6px 20px #00000029;transition:transform .15s ease,background .15s ease;}
-.film-play:hover{transform:translateY(-1px);background:#0d0d0de6;}
+.film-play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:8px;height:44px;padding:0 18px 0 14px;border:0;border-radius:999px;background:#0d0d0dcc;color:#fff;font:600 15px/1 'Inter',system-ui,sans-serif;letter-spacing:-.01em;cursor:pointer;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 6px 20px #00000029;transition:transform .15s ease,background .15s ease;}
+.film-play:hover{transform:translate(-50%,calc(-50% - 1px));background:#0d0d0de6;}
 .film-play:focus-visible{border-radius:999px;}
 .film-play svg{width:18px;height:18px;flex:none;fill:currentColor;}
 .film-play .len{font-weight:500;color:#ffffffa6;font-variant-numeric:tabular-nums;}
@@ -188,7 +189,8 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 @keyframes rise{from{opacity:0;transform:translateY(12px);}}
 @media (prefers-reduced-motion:reduce){
 	.btn,.skip,.q summary svg,.film-play{transition:none;}
-	.btn:hover,.film-play:hover{transform:none;}
+	.btn:hover{transform:none;}
+	.film-play:hover{transform:translate(-50%,-50%);} /* still centered, just no lift */
 }
 
 /* ---- Narrow ---- */
@@ -215,7 +217,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 @media (max-width:600px){
 	.film-box{border-radius:14px;}
 	.film-box video:focus-visible{border-radius:13px;}
-	.film-play{left:12px;bottom:12px;height:38px;gap:6px;padding:0 13px 0 10px;font-size:14px;}
+	.film-play{height:38px;gap:6px;padding:0 13px 0 10px;font-size:14px;}
 	.film-play svg{width:16px;height:16px;}
 	.film-play .lbl{display:none;} /* phones: just the play mark and the length; the button's label says the rest */
 }
