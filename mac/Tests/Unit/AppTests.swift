@@ -17,6 +17,7 @@ func appTests() {
     updateTests()
     updatePageTests()
     whatsNewTests()
+    whatsNewHeightTests()
     installTests()
     hoverTests()
     recoveryHintTests()
@@ -233,10 +234,11 @@ private func whatsNewTests() {
                                       after: "1.2", through: "1.3") == ["First"])
     let messy = UpdateCheck.whatsNewList([
         "not an entry", ["changes": ["no version"]], ["version": "1.x", "changes": ["bad version"]], ["version": "1.4", "changes": "not a list"],
-        ["version": "1.3", "changes": ["  Kept, trimmed  ", "", "Bad \u{202E}direction", "Bad\nbreak", String(repeating: "x", count: 301), 7, "Zero\u{200B}width"]],
+        ["version": "1.3", "changes": ["  Kept, trimmed  ", "", "Bad \u{202E}direction", "Bad\nbreak", String(repeating: "x", count: 301), 7, "Zero\u{200B}width",
+                                        "\u{034F}", "\u{3164}", "Hidden\u{034F}joiner", "Hangul\u{3164}filler"]],
         ["version": "1.2", "changes": [String(repeating: "y", count: 300)]],
     ] as [Any])
-    expect("AP-82", "a line that could mislead or is too long is left out (control, invisible or direction-changing characters, over 300 characters), and so is an entry that isn't a version with lines",
+    expect("AP-82", "a line that could mislead or is too long is left out (control, invisible or direction-changing characters, Unicode's draw-as-nothing ones of any kind included, over 300 characters), and so is an entry that isn't a version with lines",
            messy == [WhatsNew(version: "1.3", changes: ["Kept, trimmed"]), WhatsNew(version: "1.2", changes: [String(repeating: "y", count: 300)])]
                && UpdateCheck.whatsNewList("not a list").isEmpty && UpdateCheck.whatsNewList(nil).isEmpty)
     let file = json(#"{"version": "1.3", "build": "20270115.0900", "whatsNew": [{"version": "1.3", "changes": ["New"]}]}"#)
@@ -248,8 +250,20 @@ private func whatsNewTests() {
                == .newer(LatestVersion(version: "1.3", build: "20270115.0900", page: UpdateCheck.defaultPage, pageGiven: false)))
 }
 
+@MainActor
+private func whatsNewHeightTests() {
+    let long = String(repeating: "Encrypt files with your passkey. ", count: 9).trimmingCharacters(in: .whitespaces)
+    let kept = UpdateWindow.fitting(Array(repeating: long, count: 8))
+    let short = ["Short one.", "Short two.", "Short three."]
+    expect("AP-82", "the list stops before it would be taller than 240 points, so the window always fits on the screen, and keeps at least the newest line",
+           long.count <= 300 && kept.count >= 1 && kept.count < 8 && UpdateWindow.listHeight(kept) <= UpdateWindow.maxListHeight
+               && UpdateWindow.listHeight(Array(kept + [long])) > UpdateWindow.maxListHeight
+               && UpdateWindow.fitting(short) == short && UpdateWindow.fitting([long]) == [long] && UpdateWindow.fitting([]).isEmpty)
+}
+
 // MARK: Buttons and the pointer
 
+@MainActor
 private func hoverTests() {
     func button(_ title: String, isDefault: Bool = false) -> HoverButton {
         let b = HoverButton(title: title, target: nil, action: nil)

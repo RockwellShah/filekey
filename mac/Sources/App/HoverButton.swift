@@ -20,6 +20,8 @@ final class HoverButton: NSButton {
     override var keyEquivalent: String { didSet { refresh(again: true) } }
     override var title: String { didSet { refresh(again: true) } }
 
+    /// A new tracking area knows nothing of where the pointer was (the button may have moved out from under it, as
+    /// when a window grows around it), so the look is checked against where the pointer is now.
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         guard #available(macOS 26, *) else { return }
@@ -27,6 +29,7 @@ final class HoverButton: NSButton {
         let next = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self, userInfo: nil)
         addTrackingArea(next)
         area = next
+        recheck()
     }
 
     override func mouseEntered(with event: NSEvent) {

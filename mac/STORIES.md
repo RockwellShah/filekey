@@ -1554,7 +1554,7 @@ As someone whose FileKey can't replace itself, I can still get the new version s
 ### AP-82 What's new before installing
 As someone told a new version is ready, I can see what's new in it before I install so that I know what I'm getting.
 - Accept: Under "Version X is ready to install. You have Y." (or "ready to download") the update window lists "What's new": the lines filekey.app's latest.json gives (the Mac page's What's new lines) for every version newer than this copy, up to the one offered, newest first, each after a bullet, in the gray of the line above. A new build of this same version has none, and with none the window is as it always was.
-- Accept: At most 8 lines. A line over 300 characters, or with control, invisible or direction-changing characters, is left out, and so is an entry whose version isn't digits and dots; nothing there stops the check.
+- Accept: At most 8 lines, and the list stops before it would be taller than 240 points, keeping at least the newest line, so the window always fits on the screen (the Mac page has them all). A line over 300 characters, or with control, invisible or direction-changing characters, is left out, and so is an entry whose version isn't digits and dots; nothing there stops the check.
 - Tests: services: "with What's new lines listed, the update window shows those of every version newer than this one up to the one offered" | services: "the new version's What's new lines show before Install, and again in the window after FileKey reopens" | unit
 - Gaps: 1.2 and earlier can't show the list: their update window has no place for it, so updating from them shows it only after FileKey reopens (AP-83).
 
@@ -1562,7 +1562,8 @@ As someone told a new version is ready, I can see what's new in it before I inst
 As someone whose FileKey just updated, I can see what's new in the version I have now so that I find the new things, even coming from a version whose update window had no list.
 - Accept: The window after an update (AP-80) lists "What's new" too: the lines for every version after the one it replaced, up to this one. FileKey reads them from latest.json, asked for once more the way the check asks (AP-46), right after the Install the person chose, for 5 seconds at most; with no answer in time, the window shows without them.
 - Accept: Updated from 1.2 or earlier, which don't say which version they were, it lists only this version's own lines.
-- Tests: services: "the new version's What's new lines show before Install, and again in the window after FileKey reopens" | unit
+- Accept: If I choose Check for Updates before the lines come, they never replace that window (its answer says which version I have).
+- Tests: services: "the new version's What's new lines show before Install, and again in the window after FileKey reopens" | services: "a check chosen while the window after an update waits for its What's new lines keeps the window" | unit
 - Gaps: The test reads a local file, as the check does, never filekey.app; no answer in time isn't tried.
 
 ## The app: Contact Us

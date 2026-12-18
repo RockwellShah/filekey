@@ -510,6 +510,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("update-press", #selector(testUpdatePress(_:))),
             ("hover-button", #selector(testHoverButton(_:))),
             ("window-key", #selector(testWindowKey(_:))),
+            ("note-update", #selector(testNoteUpdate)),
         ]
         for (name, selector) in hooks {
             DistributedNotificationCenter.default().addObserver(self, selector: selector, name: NSNotification.Name("app.filekey.mac.test." + name), object: nil, suspensionBehavior: .deliverImmediately)
@@ -4074,9 +4075,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // The lines come from latest.json, asked for once more right after the Install the person chose, for 5
         // seconds at most; with no answer, the window shows without them.
         guard let url = updateURL else { return showUpdated(version: version, build: build, changes: []) }
+        // A check chosen meanwhile has the window, and its answer says which version this is: the lines never
+        // replace it, or what it went on to (an offer, an install).
+        let check = updateCheckID
         Task { [weak self] in
+            #if FILEKEY_TEST_HOOKS
+            // FKTestUpdateDelayMs: lines that take their time, so the suite can choose a check while they come.
+            let delay = UserDefaults.standard.integer(forKey: "FKTestUpdateDelayMs")
+            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000) }
+            #endif
             let list = await UpdateCheck.whatsNew(from: url, wait: 5)
-            self?.showUpdated(version: version, build: build, changes: UpdateCheck.changes(list, after: from, through: version))
+            guard let self else { return }
+            guard check == self.updateCheckID, self.updateTask == nil, self.installTask == nil else {
+                return self.event("update-notes skipped=busy")
+            }
+            self.showUpdated(version: version, build: build, changes: UpdateCheck.changes(list, after: from, through: version))
         }
     }
 
@@ -4339,6 +4352,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private static func hoverButtons(in view: NSView) -> [HoverButton] {
         (view as? HoverButton).map { [$0] } ?? view.subviews.flatMap { hoverButtons(in: $0) }
+    }
+
+    /// Tests/services.sh: the first launch's after-an-update step again (FKUpdatedTo and FKUpdatedFrom as the suite
+    /// sets them), so a check can be chosen while it waits for its What's new lines.
+    @objc private func testNoteUpdate() {
+        event("test-note-update")
+        let (version, build) = appVersion
+        noteUpdate(version: version, build: build)
     }
 
     /// Pictures of a window as it looks in front: the shown window with the title the notice carries takes the keyboard

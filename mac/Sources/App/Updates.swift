@@ -151,11 +151,13 @@ enum UpdateCheck {
     }
 
     /// A What's new line as it can be shown: trimmed, at most 300 characters, with no control, invisible or
-    /// direction-changing characters (so the file can't reorder what the person reads); nil for anything else.
+    /// direction-changing characters (so the file can't reorder what the person reads, or show a blank line); nil for
+    /// anything else. Invisible covers every character Unicode says to draw as nothing, whatever its category.
     static func showableLine(_ text: String) -> String? {
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty, line.count <= 300 else { return nil }
         for scalar in line.unicodeScalars {
+            if scalar.properties.isDefaultIgnorableCodePoint { return nil }
             switch scalar.properties.generalCategory {
             case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .surrogate, .unassigned: return nil
             default: continue
@@ -266,6 +268,9 @@ final class UpdateWindow: NSObject, NSWindowDelegate {
     private var column = NSStackView()
     /// Wide enough that "filekey.app doesn't list a version of FileKey for Mac yet." fits on one line.
     private static let width: CGFloat = 440
+    /// The What's new list is at most this tall, so the window always fits on a laptop's screen; the Mac page has
+    /// the rest.
+    static let maxListHeight: CGFloat = 240
     /// The space around the content, the same on every side (under the buttons too).
     private static let margin: CGFloat = 20
     private static let iconSize: CGFloat = 56
@@ -322,7 +327,7 @@ final class UpdateWindow: NSObject, NSWindowDelegate {
         root.addSubview(text)
         for v in [icon, headline, detail, newTitle, newList, buttons, text] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
         let m = Self.margin
-        let textWidth = Self.width - m - Self.iconSize - 14 - m
+        let textWidth = Self.textWidth
         // Wrapping labels work out their height for this width, not for whatever width they had before.
         headline.preferredMaxLayoutWidth = textWidth
         detail.preferredMaxLayoutWidth = textWidth
@@ -377,9 +382,10 @@ final class UpdateWindow: NSObject, NSWindowDelegate {
     private func show(headline text: String, detail more: String, changes: [String], primary first: (String, () -> Void)?, secondary second: (String, () -> Void)?, busy: Bool, takeKeyboard: Bool) {
         headline.stringValue = text
         detail.stringValue = more
-        newTitle.isHidden = changes.isEmpty
-        newList.isHidden = changes.isEmpty
-        newList.attributedStringValue = Self.bulleted(changes)
+        let lines = Self.fitting(changes)
+        newTitle.isHidden = lines.isEmpty
+        newList.isHidden = lines.isEmpty
+        newList.attributedStringValue = Self.bulleted(lines)
         primary.isHidden = first == nil
         primary.title = first?.0 ?? "OK"
         onPrimary = first?.1
@@ -398,6 +404,25 @@ final class UpdateWindow: NSObject, NSWindowDelegate {
         #if FILEKEY_TEST_HOOKS
         changed?()
         #endif
+    }
+
+    /// The width of the text beside the icon.
+    static var textWidth: CGFloat { width - margin - iconSize - 14 - margin }
+
+    /// As many of `changes` (newest first) as fit in maxListHeight, and always the first.
+    static func fitting(_ changes: [String]) -> [String] {
+        var kept: [String] = []
+        for line in changes {
+            if !kept.isEmpty && listHeight(kept + [line]) > maxListHeight { break }
+            kept.append(line)
+        }
+        return kept
+    }
+
+    /// How tall the list of `changes` is, laid out in the text's width.
+    static func listHeight(_ changes: [String]) -> CGFloat {
+        ceil(bulleted(changes).boundingRect(with: NSSize(width: textWidth, height: .greatestFiniteMagnitude),
+                                            options: [.usesLineFragmentOrigin, .usesFontLeading]).height)
     }
 
     /// The What's new lines, one paragraph each: a bullet, then the line, which wraps under itself rather than under

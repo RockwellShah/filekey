@@ -3411,6 +3411,23 @@ check '[ "$(new_of "$next_offer")" = "Next A / Next B" ] && [ "${next_offer##*| 
   "the new version's What's new lines show before Install, and again in the window after FileKey reopens, which leaves out the version it came from" \
   "offer=$next_offer notes=$notes up=$up"
 post_and_wait close-updates "test-close-updates open=yes"
+# A check chosen while the window after an update still waits for its What's new lines (here they take 2 seconds, and
+# so does the check): the lines, once in, never replace the check's window.
+defaults write "$BID" FKUpdatedTo "$NEW_BUILD"
+defaults write "$BID" FKUpdatedFrom "$app_version"
+defaults write "$BID" FKTestUpdateDelayMs -int 2000
+skips=$(events "update-notes skipped=busy"); answers=$(events "update-check result=")
+post_and_wait note-update "test-note-update"
+post_and_wait check-updates "update-check started"
+wait_for '[ "$(events "update-check result=")" -gt $answers ]' 8
+wait_for '[ "$(events "update-notes skipped=busy")" -gt $skips ]' 8; skipped=$?
+sleep 0.5
+raced=$(latest "update-window ")
+defaults delete "$BID" FKTestUpdateDelayMs
+check '[ $skipped = 0 ] && [ "${raced% | gap=*}" = "visible=yes | headline=FileKey is up to date | buttons=OK | spinner=no" ] && [ "${raced##*| detail=}" = "You have version $NEXT_VERSION (build $NEW_BUILD)." ]' \
+  "a check chosen while the window after an update waits for its What's new lines keeps the window: the lines, once in, don't replace it" \
+  "skipped=$skipped raced=$raced"
+post_and_wait close-updates "test-close-updates open=yes"
 defaults delete "$BID" FKTestUpdateURL
 
 echo "== privacy"
