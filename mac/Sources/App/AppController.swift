@@ -1836,7 +1836,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func chooseScreen(_ urls: [URL]) -> PasskeySetupWindow.Screen {
         .init(state: "choose", title: Self.setupTitle,
               headline: "Create a passkey to encrypt files",
-              detail: "FileKey uses a passkey instead of a password.",
+              detail: "",
               note: "If you've used FileKey before, use that passkey instead. A new one won't open your old files.",
               buttons: [.init(title: "Use Existing Passkey", choice: .existing, role: .leading),
                         .init(title: "Cancel", choice: .cancel, role: .cancel),
@@ -1848,7 +1848,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard passkeyReady else {
             return .init(state: "offer", title: Self.createTitle,
                          headline: "Create a passkey",
-                         detail: "FileKey uses a passkey instead of a password.",
+                         detail: "",
                          note: "If you've used FileKey before, you don't need a new one. Pick that passkey when you encrypt.",
                          buttons: [.init(title: "Cancel", choice: .cancel, role: .cancel),
                                    .init(title: "Create Passkey", choice: .create, role: .preferred)],
