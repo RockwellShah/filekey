@@ -111,35 +111,37 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       record("site layout: homepage at /, app at /web/, Mac download + update file at /mac/", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
-    // The Mac page's video, read from the page itself. It has to answer a Range request with a 206 of video/mp4
-    // (Safari plays nothing without one), with its index (moov) ahead of the media so playing starts at once,
-    // and its poster, the first thing on screen there, has to be a real image.
-    console.log("== Mac page video (staging) ==");
-    try {
-      const get = (p, o = {}) => fetch(STAGING + p, { signal: AbortSignal.timeout(30000), ...o });
-      const fails = [];
-      const macPage = await (await get("/mac/")).text();
-      const video = (macPage.match(/<video\b[^>]*>/) || [""])[0];
-      const src = (video.match(/\ssrc="([^"]+)"/) || [])[1], poster = (video.match(/\sposter="([^"]+)"/) || [])[1];
-      let detail = "";
-      if (!src || !poster) fails.push(`/mac/ has no video with a poster (${video.slice(0, 80) || "no <video>"})`);
-      else {
-        const head = await get(src, { headers: { Range: "bytes=0-63" } });
-        const type = head.headers.get("content-type") || "", range = head.headers.get("content-range") || "";
-        const b = Buffer.from(await head.arrayBuffer());
-        const total = Number((range.match(/\/(\d+)$/) || [])[1]);
-        const ftyp = b.length >= 8 ? b.readUInt32BE(0) : 0;
-        const next = b.length >= ftyp + 8 ? b.subarray(ftyp + 4, ftyp + 8).toString("latin1") : "";
-        if (head.status !== 206 || !type.startsWith("video/mp4") || !(total > 1e6)) fails.push(`${src}: ${head.status} ${type || "no type"} ${range || "no Content-Range"}`);
-        else if (b.subarray(4, 8).toString("latin1") !== "ftyp" || next !== "moov") fails.push(`${src}: index not up front (boxes ${b.subarray(4, 8).toString("latin1")}, ${next || "?"})`);
-        const img = await get(poster);
-        const itype = img.headers.get("content-type") || "", ibytes = (await img.arrayBuffer()).byteLength;
-        if (!img.ok || !itype.startsWith("image/") || ibytes < 10000) fails.push(`${poster}: ${img.status} ${itype || "no type"} ${ibytes} bytes`);
-        detail = `${src} ${total} bytes, poster ${ibytes} bytes`;
+    // The Mac page's video and the homepage's, each read from its page. Each has to answer a Range request with a
+    // 206 of video/mp4 (Safari plays nothing without one), with its index (moov) ahead of the media so playing
+    // starts at once, and its poster, the first thing on screen there, has to be a real image.
+    for (const [what, pagePath] of [["Mac page video", "/mac/"], ["Homepage video", "/"]]) {
+      console.log(`== ${what} (staging) ==`);
+      try {
+        const get = (p, o = {}) => fetch(STAGING + p, { signal: AbortSignal.timeout(30000), ...o });
+        const fails = [];
+        const page = await (await get(pagePath)).text();
+        const video = (page.match(/<video\b[^>]*>/) || [""])[0];
+        const src = (video.match(/\ssrc="([^"]+)"/) || [])[1], poster = (video.match(/\sposter="([^"]+)"/) || [])[1];
+        let detail = "";
+        if (!src || !poster) fails.push(`${pagePath} has no video with a poster (${video.slice(0, 80) || "no <video>"})`);
+        else {
+          const head = await get(src, { headers: { Range: "bytes=0-63" } });
+          const type = head.headers.get("content-type") || "", range = head.headers.get("content-range") || "";
+          const b = Buffer.from(await head.arrayBuffer());
+          const total = Number((range.match(/\/(\d+)$/) || [])[1]);
+          const ftyp = b.length >= 8 ? b.readUInt32BE(0) : 0;
+          const next = b.length >= ftyp + 8 ? b.subarray(ftyp + 4, ftyp + 8).toString("latin1") : "";
+          if (head.status !== 206 || !type.startsWith("video/mp4") || !(total > 1e6)) fails.push(`${src}: ${head.status} ${type || "no type"} ${range || "no Content-Range"}`);
+          else if (b.subarray(4, 8).toString("latin1") !== "ftyp" || next !== "moov") fails.push(`${src}: index not up front (boxes ${b.subarray(4, 8).toString("latin1")}, ${next || "?"})`);
+          const img = await get(poster);
+          const itype = img.headers.get("content-type") || "", ibytes = (await img.arrayBuffer()).byteLength;
+          if (!img.ok || !itype.startsWith("image/") || ibytes < 10000) fails.push(`${poster}: ${img.status} ${itype || "no type"} ${ibytes} bytes`);
+          detail = `${src} ${total} bytes, poster ${ibytes} bytes`;
+        }
+        record(`${what}: range requests, index up front, poster`, true, fails.length === 0, fails.join("; ") || detail);
+      } catch (e) {
+        record(`${what}: range requests, index up front, poster`, true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
       }
-      record("Mac page video: range requests, index up front, poster", true, fails.length === 0, fails.join("; ") || detail);
-    } catch (e) {
-      record("Mac page video: range requests, index up front, poster", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
     // The scripts must revalidate on every load, so a deploy reaches returning visitors at once instead of
@@ -308,6 +310,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     "static assets served (icons + og card)",
     "site layout: homepage at /, app at /web/, Mac download + update file at /mac/",
     "Mac page video: range requests, index up front, poster",
+    "Homepage video: range requests, index up front, poster",
     "scripts revalidate on every load (Cache-Control: no-cache)",
     "staging self round-trip: small",
     "staging self round-trip: empty file",

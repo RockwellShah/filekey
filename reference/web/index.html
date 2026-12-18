@@ -43,7 +43,7 @@
 	color-scheme:light;
 	--bg:#ffffff; --ink:#0d0d0d; --text:#000000a8; --muted:#0000008a; --faint:#0000003a;
 	--accent:#1377F9; --accent-hover:#0e63d6; --link:#1377F9; --link-hover:#4d9bff;
-	--border:#0000001a; --border-strong:#0000001f; --surface:#f4f4f4; --card:#ffffff;
+	--border:#0000001a; --border-strong:#0000001f; --surface:#f4f4f4; --card:#ffffff; --tile:0 1px 2px #0000001a,0 12px 32px #00000017;
 	--soft:#1377f91a; --ring:#1377f921; --ant:#1377f980; --lift:#1377f914; --edge:#1377f94d;
 	--ghost:#ffffff; --ghost-hover:#f4f4f4; --ghost-shadow:#00000012; --tint:#eaf2fe; --glass:#ffffffcc; --raise:#ffffff; --pop:0 10px 28px #0000001c,0 1px 3px #00000012; --pop-sm:0 1px 3px #0000001f;
 }
@@ -52,7 +52,7 @@
 		color-scheme:dark;
 		--bg:#0c0c0e; --ink:#f2f2f5; --text:#ffffffa6; --muted:#ffffff73; --faint:#ffffff3a;
 		--link:#4d9bff; --link-hover:#7db4ff;
-		--border:#ffffff1f; --border-strong:#ffffff2b; --surface:#1f1f23; --card:#161618;
+		--border:#ffffff1f; --border-strong:#ffffff2b; --surface:#1f1f23; --card:#161618; --tile:0 1px 2px #00000080,0 12px 32px #00000066;
 		--soft:#1377f933; --ring:#1377f92e; --ant:#4d9bff99; --lift:#1377f924; --edge:#1377f966;
 		--ghost:#1f1f23; --ghost-hover:#26262a; --ghost-shadow:#00000066; --tint:#16263f; --glass:#0c0c0ecc; --raise:#2a2a2f; --pop:0 10px 28px #00000080,0 1px 3px #00000059; --pop-sm:0 1px 3px #00000066;
 	}
@@ -61,7 +61,7 @@
 	color-scheme:dark;
 	--bg:#0c0c0e; --ink:#f2f2f5; --text:#ffffffa6; --muted:#ffffff73; --faint:#ffffff3a;
 	--link:#4d9bff; --link-hover:#7db4ff;
-	--border:#ffffff1f; --border-strong:#ffffff2b; --surface:#1f1f23; --card:#161618;
+	--border:#ffffff1f; --border-strong:#ffffff2b; --surface:#1f1f23; --card:#161618; --tile:0 1px 2px #00000080,0 12px 32px #00000066;
 	--soft:#1377f933; --ring:#1377f92e; --ant:#4d9bff99; --lift:#1377f924; --edge:#1377f966;
 	--ghost:#1f1f23; --ghost-hover:#26262a; --ghost-shadow:#00000066; --tint:#16263f; --glass:#0c0c0ecc; --raise:#2a2a2f; --pop:0 10px 28px #00000080,0 1px 3px #00000059; --pop-sm:0 1px 3px #00000066;
 }
@@ -117,52 +117,19 @@ button.pill{border:0;font-family:inherit;line-height:inherit;cursor:pointer;}
 .hero-btns{margin-top:clamp(30px,5vh,42px);display:flex;flex-wrap:wrap;justify-content:center;gap:10px;}
 .hint{margin:16px auto 0;font-size:14px;color:var(--text);}
 
-/* ---- Ways in: your passkey feeds every FileKey app, drawn with the app's marching-ants line (2px, "3 6").
-        Two columns on wide screens, held to a narrower column so the cards keep their shape; a chain (key, then
-        each app in turn) on narrow ones. ---- */
-.tree{max-width:880px;scroll-margin-top:88px;margin-top:clamp(64px,10vh,112px);--gap:20px;--col:calc((100% - var(--gap)) / 2);}
-.key{display:flex;align-items:center;gap:9px;width:max-content;margin:0 auto;padding:9px 17px 9px 13px;border:1px solid var(--border);border-radius:999px;background:var(--card);box-shadow:0 0 0 5px var(--ring);font-size:14px;font-weight:500;}
-.key svg{width:18px;height:18px;color:var(--accent);}
-.rail,.drop{display:block;height:30px;overflow:visible;}
-.rail{width:calc(100% - var(--col));margin:5px 0 0 calc(var(--col) / 2);}
-.drop{width:100%;flex:none;}
-.ant{stroke:var(--ant);stroke-width:2;stroke-dasharray:3 6;stroke-linecap:round;transition:stroke .2s ease;}
-.tools{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);}
-.tool{display:flex;flex-direction:column;}
-.tool:hover .ant{stroke:var(--accent);}
-.card{flex:1;display:flex;flex-direction:column;padding:10px;border:1px solid var(--border);border-radius:18px;background:var(--card);transition:border-color .15s ease;}
-.tool:hover .card{border-color:var(--edge);}
-.card-body{flex:1;display:flex;flex-direction:column;padding:18px 14px 6px;}
-.card h3{margin:0;font-size:21px;line-height:1.2;font-weight:600;letter-spacing:-.02em;}
-.card p{margin:8px 0 22px;font-size:15px;line-height:1.55;color:var(--text);text-wrap:pretty;}
-.go{margin-top:auto;padding-top:16px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;border-top:1px solid var(--border);}
-.btn-sm{padding:9px 14px;border-radius:9px;font-size:14px;}
-
-/* Card pictures: CSS-drawn, decorative, theme-aware. One per way in. */
-.vis{position:relative;height:172px;border-radius:12px;background:var(--surface);overflow:hidden;display:flex;align-items:center;justify-content:center;}
-/* Desktop: a file picked in the file manager, and its right-click menu ending in Encrypt with FileKey. */
-.fi{display:flex;flex-direction:column;align-items:center;gap:7px;margin-right:16px;transform:translateY(-20px);}
-.fi-doc{width:40px;height:50px;display:block;filter:drop-shadow(0 1px 2px #0000001a);}
-.fi-doc .pg{fill:var(--raise);stroke:var(--border-strong);}
-.fi-doc .fold{fill:none;stroke:var(--border-strong);}
-.fi-doc .tx{stroke:var(--faint);stroke-width:2;stroke-linecap:round;}
-.fi-name{padding:2px 6px;border-radius:4px;background:var(--accent);color:#fff;font-size:11px;font-weight:500;line-height:1.3;}
-.cm{list-style:none;margin:0;padding:5px;width:162px;border-radius:9px;background:var(--raise);box-shadow:var(--pop);font-size:12px;line-height:1.2;color:var(--ink);text-align:left;transform:translateY(14px);}
-.cm li{padding:5px 9px;border-radius:5px;white-space:nowrap;}
-.cm .sep{height:1px;margin:4px 8px;padding:0;border-radius:0;background:var(--border);}
-.cm .on{display:flex;align-items:center;gap:7px;background:var(--accent);color:#fff;font-weight:500;}
-.cm .on svg{width:9px;height:11px;flex:none;}
-/* Web: a browser window on filekey.app with the app's drop bar. */
-.bw{width:80%;max-width:250px;border-radius:10px;background:var(--raise);box-shadow:var(--pop);overflow:hidden;transform:translateY(10px);}
-.bw-bar{display:flex;align-items:center;gap:5px;padding:7px 9px;border-bottom:1px solid var(--border);}
-.bw-bar i{width:7px;height:7px;border-radius:50%;background:var(--border-strong);}
-.bw-url{flex:1;margin-left:6px;padding:3px 8px;border-radius:5px;background:var(--surface);font-size:10.5px;line-height:1.3;color:var(--text);text-align:center;}
-.bw-body{padding:10px;}
-.bw-zone{position:relative;display:flex;flex-direction:column;align-items:center;gap:7px;padding:15px 8px 14px;border-radius:8px;background:var(--tint);font-size:11px;font-weight:600;line-height:1.2;}
-.bw-ic{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;background:var(--raise);color:var(--accent);box-shadow:var(--pop-sm);}
-.bw-ic svg{width:9px;height:11px;}
-.ants{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;}
-.ants rect{x:.75px;y:.75px;width:calc(100% - 1.5px);height:calc(100% - 1.5px);rx:7.5px;fill:none;stroke:var(--ant);stroke-width:1.5;stroke-dasharray:2 4;stroke-linecap:round;}
+/* ---- The film: the Mac page's video block (mac/index.html), with the Mac video's poster, since both films show
+        that same right-click moment. Nothing loads until it's played. /blog.js puts the Watch button in the middle
+        (so a laptop's first screen shows it) in place of the native controls, which come back once it plays. ---- */
+.film{max-width:1008px;margin-top:clamp(48px,8vh,80px);}
+.film-box{position:relative;aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:#fff;border:1px solid var(--border);box-shadow:var(--tile);}
+.film-box video{display:block;width:100%;height:100%;object-fit:cover;background:#fff;}
+.film-box video:focus-visible{outline-offset:-3px;border-radius:17px;} /* the frame clips anything drawn outside it */
+.film-play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:8px;height:44px;padding:0 18px 0 14px;border:0;border-radius:999px;background:#0d0d0dcc;color:#fff;font:600 15px/1 'Inter',system-ui,sans-serif;letter-spacing:-.01em;cursor:pointer;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 6px 20px #00000029;transition:transform .15s ease,background .15s ease;}
+.film-play:hover{transform:translate(-50%,calc(-50% - 1px));background:#0d0d0de6;}
+.film-play:focus-visible{border-radius:999px;}
+.film-play svg{width:18px;height:18px;flex:none;fill:currentColor;}
+.film-play .len{font-weight:500;color:#ffffffa6;font-variant-numeric:tabular-nums;}
+.film-play[hidden],.film-box.playing .film-play{display:none;}
 
 /* ---- Proof: one outside voice, set like a heading, on an edge-to-edge band of the drop-bar tint
         (letlena.com's testimonial bar, in our blue). The star count lives in the nav. ---- */
@@ -212,7 +179,6 @@ a.dl-opt:hover{background:var(--surface);}
 .dl-opt svg{width:15px;height:15px;flex:none;color:var(--accent);}
 .dl-opt.is-soon{color:var(--muted);cursor:default;}
 .soon{flex:none;padding:3px 8px;border-radius:999px;background:var(--surface);color:var(--muted);font-size:11.5px;font-weight:600;font-style:normal;line-height:1.2;}
-.go-soon{font-size:13.5px;color:var(--muted);}
 
 /* ---- Keep in touch: a panel in the app's drop-bar tint, the button pair stacked beside the copy. ---- */
 .touch{margin-top:clamp(96px,16vh,176px);}
@@ -249,27 +215,21 @@ a.dl-opt:hover{background:var(--surface);}
 
 
 
-/* ---- Motion: a quiet rise on load + the marching ants. Both off under reduced motion.
+/* ---- Motion: a quiet rise on load, off under reduced motion.
         The rise animates FROM hidden (backwards fill), so the resting state is the plain visible
         one: if the animation never runs, nothing is left invisible. ---- */
 @media (prefers-reduced-motion:no-preference){
 	.rise{animation:rise .8s cubic-bezier(.2,.7,.2,1) backwards;animation-delay:calc(var(--i,0) * 80ms);}
-	.ant{animation:march .6s linear infinite;}
-	.ants rect{animation:march6 .5s linear infinite;}
 }
 @keyframes rise{from{opacity:0;transform:translateY(12px);}}
-@keyframes march{to{stroke-dashoffset:-9;}}
-@keyframes march6{to{stroke-dashoffset:-6;}}
 @media (prefers-reduced-motion:reduce){
-	.btn,.skip,.card,.ant,.q summary svg,.dl-pick summary svg{transition:none;}
+	.btn,.skip,.film-play,.q summary svg,.dl-pick summary svg{transition:none;}
 	.btn:hover{transform:none;}
+	.film-play:hover{transform:translate(-50%,-50%);} /* still centered, just no lift */
 }
 
 /* ---- Narrow ---- */
 @media (max-width:880px){
-	.rail{display:none;}
-	.tools{grid-template-columns:minmax(0,1fr);gap:0;max-width:520px;margin:0 auto;}
-	.tool:first-child .drop{margin-top:5px;}
 	.promises{grid-template-columns:minmax(0,1fr);gap:28px;}
 	.faq{grid-template-columns:minmax(0,1fr);gap:24px;}
 	.touch-card{grid-template-columns:minmax(0,1fr);}
@@ -289,6 +249,13 @@ a.dl-opt:hover{background:var(--surface);}
 	.plist li{grid-template-columns:38px minmax(0,1fr);padding:22px 0;}
 	.touch-card{padding:28px 22px;border-radius:16px;}
 }
+@media (max-width:600px){
+	.film-box{border-radius:14px;}
+	.film-box video:focus-visible{border-radius:13px;}
+	.film-play{height:38px;gap:6px;padding:0 13px 0 10px;font-size:14px;}
+	.film-play svg{width:16px;height:16px;}
+	.film-play .lbl{display:none;} /* phones: just the play mark and the length; the button's label says the rest */
+}
 </style>
 </head>
 <body>
@@ -302,7 +269,7 @@ a.dl-opt:hover{background:var(--surface);}
 		<!-- Vercel's build fills in the star count (web/build-stars.ts), so visitors never contact GitHub. The number here shows only if GitHub can't be reached during a build. -->
 		<a class="gh" href="https://github.com/RockwellShah/filekey" target="_blank" rel="noopener noreferrer" aria-label="FileKey on GitHub, 483 stars"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg><span class="gh-sep" aria-hidden="true"></span><svg class="gh-star" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.7.8-4.9 4.6 1.3 6.6L12 17.3l-6 3.3 1.3-6.6-4.9-4.6 6.7-.8z"/></svg><span class="gh-n">483</span></a>
 		<button class="theme-btn" type="button" id="themeBtn" aria-label="Switch theme"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg></button>
-		<a class="pill" href="#get">Get Started</a>
+		<a class="pill" href="#top">Get Started</a>
 	</nav>
 </div></header>
 
@@ -327,46 +294,13 @@ a.dl-opt:hover{background:var(--surface);}
 	<p class="hint rise" style="--i:2">Free and open source.</p>
 </section>
 
-<section class="tree wrap" id="get" aria-labelledby="get-h">
-	<h2 class="vh" id="get-h">Ways to use FileKey</h2>
-	<p class="key rise" style="--i:3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12C2 6.5 6.5 2 12 2a10 10 0 0 1 8 4"/><path d="M5 19.5C5.5 18 6 15 6 12c0-.7.12-1.37.34-2"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M9 6.8a6 6 0 0 1 9 5.2c0 .47 0 1.17-.02 2"/></svg>Your passkey</p>
-	<div class="rise" style="--i:4"><svg class="rail" aria-hidden="true" focusable="false"><line class="ant" x1="50%" y1="0" x2="50%" y2="100%"/><line class="ant" x1="50%" y1="100%" x2="0" y2="100%"/><line class="ant" x1="50%" y1="100%" x2="100%" y2="100%"/></svg></div>
-	<ul class="tools">
-
-		<li class="tool rise" style="--i:5">
-			<svg class="drop" aria-hidden="true" focusable="false"><line class="ant" x1="50%" y1="0" x2="50%" y2="100%"/></svg>
-			<article class="card">
-				<div class="vis" aria-hidden="true">
-					<div class="fi"><svg class="fi-doc" viewBox="0 0 40 50"><path class="pg" d="M4 .5h22.5L39.5 13.5V46a3.5 3.5 0 0 1-3.5 3.5H4A3.5 3.5 0 0 1 .5 46V4A3.5 3.5 0 0 1 4 .5z"/><path class="fold" d="M26.5.5V10a3.5 3.5 0 0 0 3.5 3.5h9.5"/><path class="tx" d="M8 23h22M8 29h22M8 35h14"/></svg><span class="fi-name">lease.pdf</span></div>
-					<ul class="cm"><li>Open</li><li>Get Info</li><li>Rename</li><li class="sep"></li><li class="on"><svg viewBox="0 0 13 16" fill="currentColor" aria-hidden="true"><path d="M10.4867 6.88902V4.77531C10.4867 2.64104 8.7493 0.903607 6.61503 0.903607C4.48076 0.903607 2.74332 2.64104 2.74332 4.77531V6.88902C1.61932 7.29072 0.807471 8.35423 0.807471 9.61495V12.5187C0.807471 14.1194 2.11053 15.4225 3.71125 15.4225H9.51881C11.1195 15.4225 12.4226 14.1194 12.4226 12.5187V9.61495C12.4226 8.35423 11.6107 7.29072 10.4867 6.88902ZM4.67918 4.77531C4.67918 3.70818 5.5479 2.83946 6.61503 2.83946C7.68217 2.83946 8.55088 3.70818 8.55088 4.77531V6.71117H4.67918V4.77531ZM10.4867 12.5187C10.4867 13.0523 10.0524 13.4867 9.51881 13.4867H3.71125C3.17767 13.4867 2.74332 13.0523 2.74332 12.5187V9.61495C2.74332 9.08137 3.17767 8.64702 3.71125 8.64702H9.51881C10.0524 8.64702 10.4867 9.08137 10.4867 9.61495V12.5187Z"/></svg>Encrypt with FileKey</li></ul>
-				</div>
-				<div class="card-body">
-					<h3>Desktop</h3>
-					<p>Encrypt and decrypt files with Touch ID, Windows Hello, or your security key.</p>
-					<div class="go"><a class="btn btn-primary btn-sm" href="/mac/FileKey.dmg" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Mac</a><span class="go-soon">Windows and Linux coming soon</span></div>
-				</div>
-			</article>
-		</li>
-
-		<li class="tool rise" style="--i:6">
-			<svg class="drop" aria-hidden="true" focusable="false"><line class="ant" x1="50%" y1="0" x2="50%" y2="100%"/></svg>
-			<article class="card">
-				<div class="vis" aria-hidden="true">
-					<div class="bw">
-						<div class="bw-bar"><i></i><i></i><i></i><span class="bw-url">filekey.app</span></div>
-						<div class="bw-body"><div class="bw-zone"><svg class="ants" focusable="false"><rect/></svg><span class="bw-ic"><svg viewBox="0 0 13 16" fill="currentColor" aria-hidden="true"><path d="M10.4867 6.88902V4.77531C10.4867 2.64104 8.7493 0.903607 6.61503 0.903607C4.48076 0.903607 2.74332 2.64104 2.74332 4.77531V6.88902C1.61932 7.29072 0.807471 8.35423 0.807471 9.61495V12.5187C0.807471 14.1194 2.11053 15.4225 3.71125 15.4225H9.51881C11.1195 15.4225 12.4226 14.1194 12.4226 12.5187V9.61495C12.4226 8.35423 11.6107 7.29072 10.4867 6.88902ZM4.67918 4.77531C4.67918 3.70818 5.5479 2.83946 6.61503 2.83946C7.68217 2.83946 8.55088 3.70818 8.55088 4.77531V6.71117H4.67918V4.77531ZM10.4867 12.5187C10.4867 13.0523 10.0524 13.4867 9.51881 13.4867H3.71125C3.17767 13.4867 2.74332 13.0523 2.74332 12.5187V9.61495C2.74332 9.08137 3.17767 8.64702 3.71125 8.64702H9.51881C10.0524 8.64702 10.4867 9.08137 10.4867 9.61495V12.5187Z"/></svg></span>Drop files here</div></div>
-					</div>
-				</div>
-				<div class="card-body">
-					<h3>Web &amp; Mobile</h3>
-					<p>Nothing to install. Encrypt or decrypt files right from your browser. Works offline.</p>
-					<div class="go"><a class="btn btn-primary btn-sm" href="/web/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>Use in Browser</a></div>
-				</div>
-			</article>
-		</li>
-
-	</ul>
-</section>
+<div class="film wrap rise" style="--i:3">
+	<div class="film-box">
+		<!-- ?v= changes whenever video.mp4 does: browsers and Cloudflare keep the file for 4 h, this page for none -->
+		<video src="/video.mp4?v=1" poster="/mac/video-poster.jpg" preload="none" playsinline controls aria-label="How FileKey works"></video>
+		<button class="film-play" type="button" hidden aria-label="Watch the video, 39 seconds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z"/></svg><span class="lbl">Watch the video</span><span class="len">0:39</span></button>
+	</div>
+</div>
 
 <!-- Source: korben.info review (7 May 2025), translated from French. -->
 <section class="proof" aria-label="What people say">
