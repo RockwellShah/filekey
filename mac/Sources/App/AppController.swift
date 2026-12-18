@@ -508,6 +508,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("choose-answer", #selector(testChooseAnswer(_:))),
             ("website", #selector(testWebsite)),
             ("update-press", #selector(testUpdatePress(_:))),
+            ("hover-button", #selector(testHoverButton(_:))),
+            ("window-key", #selector(testWindowKey(_:))),
         ]
         for (name, selector) in hooks {
             DistributedNotificationCenter.default().addObserver(self, selector: selector, name: NSNotification.Name("app.filekey.mac.test." + name), object: nil, suspensionBehavior: .deliverImmediately)
@@ -4318,6 +4320,34 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func testUpdatePress(_ note: Notification) {
         let title = note.object as? String ?? ""
         event("test-update-press pressed=\(updateWindow.testPress(title) ? "yes" : "no")")
+    }
+
+    /// Pictures of the buttons' shade: the pointer comes over the shown button with the title the notice carries, and
+    /// so off every other, as far as the buttons know (the real pointer doesn't move).
+    @objc private func testHoverButton(_ note: Notification) {
+        let title = note.object as? String ?? ""
+        var found: HoverButton?
+        for view in NSApp.windows.filter(\.isVisible).compactMap(\.contentView) {
+            for button in Self.hoverButtons(in: view) {
+                let over = found == nil && button.title == title && !button.isHiddenOrHasHiddenAncestor
+                if over { found = button }
+                button.pointer(over: over)
+            }
+        }
+        event("test-hover-button found=\(found == nil ? "no" : "yes") look=\(found?.look ?? "none")")
+    }
+
+    private static func hoverButtons(in view: NSView) -> [HoverButton] {
+        (view as? HoverButton).map { [$0] } ?? view.subviews.flatMap { hoverButtons(in: $0) }
+    }
+
+    /// Pictures of a window as it looks in front: the shown window with the title the notice carries takes the keyboard
+    /// (a window that came up while FileKey wasn't the app in front doesn't, even once FileKey is).
+    @objc private func testWindowKey(_ note: Notification) {
+        let title = note.object as? String ?? ""
+        let window = NSApp.windows.first { $0.isVisible && $0.title == title }
+        window?.makeKeyAndOrderFront(nil)
+        event("test-window-key found=\(window == nil ? "no" : "yes") key=\(window?.isKeyWindow == true ? "yes" : "no")")
     }
 
     /// Tests/services.sh: the email Contact Us would start, without starting it.

@@ -18,6 +18,7 @@ func appTests() {
     updatePageTests()
     whatsNewTests()
     installTests()
+    hoverTests()
     recoveryHintTests()
     recoveryDotsTests()
     recoveryClipboardTests()
@@ -245,6 +246,49 @@ private func whatsNewTests() {
                == .newer(LatestVersion(version: "1.3", build: "20270115.0900", page: UpdateCheck.defaultPage, pageGiven: false, whatsNew: [WhatsNew(version: "1.3", changes: ["New"])]))
                && UpdateCheck.judge(odd, currentBuild: "20261215.0808")
                == .newer(LatestVersion(version: "1.3", build: "20270115.0900", page: UpdateCheck.defaultPage, pageGiven: false)))
+}
+
+// MARK: Buttons and the pointer
+
+private func hoverTests() {
+    func button(_ title: String, isDefault: Bool = false) -> HoverButton {
+        let b = HoverButton(title: title, target: nil, action: nil)
+        if isDefault { b.keyEquivalent = "\r" }
+        return b
+    }
+    func inLabelColor(_ b: NSButton) -> Bool {
+        b.attributedTitle.length > 0 && (b.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor) == NSColor.labelColor
+    }
+    let gray = button("Not Now"), accent = button("Install", isDefault: true)
+    expect("AP-84", "FileKey's buttons are ones that answer the pointer, plain until it comes over them",
+           type(of: gray) == HoverButton.self && gray.look == "plain" && !gray.pointerOver && gray.bezelColor == nil)
+    guard #available(macOS 26, *) else {
+        gray.pointer(over: true)
+        expect("AP-84", "...on macOS 15 they keep macOS's own look", gray.look == "plain" && gray.bezelColor == nil)
+        return
+    }
+    gray.pointer(over: true)
+    accent.pointer(over: true)
+    expect("AP-84", "on macOS 26, with the pointer over it, a button takes a shade: the default one a darker accent color, its title still white, any other a darker gray with its title in the usual text color",
+           gray.look == "gray" && gray.bezelColor != nil && inLabelColor(gray) && gray.title == "Not Now"
+               && accent.look == "accent" && accent.bezelColor != nil && !inLabelColor(accent) && accent.title == "Install")
+    gray.pointer(over: false)
+    accent.pointer(over: false)
+    expect("AP-84", "...and its own look again once the pointer leaves",
+           gray.look == "plain" && gray.bezelColor == nil && gray.attributedTitle == button("Not Now").attributedTitle
+               && accent.look == "plain" && accent.bezelColor == nil && accent.attributedTitle == button("Install", isDefault: true).attributedTitle)
+    let later = button("Continue")
+    later.isEnabled = false
+    later.pointer(over: true)
+    let stayedPlain = later.look == "plain" && later.bezelColor == nil
+    later.isEnabled = true
+    expect("AP-84", "a button that can't be pressed takes no shade, and takes it once it can be, with the pointer still over it",
+           stayedPlain && later.look == "gray")
+    later.title = "Try Again"
+    let retitled = later.look == "gray" && inLabelColor(later) && later.title == "Try Again"
+    later.keyEquivalent = "\r"
+    expect("AP-84", "...a new title keeps the shade, in the usual text color, and becoming the default button changes it to the accent one",
+           retitled && later.look == "accent" && !inLabelColor(later))
 }
 
 // MARK: Install

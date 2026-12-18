@@ -255,8 +255,8 @@ final class UpdateWindow: NSObject, NSWindowDelegate {
     private let newTitle = NSTextField(labelWithString: "What's new")
     private let newList = NSTextField(wrappingLabelWithString: "")
     private let spinner = NSProgressIndicator()
-    private let primary = NSButton(title: "OK", target: nil, action: nil)
-    private let secondary = NSButton(title: "Cancel", target: nil, action: nil)
+    private let primary = HoverButton(title: "OK", target: nil, action: nil)
+    private let secondary = HoverButton(title: "Cancel", target: nil, action: nil)
     private var onPrimary: (() -> Void)?
     private var onSecondary: (() -> Void)?
     /// What closing the window by its close button means: the same as the secondary button, or, with only

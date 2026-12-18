@@ -1447,6 +1447,15 @@ As someone who already started something in FileKey's first second, I can carry 
 - Tests: services: "a first launch where something of FileKey's began first (Encrypt Files… picked at once) shows no welcome window, then or later"
 - Gaps: Only a chooser is tried; the other kinds of busy (a request, a sheet, a recovery code step, a window of FileKey's) aren't.
 
+## The app: Buttons
+
+### AP-84 Buttons answer the pointer
+As someone moving the pointer over a FileKey window, I can see which button I'm on so that the window feels alive and I know what a click will press.
+- Accept: On macOS 26, a button in any of FileKey's windows turns a shade darker (lighter in dark mode) while the pointer is over it, and pressing it goes a shade further, so a press still shows: the default button a darker accent color, its title still white, any other a darker gray with its title in the usual text color. It's its own look again once the pointer leaves, its window hides, or FileKey isn't the app in front.
+- Accept: A button that can't be pressed takes no shade. On macOS 15 buttons keep macOS's own look.
+- Tests: unit | checklist: 18
+- Gaps: The suites set the pointer's coming and going as the pointer would; a real pointer, and how the shade looks, are checked by eye (checklist 18), and macOS 15 isn't tried.
+
 ## The app: Check for Updates
 
 ### AP-46 Only when asked, and only from filekey.app
