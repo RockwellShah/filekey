@@ -1451,7 +1451,7 @@ As someone who already started something in FileKey's first second, I can carry 
 
 ### AP-46 Only when asked, and only from filekey.app
 As someone who wants to know if there's a newer FileKey, I can choose Check for Updates… so that it asks filekey.app, and only then.
-- Accept: It runs only when chosen from the menu, never on its own. Nothing is downloaded unless I then choose Install (AP-76).
+- Accept: It runs only when chosen from the menu, never on its own. Nothing is downloaded unless I then choose Install (AP-76). After an Install, the new version asks for the same file once more, the same way, for its What's new lines (AP-83).
 - Accept: It asks https://filekey.app/mac/latest.json once, with no cookies, no cache and the user agent "FileKey"; it follows redirects only within filekey.app, reads at most 64 KiB and gives up after 15 seconds.
 - Accept: The test build asks nothing online: it reads only a local file named with FKTestUpdateURL, and with none it says "This test build checks only a local file, named with FKTestUpdateURL."
 - Accept: Each answer is also a line in the Logs window: "FileKey 0.1.0 (build …) is up to date.", "FileKey 0.2.0 (build …) is available. You have 0.1.0 (build …)." or "Couldn't check for updates: " and the reason.
@@ -1471,6 +1471,7 @@ As someone who has an older build, I can find out a newer one is ready and get i
 - Accept: "A new version is available", with Install and Not Now and "Version 0.2.0 is ready to install. You have 0.1.0." when FileKey can install it itself (AP-76), otherwise Download and Not Now and "Version 0.2.0 is ready to download. You have 0.1.0." (AP-81); "Build B is ready to install (or download). You have build Y." when only the build differs.
 - Accept: Download opens the download page in the browser: the file's url when it's https on filekey.app or one of its subdomains, otherwise https://filekey.app/mac/.
 - Accept: Builds (yyyymmdd.hhmm) are what's compared, not versions.
+- Accept: Under the line that says which version is ready, the window lists what's new in it (AP-82).
 - Tests: services: "a newer build with no SHA-256 listed for its .dmg: the window offers Download and Not Now, and a download page that isn't on filekey.app is ignored" | services: "with the .dmg's SHA-256 listed, the update window offers Install and Not Now" | unit
 - Gaps: Download opening the page isn't checked (the test build opens nothing).
 
@@ -1528,7 +1529,7 @@ As someone who changed my mind, I can cancel an install so that nothing changes.
 
 ### AP-80 After an update
 As someone whose FileKey just updated, I can see that it worked so that I know which version I have now.
-- Accept: The first launch after Install shows "FileKey is up to date" and "You now have version X (build B).", with OK, and the Logs window says "FileKey was updated to X (build B)."
+- Accept: The first launch after Install shows "FileKey is up to date" and "You now have version X (build B).", with what's new in it (AP-83) and OK, and the Logs window says "FileKey was updated to X (build B)."
 - Accept: The old copy, which the swap leaves in the temp folder, goes with that folder before FileKey quits (macOS lets only the app that made the folder into it, and the new version may not count as that app), and comes off macOS's list of apps before the new version opens if it's still there.
 - Tests: services: "...says it's up to date, with the version and build it is now, and the old copy is gone, with the temp folder the swap left it in"
 - Gaps: That macOS forgot the old copy isn't checked, nor a first launch of a build other than the one installed (it says nothing).
@@ -1540,6 +1541,20 @@ As someone whose FileKey can't replace itself, I can still get the new version s
 - Accept: A failed install offers Download too (AP-77), and so does one where FileKey couldn't put the new version in its place: "FileKey couldn't replace itself. Download the new version from filekey.app instead."
 - Tests: services: "with no SHA-256 listed, the window offers Download instead of Install" | services: "from a folder macOS asks about before an app changes anything there (Desktop, Documents, Downloads, cloud storage), the update window offers Download, not Install" | unit
 - Gaps: In the app, the missing SHA-256 is tried, and a folder macOS asks about only when the repository is in one (on the Mac these tests are written on, it's in Documents); the other reasons are unit checks (UpdateInstall.placementProblem and blocker), and of the Logs lines only the one about moving FileKey is read back.
+
+### AP-82 What's new before installing
+As someone told a new version is ready, I can see what's new in it before I install so that I know what I'm getting.
+- Accept: Under "Version X is ready to install. You have Y." (or "ready to download") the update window lists "What's new": the lines filekey.app's latest.json gives (the Mac page's What's new lines) for every version newer than this copy, up to the one offered, newest first, each after a bullet, in the gray of the line above. A new build of this same version has none, and with none the window is as it always was.
+- Accept: At most 8 lines. A line over 300 characters, or with control, invisible or direction-changing characters, is left out, and so is an entry whose version isn't digits and dots; nothing there stops the check.
+- Tests: services: "with What's new lines listed, the update window shows those of every version newer than this one up to the one offered" | services: "the new version's What's new lines show before Install, and again in the window after FileKey reopens" | unit
+- Gaps: 1.2 and earlier can't show the list: their update window has no place for it, so updating from them shows it only after FileKey reopens (AP-83).
+
+### AP-83 What's new after an update
+As someone whose FileKey just updated, I can see what's new in the version I have now so that I find the new things, even coming from a version whose update window had no list.
+- Accept: The window after an update (AP-80) lists "What's new" too: the lines for every version after the one it replaced, up to this one. FileKey reads them from latest.json, asked for once more the way the check asks (AP-46), right after the Install the person chose, for 5 seconds at most; with no answer in time, the window shows without them.
+- Accept: Updated from 1.2 or earlier, which don't say which version they were, it lists only this version's own lines.
+- Tests: services: "the new version's What's new lines show before Install, and again in the window after FileKey reopens" | unit
+- Gaps: The test reads a local file, as the check does, never filekey.app; no answer in time isn't tried.
 
 ## The app: Contact Us
 

@@ -3845,12 +3845,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let detail = latest.version == version
                 ? "Build \(latest.build) is ready to \(verb). You have build \(build)."
                 : "Version \(latest.version) is ready to \(verb). You have \(version)."
+            // What's new in every version since this one, newest first (none for a new build of this version).
+            let changes = UpdateCheck.changes(latest.whatsNew, after: version, through: latest.version)
             if let digest {
-                updateWindow.showResult(headline: "A new version is available", detail: detail,
+                updateWindow.showResult(headline: "A new version is available", detail: detail, changes: changes,
                                         primary: ("Install", { [weak self] in self?.install(latest, digest: digest, current: build) }),
                                         secondary: ("Not Now", {}))
             } else {
-                updateWindow.showResult(headline: "A new version is available", detail: detail,
+                updateWindow.showResult(headline: "A new version is available", detail: detail, changes: changes,
                                         primary: ("Download", { [weak self] in self?.openDownloadPage(latest.page) }),
                                         secondary: ("Not Now", {}))
             }
@@ -3993,6 +3995,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // files can go while it does.
         FileOps.removeScratch(staged.folder)
         UserDefaults.standard.set(latest.build, forKey: "FKUpdatedTo")
+        // So the new version lists what's new since this one.
+        UserDefaults.standard.set(appVersion.0, forKey: "FKUpdatedFrom")
         do {
             try UpdateInstall.reopen(bundle, after: getpid(), old: old, background: testHooksActive)
         } catch {
@@ -4054,16 +4058,30 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         event("update-install result=failed reason=\(failure.code)")
     }
 
-    /// The first launch after Install: say what this copy is now. FKUpdatedTo is the build the install put in place,
-    /// so a copy that isn't that build says nothing.
+    /// The first launch after Install: say what this copy is now, and what's new in it. FKUpdatedTo is the build the
+    /// install put in place, so a copy that isn't that build says nothing. FKUpdatedFrom is the version it replaced;
+    /// 1.2 and earlier don't leave one, and then the list has only this version's own lines.
     private func noteUpdate(version: String, build: String) {
         guard let to = UserDefaults.standard.string(forKey: "FKUpdatedTo") else { return }
+        let from = UserDefaults.standard.string(forKey: "FKUpdatedFrom")
         UserDefaults.standard.removeObject(forKey: "FKUpdatedTo")
+        UserDefaults.standard.removeObject(forKey: "FKUpdatedFrom")
         guard to == build else { return event("update-flag stale") }
         say("FileKey was updated to \(version) (build \(build)).")
         event("update-installed build=\(build)")
-        updateWindow.showResult(headline: "FileKey is up to date",
-                                detail: "You now have version \(version) (build \(build)).", primary: ("OK", {}))
+        // The lines come from latest.json, asked for once more right after the Install the person chose, for 5
+        // seconds at most; with no answer, the window shows without them.
+        guard let url = updateURL else { return showUpdated(version: version, build: build, changes: []) }
+        Task { [weak self] in
+            let list = await UpdateCheck.whatsNew(from: url, wait: 5)
+            self?.showUpdated(version: version, build: build, changes: UpdateCheck.changes(list, after: from, through: version))
+        }
+    }
+
+    private func showUpdated(version: String, build: String, changes: [String]) {
+        event("update-notes count=\(changes.count)")
+        updateWindow.showResult(headline: "FileKey is up to date", detail: "You now have version \(version) (build \(build)).",
+                                changes: changes, primary: ("OK", {}))
     }
 
     // MARK: Contact Us
