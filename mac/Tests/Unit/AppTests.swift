@@ -234,13 +234,15 @@ private func whatsNewTests() {
                                       after: "1.2", through: "1.3") == ["First"])
     let messy = UpdateCheck.whatsNewList([
         "not an entry", ["changes": ["no version"]], ["version": "1.x", "changes": ["bad version"]], ["version": "1.4", "changes": "not a list"],
-        ["version": "1.3", "changes": ["  Kept, trimmed  ", "", "Bad \u{202E}direction", "Bad\nbreak", String(repeating: "x", count: 301), 7, "Zero\u{200B}width",
-                                        "\u{034F}", "\u{3164}", "Hidden\u{034F}joiner", "Hangul\u{3164}filler"]],
+        ["version": "1.3", "changes": ["  Kept, trimmed  ", "", "Bad \u{202E}direction", "Bad\nbreak", String(repeating: "x", count: 301), 7, "Zero\u{200B}width"]],
         ["version": "1.2", "changes": [String(repeating: "y", count: 300)]],
     ] as [Any])
-    expect("AP-82", "a line that could mislead or is too long is left out (control, invisible or direction-changing characters, Unicode's draw-as-nothing ones of any kind included, over 300 characters), and so is an entry that isn't a version with lines",
+    expect("AP-82", "a line that could mislead or is too long is left out (control, invisible or direction-changing characters, over 300 characters), and so is an entry that isn't a version with lines",
            messy == [WhatsNew(version: "1.3", changes: ["Kept, trimmed"]), WhatsNew(version: "1.2", changes: [String(repeating: "y", count: 300)])]
                && UpdateCheck.whatsNewList("not a list").isEmpty && UpdateCheck.whatsNewList(nil).isEmpty)
+    expect("AP-82", "...and so is one with any character Unicode says to draw as nothing, whatever its kind (a combining grapheme joiner, a Hangul filler, a soft hyphen), alone or inside the line; quotes and apostrophes are fine",
+           ["\u{034F}", "\u{3164}", "Hidden\u{034F}joiner", "Hangul\u{3164}filler", "Soft\u{00AD}hyphen"].allSatisfy { UpdateCheck.showableLine($0) == nil }
+               && UpdateCheck.showableLine("Plain, with “quotes” and it's \"fine\"") == "Plain, with “quotes” and it's \"fine\"")
     let file = json(#"{"version": "1.3", "build": "20270115.0900", "whatsNew": [{"version": "1.3", "changes": ["New"]}]}"#)
     let odd = json(#"{"version": "1.3", "build": "20270115.0900", "whatsNew": {"1.3": "New"}}"#)
     expect("AP-82", "latest.json's whatsNew comes with the version offered, and one that isn't a list doesn't stop the check",
