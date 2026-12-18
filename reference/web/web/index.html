@@ -161,7 +161,7 @@ body{margin:0;}
 .std_file_container{flex-direction: column;display: flex;justify-content: center;white-space: normal;padding:0 8px;overflow:hidden;min-width:0;}
 .file_title{display:block;font-weight:600;word-wrap:break-word;line-height:1;}
 .file_title.fname{display:flex;min-width:0;}
-.fname_head{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.fname_head{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0.2em 0;margin:-0.2em 0;} /* at line-height 1 the clip cut the tails off p, j and g; the padding gives them room, the margin takes it back so nothing moves */
 .fname_tail{white-space:nowrap;flex-shrink:0;}
 .file_sub_title{display:block;}
 .file_status{display:block;opacity:0.5;margin:4px 0 8px 0;}

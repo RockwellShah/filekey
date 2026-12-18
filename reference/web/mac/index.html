@@ -259,7 +259,8 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 
 <div class="film wrap rise" style="--i:5">
 	<div class="film-box">
-		<video src="/mac/video.mp4" poster="/mac/video-poster.jpg" preload="none" playsinline controls aria-label="How FileKey for Mac works"></video>
+		<!-- ?v= changes whenever video.mp4 does: browsers and Cloudflare keep the file for 4 h, this page for none -->
+		<video src="/mac/video.mp4?v=2" poster="/mac/video-poster.jpg" preload="none" playsinline controls aria-label="How FileKey for Mac works"></video>
 		<button class="film-play" type="button" hidden aria-label="Watch the video, 41 seconds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z"/></svg><span class="lbl">Watch the video</span><span class="len">0:41</span></button>
 	</div>
 </div>
