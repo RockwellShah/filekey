@@ -508,6 +508,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("choose-answer", #selector(testChooseAnswer(_:))),
             ("website", #selector(testWebsite)),
             ("update-press", #selector(testUpdatePress(_:))),
+            ("hover-button", #selector(testHoverButton(_:))),
+            ("window-key", #selector(testWindowKey(_:))),
+            ("note-update", #selector(testNoteUpdate)),
         ]
         for (name, selector) in hooks {
             DistributedNotificationCenter.default().addObserver(self, selector: selector, name: NSNotification.Name("app.filekey.mac.test." + name), object: nil, suspensionBehavior: .deliverImmediately)
@@ -1836,7 +1839,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func chooseScreen(_ urls: [URL]) -> PasskeySetupWindow.Screen {
         .init(state: "choose", title: Self.setupTitle,
               headline: "Create a passkey to encrypt files",
-              detail: "FileKey uses a passkey instead of a password.",
+              detail: "",
               note: "If you've used FileKey before, use that passkey instead. A new one won't open your old files.",
               buttons: [.init(title: "Use Existing Passkey", choice: .existing, role: .leading),
                         .init(title: "Cancel", choice: .cancel, role: .cancel),
@@ -1848,7 +1851,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard passkeyReady else {
             return .init(state: "offer", title: Self.createTitle,
                          headline: "Create a passkey",
-                         detail: "FileKey uses a passkey instead of a password.",
+                         detail: "",
                          note: "If you've used FileKey before, you don't need a new one. Pick that passkey when you encrypt.",
                          buttons: [.init(title: "Cancel", choice: .cancel, role: .cancel),
                                    .init(title: "Create Passkey", choice: .create, role: .preferred)],
@@ -3845,12 +3848,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let detail = latest.version == version
                 ? "Build \(latest.build) is ready to \(verb). You have build \(build)."
                 : "Version \(latest.version) is ready to \(verb). You have \(version)."
+            // What's new in every version since this one, newest first (none for a new build of this version).
+            let changes = UpdateCheck.changes(latest.whatsNew, after: version, through: latest.version)
             if let digest {
-                updateWindow.showResult(headline: "A new version is available", detail: detail,
+                updateWindow.showResult(headline: "A new version is available", detail: detail, changes: changes,
                                         primary: ("Install", { [weak self] in self?.install(latest, digest: digest, current: build) }),
                                         secondary: ("Not Now", {}))
             } else {
-                updateWindow.showResult(headline: "A new version is available", detail: detail,
+                updateWindow.showResult(headline: "A new version is available", detail: detail, changes: changes,
                                         primary: ("Download", { [weak self] in self?.openDownloadPage(latest.page) }),
                                         secondary: ("Not Now", {}))
             }
@@ -3993,6 +3998,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // files can go while it does.
         FileOps.removeScratch(staged.folder)
         UserDefaults.standard.set(latest.build, forKey: "FKUpdatedTo")
+        // So the new version lists what's new since this one.
+        UserDefaults.standard.set(appVersion.0, forKey: "FKUpdatedFrom")
         do {
             try UpdateInstall.reopen(bundle, after: getpid(), old: old, background: testHooksActive)
         } catch {
@@ -4054,16 +4061,42 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         event("update-install result=failed reason=\(failure.code)")
     }
 
-    /// The first launch after Install: say what this copy is now. FKUpdatedTo is the build the install put in place,
-    /// so a copy that isn't that build says nothing.
+    /// The first launch after Install: say what this copy is now, and what's new in it. FKUpdatedTo is the build the
+    /// install put in place, so a copy that isn't that build says nothing. FKUpdatedFrom is the version it replaced;
+    /// 1.2 and earlier don't leave one, and then the list has only this version's own lines.
     private func noteUpdate(version: String, build: String) {
         guard let to = UserDefaults.standard.string(forKey: "FKUpdatedTo") else { return }
+        let from = UserDefaults.standard.string(forKey: "FKUpdatedFrom")
         UserDefaults.standard.removeObject(forKey: "FKUpdatedTo")
+        UserDefaults.standard.removeObject(forKey: "FKUpdatedFrom")
         guard to == build else { return event("update-flag stale") }
         say("FileKey was updated to \(version) (build \(build)).")
         event("update-installed build=\(build)")
-        updateWindow.showResult(headline: "FileKey is up to date",
-                                detail: "You now have version \(version) (build \(build)).", primary: ("OK", {}))
+        // The lines come from latest.json, asked for once more right after the Install the person chose, for 5
+        // seconds at most; with no answer, the window shows without them.
+        guard let url = updateURL else { return showUpdated(version: version, build: build, changes: []) }
+        // A check chosen meanwhile has the window, and its answer says which version this is: the lines never
+        // replace it, or what it went on to (an offer, an install).
+        let check = updateCheckID
+        Task { [weak self] in
+            #if FILEKEY_TEST_HOOKS
+            // FKTestUpdateDelayMs: lines that take their time, so the suite can choose a check while they come.
+            let delay = UserDefaults.standard.integer(forKey: "FKTestUpdateDelayMs")
+            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000) }
+            #endif
+            let list = await UpdateCheck.whatsNew(from: url, wait: 5)
+            guard let self else { return }
+            guard check == self.updateCheckID, self.updateTask == nil, self.installTask == nil else {
+                return self.event("update-notes skipped=busy")
+            }
+            self.showUpdated(version: version, build: build, changes: UpdateCheck.changes(list, after: from, through: version))
+        }
+    }
+
+    private func showUpdated(version: String, build: String, changes: [String]) {
+        event("update-notes count=\(changes.count)")
+        updateWindow.showResult(headline: "FileKey is up to date", detail: "You now have version \(version) (build \(build)).",
+                                changes: changes, primary: ("OK", {}))
     }
 
     // MARK: Contact Us
@@ -4300,6 +4333,42 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func testUpdatePress(_ note: Notification) {
         let title = note.object as? String ?? ""
         event("test-update-press pressed=\(updateWindow.testPress(title) ? "yes" : "no")")
+    }
+
+    /// Pictures of the buttons' shade: the pointer comes over the shown button with the title the notice carries, and
+    /// so off every other, as far as the buttons know (the real pointer doesn't move).
+    @objc private func testHoverButton(_ note: Notification) {
+        let title = note.object as? String ?? ""
+        var found: HoverButton?
+        for view in NSApp.windows.filter(\.isVisible).compactMap(\.contentView) {
+            for button in Self.hoverButtons(in: view) {
+                let over = found == nil && button.title == title && !button.isHiddenOrHasHiddenAncestor
+                if over { found = button }
+                button.pointer(over: over)
+            }
+        }
+        event("test-hover-button found=\(found == nil ? "no" : "yes") look=\(found?.look ?? "none")")
+    }
+
+    private static func hoverButtons(in view: NSView) -> [HoverButton] {
+        (view as? HoverButton).map { [$0] } ?? view.subviews.flatMap { hoverButtons(in: $0) }
+    }
+
+    /// Tests/services.sh: the first launch's after-an-update step again (FKUpdatedTo and FKUpdatedFrom as the suite
+    /// sets them), so a check can be chosen while it waits for its What's new lines.
+    @objc private func testNoteUpdate() {
+        event("test-note-update")
+        let (version, build) = appVersion
+        noteUpdate(version: version, build: build)
+    }
+
+    /// Pictures of a window as it looks in front: the shown window with the title the notice carries takes the keyboard
+    /// (a window that came up while FileKey wasn't the app in front doesn't, even once FileKey is).
+    @objc private func testWindowKey(_ note: Notification) {
+        let title = note.object as? String ?? ""
+        let window = NSApp.windows.first { $0.isVisible && $0.title == title }
+        window?.makeKeyAndOrderFront(nil)
+        event("test-window-key found=\(window == nil ? "no" : "yes") key=\(window?.isKeyWindow == true ? "yes" : "no")")
     }
 
     /// Tests/services.sh: the email Contact Us would start, without starting it.

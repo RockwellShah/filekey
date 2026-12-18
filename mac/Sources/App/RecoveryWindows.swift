@@ -45,12 +45,12 @@ final class RecoveryCodeWindow: NSObject, NSWindowDelegate {
     private let card = CardView()
     private let cells: [RecoveryWordField]
     private let note = NSTextField(wrappingLabelWithString: "")
-    private let copyButton = NSButton(title: "Copy", target: nil, action: nil)
+    private let copyButton = HoverButton(title: "Copy", target: nil, action: nil)
     private let copied = NSTextField(labelWithString: "")
-    private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
-    private let showButton = NSButton(title: "Show Recovery Code", target: nil, action: nil)
-    private let doneButton = NSButton(title: "Done", target: nil, action: nil)
-    private let decryptButton = NSButton(title: "Decrypt Files with This Code…", target: nil, action: nil)
+    private let cancelButton = HoverButton(title: "Cancel", target: nil, action: nil)
+    private let showButton = HoverButton(title: "Show Recovery Code", target: nil, action: nil)
+    private let doneButton = HoverButton(title: "Done", target: nil, action: nil)
+    private let decryptButton = HoverButton(title: "Decrypt Files with This Code…", target: nil, action: nil)
     private let column = NSStackView()
 
     private static let width: CGFloat = 540
@@ -382,8 +382,8 @@ final class RecoveryEntryWindow: NSObject, NSWindowDelegate, NSTextViewDelegate 
     /// Not private: the unit tests check this very box, with the settings it gets here.
     let textView = RecoveryTextView(frame: NSRect(x: 0, y: 0, width: 480, height: 90))
     private let status = NSTextField(wrappingLabelWithString: "")
-    private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
-    private let unlockButton = NSButton(title: "Decrypt", target: nil, action: nil)
+    private let cancelButton = HoverButton(title: "Cancel", target: nil, action: nil)
+    private let unlockButton = HoverButton(title: "Decrypt", target: nil, action: nil)
     private let column = NSStackView()
 
     private static let width: CGFloat = 520

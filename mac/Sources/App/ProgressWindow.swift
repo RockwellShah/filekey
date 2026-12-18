@@ -30,11 +30,11 @@ final class ProgressWindow: NSObject, NSWindowDelegate {
     var sightChanged: ((_ inSight: Bool) -> Void)?
     /// Shown while a passkey sheet waits for FileKey to come forward, which macOS sometimes won't do on its own
     /// while another app is active: a click here brings it forward, and the sheet opens then.
-    private let continueButton = NSButton(title: "Continue", target: nil, action: nil)
+    private let continueButton = HoverButton(title: "Continue", target: nil, action: nil)
     /// Stops every request. Shown while any is in progress.
-    let stopButton = NSButton(title: "Stop", target: nil, action: nil)
+    let stopButton = HoverButton(title: "Stop", target: nil, action: nil)
     /// Shown once nothing is in progress, while the window reports something that didn't happen.
-    private let okButton = NSButton(title: "OK", target: nil, action: nil)
+    private let okButton = HoverButton(title: "OK", target: nil, action: nil)
     /// Whether the window is up: brought forward, and not closed or put away since. (`window.isVisible` is
     /// also false while FileKey is hidden.)
     private(set) var isOpen = false

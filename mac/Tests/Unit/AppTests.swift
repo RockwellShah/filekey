@@ -16,7 +16,10 @@ func appTests() {
     stopLineTests()
     updateTests()
     updatePageTests()
+    whatsNewTests()
+    whatsNewHeightTests()
     installTests()
+    hoverTests()
     recoveryHintTests()
     recoveryDotsTests()
     recoveryClipboardTests()
@@ -197,6 +200,111 @@ private func updatePageTests() {
            ["http://filekey.app/mac/", "https://evilfilekey.app/", "https://filekey.app.example.com/", "https://user@filekey.app/",
             "https://example.com/?filekey.app", "javascript:alert(1)", "file:///Applications"].allSatisfy { page($0) == nil }
                && { if case .newer(let v) = UpdateCheck.judge(json(#"{"version": "0.2.0", "build": "20261201.0900", "url": "https://example.com/"}"#), currentBuild: "20261126.1346") { return v.page == UpdateCheck.defaultPage } else { return false } }())
+}
+
+// MARK: What's new
+
+private func whatsNewTests() {
+    let list = UpdateCheck.whatsNewList([
+        ["version": "1.3", "changes": ["Three A", "Three B"]],
+        ["version": "1.2", "changes": ["Two"]],
+        ["version": "1.1.1", "changes": ["One one"]],
+        ["version": "1.1", "changes": ["One"]],
+    ] as [Any])
+    expect("AP-82", "the update window lists the lines of every version newer than this copy, up to the one offered, newest first",
+           UpdateCheck.changes(list, after: "1.1", through: "1.3") == ["Three A", "Three B", "Two", "One one"]
+               && UpdateCheck.changes(list, after: "1.2", through: "1.3") == ["Three A", "Three B"])
+    expect("AP-82", "...none for a new build of this very version, and none past the version offered",
+           UpdateCheck.changes(list, after: "1.3", through: "1.3").isEmpty
+               && UpdateCheck.changes(list, after: "1.1.1", through: "1.2") == ["Two"])
+    expect("AP-83", "after an update from a copy that didn't say which version it was (1.2 and earlier), only the new version's own lines",
+           UpdateCheck.changes(list, after: nil, through: "1.3") == ["Three A", "Three B"]
+               && UpdateCheck.changes(list, after: "0.9 beta", through: "1.2") == ["Two"])
+    expect("AP-82", "versions compare number by number: 1.10 comes after 1.9, and 1.2 is 1.2.0",
+           UpdateCheck.changes(UpdateCheck.whatsNewList([["version": "1.10", "changes": ["Ten"]], ["version": "1.9", "changes": ["Nine"]]] as [Any]),
+                               after: "1.8", through: "1.10") == ["Ten", "Nine"]
+               && UpdateCheck.changes(list, after: "1.2.0", through: "1.3.0") == ["Three A", "Three B"]
+               && UpdateCheck.versionParts("1.2") == [1, 2] && UpdateCheck.versionParts("1.2.") == nil && UpdateCheck.versionParts("1.x") == nil
+               && UpdateCheck.versionParts("") == nil && UpdateCheck.versionParts("1.2 beta") == nil)
+    let many = (1...12).map { "Line \($0)" }
+    expect("AP-82", "...at most 8 lines, the newest kept, and a version listed twice counts once, as first listed",
+           UpdateCheck.changes(UpdateCheck.whatsNewList([["version": "2.0", "changes": Array(many[0..<6])], ["version": "1.9", "changes": Array(many[6..<12])]] as [Any]),
+                               after: "1.0", through: "2.0") == Array(many[0..<8])
+               && UpdateCheck.changes(UpdateCheck.whatsNewList([["version": "1.3", "changes": ["First"]], ["version": "1.3.0", "changes": ["Second"]]] as [Any]),
+                                      after: "1.2", through: "1.3") == ["First"])
+    let messy = UpdateCheck.whatsNewList([
+        "not an entry", ["changes": ["no version"]], ["version": "1.x", "changes": ["bad version"]], ["version": "1.4", "changes": "not a list"],
+        ["version": "1.3", "changes": ["  Kept, trimmed  ", "", "Bad \u{202E}direction", "Bad\nbreak", String(repeating: "x", count: 301), 7, "Zero\u{200B}width"]],
+        ["version": "1.2", "changes": [String(repeating: "y", count: 300)]],
+    ] as [Any])
+    expect("AP-82", "a line that could mislead or is too long is left out (control, invisible or direction-changing characters, over 300 characters), and so is an entry that isn't a version with lines",
+           messy == [WhatsNew(version: "1.3", changes: ["Kept, trimmed"]), WhatsNew(version: "1.2", changes: [String(repeating: "y", count: 300)])]
+               && UpdateCheck.whatsNewList("not a list").isEmpty && UpdateCheck.whatsNewList(nil).isEmpty)
+    expect("AP-82", "...and so is one with any character Unicode says to draw as nothing, whatever its kind (a combining grapheme joiner, a Hangul filler, a soft hyphen), alone or inside the line; quotes and apostrophes are fine",
+           ["\u{034F}", "\u{3164}", "Hidden\u{034F}joiner", "Hangul\u{3164}filler", "Soft\u{00AD}hyphen"].allSatisfy { UpdateCheck.showableLine($0) == nil }
+               && UpdateCheck.showableLine("Plain, with “quotes” and it's \"fine\"") == "Plain, with “quotes” and it's \"fine\"")
+    let file = json(#"{"version": "1.3", "build": "20270115.0900", "whatsNew": [{"version": "1.3", "changes": ["New"]}]}"#)
+    let odd = json(#"{"version": "1.3", "build": "20270115.0900", "whatsNew": {"1.3": "New"}}"#)
+    expect("AP-82", "latest.json's whatsNew comes with the version offered, and one that isn't a list doesn't stop the check",
+           UpdateCheck.judge(file, currentBuild: "20261215.0808")
+               == .newer(LatestVersion(version: "1.3", build: "20270115.0900", page: UpdateCheck.defaultPage, pageGiven: false, whatsNew: [WhatsNew(version: "1.3", changes: ["New"])]))
+               && UpdateCheck.judge(odd, currentBuild: "20261215.0808")
+               == .newer(LatestVersion(version: "1.3", build: "20270115.0900", page: UpdateCheck.defaultPage, pageGiven: false)))
+}
+
+@MainActor
+private func whatsNewHeightTests() {
+    let long = String(repeating: "Encrypt files with your passkey. ", count: 9).trimmingCharacters(in: .whitespaces)
+    let kept = UpdateWindow.fitting(Array(repeating: long, count: 8))
+    let short = ["Short one.", "Short two.", "Short three."]
+    expect("AP-82", "the list stops before it would be taller than 240 points, so the window always fits on the screen, and keeps at least the newest line",
+           long.count <= 300 && kept.count >= 1 && kept.count < 8 && UpdateWindow.listHeight(kept) <= UpdateWindow.maxListHeight
+               && UpdateWindow.listHeight(Array(kept + [long])) > UpdateWindow.maxListHeight
+               && UpdateWindow.fitting(short) == short && UpdateWindow.fitting([long]) == [long] && UpdateWindow.fitting([]).isEmpty)
+}
+
+// MARK: Buttons and the pointer
+
+@MainActor
+private func hoverTests() {
+    func button(_ title: String, isDefault: Bool = false) -> HoverButton {
+        let b = HoverButton(title: title, target: nil, action: nil)
+        if isDefault { b.keyEquivalent = "\r" }
+        return b
+    }
+    func inLabelColor(_ b: NSButton) -> Bool {
+        b.attributedTitle.length > 0 && (b.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor) == NSColor.labelColor
+    }
+    let gray = button("Not Now"), accent = button("Install", isDefault: true)
+    expect("AP-84", "FileKey's buttons are ones that answer the pointer, plain until it comes over them",
+           type(of: gray) == HoverButton.self && gray.look == "plain" && !gray.pointerOver && gray.bezelColor == nil)
+    guard #available(macOS 26, *) else {
+        gray.pointer(over: true)
+        expect("AP-84", "...on macOS 15 they keep macOS's own look", gray.look == "plain" && gray.bezelColor == nil)
+        return
+    }
+    gray.pointer(over: true)
+    accent.pointer(over: true)
+    expect("AP-84", "on macOS 26, with the pointer over it, a button takes a shade: the default one a darker accent color, its title still white, any other a darker gray with its title in the usual text color",
+           gray.look == "gray" && gray.bezelColor != nil && inLabelColor(gray) && gray.title == "Not Now"
+               && accent.look == "accent" && accent.bezelColor != nil && !inLabelColor(accent) && accent.title == "Install")
+    gray.pointer(over: false)
+    accent.pointer(over: false)
+    expect("AP-84", "...and its own look again once the pointer leaves",
+           gray.look == "plain" && gray.bezelColor == nil && gray.attributedTitle == button("Not Now").attributedTitle
+               && accent.look == "plain" && accent.bezelColor == nil && accent.attributedTitle == button("Install", isDefault: true).attributedTitle)
+    let later = button("Continue")
+    later.isEnabled = false
+    later.pointer(over: true)
+    let stayedPlain = later.look == "plain" && later.bezelColor == nil
+    later.isEnabled = true
+    expect("AP-84", "a button that can't be pressed takes no shade, and takes it once it can be, with the pointer still over it",
+           stayedPlain && later.look == "gray")
+    later.title = "Try Again"
+    let retitled = later.look == "gray" && inLabelColor(later) && later.title == "Try Again"
+    later.keyEquivalent = "\r"
+    expect("AP-84", "...a new title keeps the shade, in the usual text color, and becoming the default button changes it to the accent one",
+           retitled && later.look == "accent" && !inLabelColor(later))
 }
 
 // MARK: Install

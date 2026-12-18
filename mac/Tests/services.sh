@@ -1057,6 +1057,21 @@ update_check odd.json
 r5=$result
 update_check broken.json
 r6=$result
+# What's new: lines for a newer version than the one offered, for this version, for an older one and for one that
+# isn't a version, around the ones it lists, and a line with a direction-changing character.
+python3 - "$W/upd/notes.json" "$app_version" <<'PY'
+import json, sys
+path, here = sys.argv[1], sys.argv[2]
+json.dump({"version": "99.2", "build": "20991231.2359", "url": "https://filekey.app/mac/", "whatsNew": [
+    {"version": "99.3", "changes": ["Too new"]},
+    {"version": "99.2", "changes": ["Two A", "Two B"]},
+    {"version": "99.1", "changes": ["One A", "Bad ‮line"]},
+    {"version": here, "changes": ["This one"]},
+    {"version": "0.0.1", "changes": ["Old"]},
+    {"version": "x", "changes": ["Not a version"]}]}, open(path, "w"))
+PY
+update_check notes.json
+r8=$result; s8=$shown
 # One that takes its time (FKTestUpdateDelayMs): the window says it's checking, with a spinner and Cancel; choosing
 # it again only brings the window forward; and its close button cancels it, so its answer never comes.
 defaults write "$BID" FKTestUpdateURL "file://$W/upd/older.json"
@@ -1088,6 +1103,11 @@ check '[ "$(gap_of "$s1")" = 20 ] && [ "$(gap_of "$s3")" = 20 ] && [ "$(gap_of "
   "the update window leaves its 20-point margin under the buttons for every answer ($(gap_of "$s1") $(gap_of "$s3") $(gap_of "$s4"))"
 check '[ "$r4" = "failed reason=no-info" ] && [ "$r5" = "failed reason=unreadable" ] && [ "$r6" = "failed reason=unreadable" ]' \
   "nothing listed says so; a broken file, or one whose version has a direction-changing character, isn't read"
+# The What's new lines as the window shows them, with " / " between them, or none.
+new_of() { local n=${1##*| new=}; echo "${n%% | detail=*}"; }
+check '[ "$r8" = "newer page=given install=no-sha" ] && [ "$(new_of "$s8")" = "Two A / Two B / One A" ] && [ "${s8##*| detail=}" = "Version 99.2 is ready to download. You have $app_version." ] && [ "$(gap_of "$s8")" = 20 ] && [ "$(new_of "$s1")" = none ] && [ "$(new_of "$s3")" = none ]' \
+  "with What's new lines listed, the update window shows those of every version newer than this one up to the one offered, newest first, under the line that says which version is ready, and keeps its margin under the buttons (none of this version, an older one, one past the version offered, or a line with a direction-changing character); with none listed, or nothing newer, it shows none" \
+  "r8=$r8 s8=$s8"
 post_and_wait contact "contact url="
 mail=$(grep -o "event contact url=.*" "$W/events.log" | tail -n 1 | sed 's/^event contact url=//')
 case "$mail" in "mailto:contact@filekey.app?subject=FileKey%20for%20Mac&body="*"FileKey%20for%20Mac%20${app_version// /%20}%20(build%20"*) mt=0 ;; *) mt=1 ;; esac
@@ -3184,8 +3204,11 @@ I="$W/inst"
 mkdir -p "$I"
 OLD_BUILD=$(plist CFBundleVersion)
 NEW_BUILD=20991231.2359
-# make_dmg <name> <build> [other-id | changed | new-macos]: a copy of the test build with that build number, signed ad
-# hoc, in $I/<name>/FileKey.dmg; or signed under another identifier, changed after signing, or needing macOS 99.
+# The version the last install brings, so the window after it has What's new lines to list.
+NEXT_VERSION=99.1
+# make_dmg <name> <build> [other-id | changed | new-macos | next]: a copy of the test build with that build number,
+# signed ad hoc, in $I/<name>/FileKey.dmg; or signed under another identifier, changed after signing, needing macOS 99,
+# or as version $NEXT_VERSION.
 make_dmg() {
   local d="$I/$1" s="$I/$1-stage" a
   rm -rf "$d" "$s" && mkdir -p "$d" "$s"
@@ -3193,6 +3216,7 @@ make_dmg() {
   ditto "$APP" "$a"
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $2" "$a/Contents/Info.plist"
   if [ "${3:-}" = new-macos ]; then /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 99.0" "$a/Contents/Info.plist"; fi
+  if [ "${3:-}" = next ]; then /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $NEXT_VERSION" "$a/Contents/Info.plist"; fi
   if [ "${3:-}" = other-id ]; then
     codesign --force --sign - --identifier app.filekey.mac.other "$a" 2> /dev/null
   else
@@ -3215,6 +3239,18 @@ feed() {
     printf '{"version":"%s","build":"%s","url":"https://filekey.app/mac/","sha256":"%s"}\n' "$version" "$2" "$sum" > "$I/$1/latest.json"
   fi
   defaults write "$BID" FKTestUpdateURL "file://$I/$1/latest.json"
+}
+# feed_next: feed for the "next" .dmg, version $NEXT_VERSION, with What's new lines for it and for this version (which
+# both windows leave out: the new version is told which one it came from).
+feed_next() {
+  feed next "$NEW_BUILD" "" "$NEXT_VERSION"
+  python3 - "$I/next/latest.json" "$app_version" "$NEXT_VERSION" <<'PY'
+import json, sys
+path, here, nxt = sys.argv[1:4]
+d = json.load(open(path))
+d["whatsNew"] = [{"version": nxt, "changes": ["Next A", "Next B"]}, {"version": here, "changes": ["This one"]}]
+json.dump(d, open(path, "w"))
+PY
 }
 # Check for Updates, leaving its window up: offered is its answer, offer_shown the window.
 offer() {
@@ -3239,6 +3275,7 @@ try_install() {
   post_and_wait close-updates "test-close-updates open="
 }
 make_dmg good "$NEW_BUILD"
+make_dmg next "$NEW_BUILD" next
 feed good "$NEW_BUILD"
 # First where the build put it, in the repository: inside a folder macOS asks about before an app changes anything
 # there (the Documents folder, say) or on any disk but the Mac's own, Install isn't offered, since the swap would wait
@@ -3345,7 +3382,10 @@ cancelled=$ended
 check '[ $held = 0 ] && [ "${waiting% | gap=*}" = "visible=yes | headline=Installing FileKey $app_version… | buttons=Cancel | spinner=yes" ] && [ "${waiting##*| detail=}" = "FileKey will reopen once it'"'"'s done with what it'"'"'s doing." ] && [ "$staged_ledger" = $((held_ledger + 1)) ] && [ "$cancelled" = cancelled ] && [ "$(ledger_count)" = "$held_ledger" ] && [ "$(plist CFBundleVersion)" = "$OLD_BUILD" ]' \
   "with work in progress, the checked new version waits (the window says FileKey will reopen once it's done), and Cancel then removes it with nothing changed" \
   "held=$held waiting=$waiting ledger=$held_ledger/$staged_ledger/$(ledger_count) cancelled=$cancelled"
+# The last install brings version $NEXT_VERSION, with What's new lines.
+feed_next
 offer
+next_offer=$offer_shown
 launches=$(events "launched")
 press_update Install 30 "update-install waiting"
 sleep 1
@@ -3356,15 +3396,37 @@ post_and_wait hold-release "test-hold-released"
 wait "$PSPID"
 wait_for '[ "$(events "launched")" -gt $launches ]' 30; relaunched=$?
 wait_for '[ "$(events "update-installed build=$NEW_BUILD")" = 1 ]' 5; noted=$?
+# Its window waits for the What's new lines (asked for once more, 5 seconds at most).
+wait_for '[ "$(events "update-notes count=")" = 1 ]' 10; notes=$?
 wait_for '[ "$(ledger_count)" = 0 ]' 10; swept=$?
 installed=$(events "update-install result=installed$")
 up=$(latest "update-window ")
 check '[ "$still" = "$OLD_BUILD" ] && [ $relaunched = 0 ] && [ $noted = 0 ] && [ "$installed" = 1 ] && [ -e "$W/inst-held/a.txt.filekey" ] && [ "$(plist CFBundleVersion)" = "$NEW_BUILD" ] && running' \
   "once the work is done, and not before, the new version takes FileKey's place, and FileKey quits and reopens as it" \
   "still=$still relaunched=$relaunched noted=$noted installed=$installed now=$(plist CFBundleVersion)"
-check '[ "${up% | gap=*}" = "visible=yes | headline=FileKey is up to date | buttons=OK | spinner=no" ] && [ "${up##*| detail=}" = "You now have version $app_version (build $NEW_BUILD)." ] && [ $swept = 0 ] && [ -n "$waiting_paths" ] && all_gone "$waiting_paths"' \
+check '[ "${up% | gap=*}" = "visible=yes | headline=FileKey is up to date | buttons=OK | spinner=no" ] && [ "${up##*| detail=}" = "You now have version $NEXT_VERSION (build $NEW_BUILD)." ] && [ $swept = 0 ] && [ -n "$waiting_paths" ] && all_gone "$waiting_paths"' \
   "...says it's up to date, with the version and build it is now, and the old copy is gone, with the temp folder the swap left it in" \
   "up=$up swept=$swept ledger=$(ledger_count) waiting=$(grep -c . <<< "$waiting_paths") gone=$(all_gone "$waiting_paths" && echo yes || echo no)"
+check '[ "$(new_of "$next_offer")" = "Next A / Next B" ] && [ "${next_offer##*| detail=}" = "Version $NEXT_VERSION is ready to install. You have $app_version." ] && [ $notes = 0 ] && [ "$(latest "update-notes count=")" = 2 ] && [ "$(new_of "$up")" = "Next A / Next B" ]' \
+  "the new version's What's new lines show before Install, and again in the window after FileKey reopens, which leaves out the version it came from" \
+  "offer=$next_offer notes=$notes up=$up"
+post_and_wait close-updates "test-close-updates open=yes"
+# A check chosen while the window after an update still waits for its What's new lines (here they take 2 seconds, and
+# so does the check): the lines, once in, never replace the check's window.
+defaults write "$BID" FKUpdatedTo "$NEW_BUILD"
+defaults write "$BID" FKUpdatedFrom "$app_version"
+defaults write "$BID" FKTestUpdateDelayMs -int 2000
+skips=$(events "update-notes skipped=busy"); answers=$(events "update-check result=")
+post_and_wait note-update "test-note-update"
+post_and_wait check-updates "update-check started"
+wait_for '[ "$(events "update-check result=")" -gt $answers ]' 8
+wait_for '[ "$(events "update-notes skipped=busy")" -gt $skips ]' 8; skipped=$?
+sleep 0.5
+raced=$(latest "update-window ")
+defaults delete "$BID" FKTestUpdateDelayMs
+check '[ $skipped = 0 ] && [ "${raced% | gap=*}" = "visible=yes | headline=FileKey is up to date | buttons=OK | spinner=no" ] && [ "${raced##*| detail=}" = "You have version $NEXT_VERSION (build $NEW_BUILD)." ]' \
+  "a check chosen while the window after an update waits for its What's new lines keeps the window: the lines, once in, don't replace it" \
+  "skipped=$skipped raced=$raced"
 post_and_wait close-updates "test-close-updates open=yes"
 defaults delete "$BID" FKTestUpdateURL
 

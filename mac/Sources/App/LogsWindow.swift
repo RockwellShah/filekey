@@ -7,8 +7,8 @@ import AppKit
 @MainActor
 final class LogsWindow: NSObject {
     let window: NSWindow
-    private let copyButton = NSButton(title: "Copy All", target: nil, action: nil)
-    private let clearButton = NSButton(title: "Clear", target: nil, action: nil)
+    private let copyButton = HoverButton(title: "Copy All", target: nil, action: nil)
+    private let clearButton = HoverButton(title: "Clear", target: nil, action: nil)
     private let noteLabel = NSTextField(labelWithString: "Not saved to disk. Cleared when the screen locks or FileKey quits.")
     /// This copy's version, above the log, where it's easy to find. Clear and a screen lock leave it, and Copy All
     /// copies it first, so a log pasted into an email says which FileKey wrote it.

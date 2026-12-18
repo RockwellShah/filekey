@@ -484,7 +484,7 @@ final class PasskeySetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate 
 
     /// A button that answers `b.choice`, one of `buttons`. While `waiting`, it shows but can't be pressed.
     private func makeButton(_ b: Button, waiting: Bool) -> NSButton {
-        let button = NSButton(title: b.title, target: self, action: #selector(pressed(_:)))
+        let button = HoverButton(title: b.title, target: self, action: #selector(pressed(_:)))
         switch b.role {
         case .preferred: button.keyEquivalent = "\r"
         case .cancel: button.keyEquivalent = "\u{1b}"
