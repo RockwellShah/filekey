@@ -111,7 +111,7 @@ function fromHome(start: string, end: string, what: string): string {
   return home.slice(i, j + end.length);
 }
 const HOME_CSS = fromHome("<style>", "</style>", "styles").slice("<style>".length, -"</style>".length);
-// The skip link and header. Links to a spot on the homepage (the Get Started pill's #get) get the homepage's
+// The skip link and header. Links to a spot on the homepage (the Get Started pill's #top) get the homepage's
 // address in front, and the comments go.
 const HEADER = fromHome('<a class="skip"', "</header>", "header")
   .replace(/[ \t]*<!--[\s\S]*?-->\n?/g, "")
