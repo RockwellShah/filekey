@@ -7,8 +7,7 @@
     {
       "version": "1.2.1",
       "changes": [
-        "Check for Updates now shows what's new before you install.",
-        "On macOS 26, buttons now highlight when you hover over them."
+        "Check for Updates now shows what's new before you install."
       ]
     },
     {
