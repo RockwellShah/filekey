@@ -33,7 +33,7 @@ FileKey encrypts files with passkeys, on your own device. Use it in your browser
 
 | | Where | What you get |
 |---|---|---|
-| **Web** | [filekey.app/web](https://filekey.app/web/) | Runs in your browser. Encrypt, decrypt, share, and receive files. Works offline. Can be installed as PWA. [Learn more](docs/web.md) |
+| **Web** | [filekey.app/web](https://filekey.app/web/) | Runs in your browser. Encrypt, decrypt, share, and receive files. Works offline. Can be installed as PWA. [How it works and supported systems](docs/web.md) |
 | **Mac** | [filekey.app/mac](https://filekey.app/mac/) | Encrypt and decrypt from Finder's right-click menu. macOS 15 or later. |
 | **Windows/Linux** | Coming Soon... | ⏳ |
 
