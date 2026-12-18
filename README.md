@@ -29,11 +29,13 @@ FileKey encrypts files with passkeys, on your own device. Use it in your browser
 
 ---
 
-### 🖥️ FileKey for Mac
+### 🖥️ Get FileKey
 
-Encrypt and decrypt files from Finder's right-click menu: choose Encrypt with FileKey or Decrypt with FileKey, and use your passkey. It's the same passkey as the web app's, so files go both ways between them. Sharing is in the web app for now.
-
-Download it at **[filekey.app/mac](https://filekey.app/mac/)** (macOS 15 or later). The source is in [`mac/`](mac).
+| | Where | What you get |
+|---|---|---|
+| **Web** | [filekey.app/web](https://filekey.app/web/) | Runs in your browser. Encrypt, decrypt, share, and receive files. Works offline. Can be installed as PWA. |
+| **Mac** | [filekey.app/mac](https://filekey.app/mac/) | Encrypt and decrypt from Finder's right-click menu. macOS 15 or later. |
+| **Windows/Linux** | Coming Soon... | ⏳ |
 
 ---
 
