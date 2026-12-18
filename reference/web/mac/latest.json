@@ -1,6 +1,36 @@
 {
-  "version": "1.2",
-  "build": "20261215.0808",
+  "version": "1.2.1",
+  "build": "20261218.1448",
   "url": "https://filekey.app/mac/",
-  "sha256": "922ef838a9db5c0955832aa1b64e39a6a3c4ce0b674f3a2adfa023808b8ee485"
+  "sha256": "2303e92cc3cf317c989d842a45c4accba521465fffa3f4eb6ca8abb742f6ab6d",
+  "whatsNew": [
+    {
+      "version": "1.2.1",
+      "changes": [
+        "Check for Updates now shows what's new before you install.",
+        "On macOS 26, buttons now highlight when you hover over them."
+      ]
+    },
+    {
+      "version": "1.2",
+      "changes": [
+        "Works with USB security keys like YubiKey 5 or Bio: plug yours in and touch it when FileKey asks for your passkey.",
+        "Set up a backup key and recovery file from the Recovery menu, so you can still decrypt your files if you lose your passkey."
+      ]
+    },
+    {
+      "version": "1.1.1",
+      "changes": [
+        "Switched \"lock\" and \"unlock\" verbiage with \"encrypt\" and \"decrypt\" for clarity."
+      ]
+    },
+    {
+      "version": "1.1",
+      "changes": [
+        "Check for Updates now installs the new version for you, and FileKey reopens when it's done.",
+        "A new welcome window shows how to lock and unlock files, and where to find FileKey.",
+        "Big files now lock and unlock faster, using far less memory."
+      ]
+    }
+  ]
 }
