@@ -42,6 +42,21 @@ FileKey needs a passkey provider that supports the WebAuthn **PRF extension**: a
 
 ---
 
+### 📲 Install FileKey as an App
+
+Installed, FileKey opens like any other app and works offline.
+
+#### 💻 Desktop (Chrome / Edge / Brave)
+Open FileKey, click the Install icon in the address bar, and confirm.
+
+#### 📱 iOS / iPadOS (Safari)
+Open FileKey in Safari → tap Share → Add to Home Screen → Add.
+
+#### 🤖 Android (Chrome / Edge / Brave / Samsung Internet)
+Open FileKey → tap Add to Home screen (banner or ⋮ menu) → confirm.
+
+---
+
 ### 🔁 Sharing
 
 Every FileKey user has a unique Share Key, a long public string you'll find in the menu under "Your Share Key." It's safe to share openly; it's a public address, not a secret.
