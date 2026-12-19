@@ -64,21 +64,11 @@ FileKey also ships a self-contained offline recovery tool (`recover.html`): a si
 
 ### 🫥 What Happens if FileKey Disappears?
 
-Two safety nets:
+Your files don't depend on FileKey staying operational. You can always decrypt your files even if filekey.app disappears. Here's how:
 
-1. **The offline recovery tool** (above) opens your files with just your recovery code, no website required.
-2. **Install FileKey as an app** so it keeps working offline:
-
-#### 💻 Desktop (Chrome / Edge / Brave)
-Open FileKey, click the Install icon in the address bar, and confirm. It opens as a standalone offline app.
-
-#### 📱 iOS / iPadOS (Safari)
-Open FileKey in Safari → tap Share → Add to Home Screen → Add.
-
-#### 🤖 Android (Chrome / Edge / Brave / Samsung Internet)
-Open FileKey → tap Add to Home screen (banner or ⋮ menu) → confirm.
-
-Because FileKey is a static site with no backend, you can also self-host it (see below).
+- **FileKey for Mac:** on a Mac where you've already used it, it keeps decrypting with your passkey. On a new Mac, use your recovery code under Recovery > Decrypt with Recovery Code.
+- **Installed web app:** install FileKey from your browser and it keeps running offline with your passkey. [How to install](docs/web.md#-install-filekey-as-an-app)
+- **Offline recovery tool:** `recover.html` is a single file you keep on disk. With your recovery code it decrypts your files anywhere.
 
 ---
 
