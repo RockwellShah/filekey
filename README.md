@@ -53,7 +53,7 @@ Shared files are encrypted to the recipient's public key with HPKE (Hybrid Publi
 
 ### 🔑 Recovery
 
-Your keys come from your passkey, so losing it would normally mean losing your files. FileKey gives you two ways back in:
+Losing your passkey would normally mean getting locked out of your files, but FileKey gives you two ways to prevent that:
 
 - **Recovery code:** a 24-word phrase (BIP39) that backs up your identity. Save it once and keep it somewhere safe.
 - **Backup key** (FileKey for Mac): a second passkey plus an encrypted recovery file that holds your recovery code. Set it up under **Recovery > Set Up a Backup Key**. Save the backup key somewhere other than your main passkey, like another password manager or a security key, and keep a copy of the file somewhere you can always reach. To get back in, choose **Recovery > Decrypt with Backup Key**. Neither works alone: the file is unreadable without the backup key, and the backup key opens only the file.
