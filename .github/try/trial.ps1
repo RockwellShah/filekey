@@ -1,135 +1,100 @@
-# What isn't known yet about FileKey on real Windows.
+# Where what FileKey writes goes, when Windows 11's own menu starts it, and who it is then.
 using namespace System.Windows.Automation
 $text = Get-Content -Raw tests/installer.ps1
 Set-Content tests/head.ps1 $text.Substring(0, $text.IndexOf("# Installing it"))
 . ./tests/head.ps1 built/FileKey-Setup.exe built/test.cer
 $ErrorActionPreference = "Continue"
 Add-Type -Path "../.github/try/trial.cs"
-$trusted = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Resolve-Path $Certificate).Path)
 $people = [Security.Cryptography.X509Certificates.X509Store]::new("TrustedPeople", "LocalMachine")
 $people.Open("ReadWrite")
+foreach ($file in $Certificate, "target/release/test.cer") {
+    $people.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new((Resolve-Path $file).Path))
+}
 $shell = New-Object -ComObject Shell.Application
-
-# The library as it's now, in place of the one that was installed.
-function Use-New([string] $Where) {
-    $old = Join-Path $Where "filekey_explorer.dll"
-    Move-Item -LiteralPath $old "$old.$(Get-Random).old"
-    [IO.File]::Copy((Resolve-Path "target/release/filekey_explorer.dll").Path, $old)
+$writes = (New-Item -ItemType Directory "$env:USERPROFILE\Documents\Notes").FullName
+$source = @'
+using System; using System.IO; using System.Text; using System.Runtime.InteropServices; using Microsoft.Win32;
+class StandIn {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetCurrentPackageFullName(ref int length, StringBuilder name);
+    static void Try(StringBuilder to, string what, Action work) { try { work(); } catch (Exception e) { to.Append("|" + what + " failed: " + e.Message); } }
+    static void Main() {
+        int length = 512; var name = new StringBuilder(length);
+        int result = GetCurrentPackageFullName(ref length, name);
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var tag = Guid.NewGuid().ToString("N").Substring(0, 8);
+        var says = new StringBuilder(tag + "|" + (result == 0 ? name.ToString() : result.ToString()));
+        Try(says, "a new folder", () => { Directory.CreateDirectory(local + @"\FileKey " + tag); File.WriteAllText(local + @"\FileKey " + tag + @"\new.txt", "x"); });
+        Try(says, "a new file", () => File.WriteAllText(local + @"\FileKey\" + tag + ".txt", "x"));
+        Try(says, "an old file", () => File.AppendAllText(local + @"\FileKey\old.txt", tag));
+        Try(says, "a new key", () => Registry.CurrentUser.CreateSubKey(@"Software\FileKey " + tag).SetValue(tag, 1));
+        Try(says, "Run", () => Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run").SetValue("FileKey " + tag, "x"));
+        var note = Path.Combine(@"NOTES", tag);
+        File.WriteAllText(note, says.ToString());
+        File.Move(note, note + ".told");
+    }
 }
-
-$many = @{}
-foreach ($kind in "txt", "filekey") {
-    $many[$kind] = (New-Item -ItemType Directory "$env:USERPROFILE\Documents\Many $kind").FullName
-    foreach ($n in 1..2000) { [IO.File]::WriteAllText("$($many[$kind])\A name of a file as people have them $n.$kind", "Hello") }
-}
+'@
+Set-Content "$notes\other.cs" $source.Replace("NOTES", $writes)
+powershell.exe -NoProfile -Command "Add-Type -OutputType WindowsApplication -OutputAssembly '$notes\other.exe' -Path '$notes\other.cs'"
+Check "it installs" ((Silently $Installer) -eq 0)
+[void] (New-Item -ItemType Directory -Force $settings)
+Set-Content "$settings\old.txt" "old"
 $shell.Open($folder)
 $explorer = Until "Explorer's window" { $shell.Windows() | Where-Object { $_.Document.Folder.Self.Path -eq $folder } | Select-Object -First 1 }
 Start-Sleep 2
-
-function Go([string] $Where) {
-    $explorer.Navigate2($Where)
-    [void] (Until "Explorer to be there" { $explorer.Document.Folder.Self.Path -eq $Where })
-    Start-Sleep 2
-}
-
-# Selects 2,000 files, opens the menus, and says how long each took.
-function Measure-Many([string] $What, [string] $Kind, [string] $Item) {
-    Go $many[$Kind]
-    [void] [Screen]::SetForegroundWindow($explorer.HWND)
-    Start-Sleep -Milliseconds 300
-    [System.Windows.Forms.SendKeys]::SendWait("^a")
-    Start-Sleep 2
-    Write-Host "== $What, $($explorer.Document.SelectedItems().Count) files: $Kind"
-    foreach ($menu in "new", "older") {
-        $blocked = [Blocked]::new($explorer.HWND)
-        $watch = [Diagnostics.Stopwatch]::StartNew()
-        [System.Windows.Forms.SendKeys]::SendWait("+{F10}")
-        [void] (Until "Explorer's menu" { Get-MenuItem "Show more options" } 90)
-        Write-Host "   the $menu menu: Windows 11's own after $($watch.ElapsedMilliseconds) ms"
-        Start-Sleep 1
-        if ($menu -eq "older") {
-            $watch.Restart()
-            [System.Windows.Forms.SendKeys]::SendWait("w")
-            [void] (Until "Explorer's older menu" { [OlderMenu]::Items() } 90)
-            Write-Host "   the older one $($watch.ElapsedMilliseconds) ms after that"
-            Start-Sleep 1
-        }
-        Write-Host "   meanwhile Explorer didn't answer for at most $($blocked.End()) ms"
-        if (-not $Item) { Close-Menu; continue }
-        $is = if ($menu -eq "older") { @([OlderMenu]::Items()) -match "FileKey" | Select-Object -First 1 } else { Get-MenuItem $Item | Select-Object -First 1 }
-        Check "the $menu menu has $Item" $is
-        if (-not $is) { Close-Menu; continue }
-        $blocked = [Blocked]::new($explorer.HWND)
-        $watch.Restart()
-        if ($menu -eq "older") { [OlderMenu]::Press($is) } else {
-            $at = $is.Current.BoundingRectangle
-            [Screen]::Click($at.X + $at.Width / 2, $at.Y + $at.Height / 2)
-        }
-        $told = Until "FileKey to be started" { Get-Told } 90
-        Write-Host "   FileKey had them after $($watch.ElapsedMilliseconds) ms: $("$told".TrimEnd("`0").Split("`0").Count - 1) paths"
-        Write-Host "   meanwhile Explorer didn't answer for at most $($blocked.End()) ms"
+Copy-Item "$there\FileKey.exe" "$notes\real.exe"
+foreach ($with in "old package, old library", "old package, new library", "new package, old library", "new package, new library") {
+    Write-Host "== $with"
+    Start-Process "$notes\real.exe" "--remove-package" -Wait
+    Get-Process dllhost -ErrorAction Ignore | Where-Object { [Identity]::Of($_.Handle) -match "filekey" } | Stop-Process -Force
+    Start-Sleep 1
+    Copy-Item "$notes\real.exe" "$there\FileKey.exe" -Force
+    $library = if ($with -match "new library") { "target/release/filekey_explorer.dll" } else { "built/filekey_explorer.dll" }
+    if (Test-Path "$there\filekey_explorer.dll") { Move-Item "$there\filekey_explorer.dll" "$there\$(Get-Random).old" }
+    Copy-Item $library "$there\filekey_explorer.dll"
+    Copy-Item $(if ($with -match "new package") { "target/release/FileKey.msix" } else { "built/FileKey.msix" }) "$there\FileKey.msix" -Force
+    & "$there\FileKey.exe" --add-package | Out-String | Write-Host
+    Start-Sleep 1
+    Get-AppxPackage $package | Format-List Version, Status, SignatureKind | Out-String | Write-Host
+    Start-Sleep 3
+    Copy-Item "$notes\other.exe" "$there\FileKey.exe" -Force
+    Open-Menu "report.txt"
+    $item = Get-MenuItem "Encrypt with FileKey" | Select-Object -First 1
+    if (-not $item) { Write-Host "it isn't in the menu"; Close-Menu; continue }
+    $at = $item.Current.BoundingRectangle
+    [Screen]::Click($at.X + $at.Width / 2, $at.Y + $at.Height / 2)
+    $told = Until "it to be started" { Get-ChildItem "$writes\*.told" | Select-Object -First 1 } 20
+    $says = Get-Content -Raw $told.FullName
+    Remove-Item $told.FullName
+    $tag, $who, $wrong = $says.Split("|")
+    Write-Host "   it's $who $wrong"
+    Write-Host "   a new folder is there: $(Test-Path "$env:LOCALAPPDATA\FileKey $tag\new.txt")"
+    Write-Host "   a new file is there: $(Test-Path "$settings\$tag.txt")"
+    Write-Host "   an old file has changed: $((Get-Content -Raw "$settings\old.txt") -match $tag)"
+    Write-Host "   a new key is there: $(Test-Path "HKCU:\Software\FileKey $tag")"
+    Write-Host "   Run has it: $($null -ne (Get-Item "$windows\Run").GetValue("FileKey $tag"))"
+    foreach ($p in Get-Process dllhost -ErrorAction Ignore) {
+        $module = $p.Modules | Where-Object ModuleName -eq "filekey_explorer.dll"
+        if ($module) { Write-Host "   dllhost $($p.Id): $([Identity]::Of($p.Handle)), $((Get-FileHash $module.FileName).Hash -eq (Get-FileHash $library).Hash)" }
     }
 }
-
-Measure-Many "without FileKey" "txt" ""
-Measure-Many "without FileKey" "filekey" ""
-
-# In the older menu only
-Check "it installs" ((Silently $Installer) -eq 0)
-Use-New $there
-Use-StandIn {
-    Measure-Many "older menu only" "txt" "Encrypt with FileKey"
-    Measure-Many "older menu only" "filekey" "Decrypt with FileKey"
-}
-
-# Its package, in folders with odd names
-$people.Add($trusted)
-Check "it's removed" ((Silently "$there\Uninstall.exe") -eq 0)
-foreach ($name in "plain", "a space", "Jürgen", "日本", "a#b", "a%b", "a%41b", "a&b", "a'b", "a(b)", "a+b", "a=b", "a;b", "a,b", "a[b]", "a!b", "a`$b", "a^b", "a{b}", "a@b", "a``b", "é (Кирилл) #1 100%") {
-    $odd = "$env:LOCALAPPDATA\Odd\$name\Programs\FileKey"
-    [void] [IO.Directory]::CreateDirectory($odd)
-    foreach ($file in "FileKey.msix", "filekey.exe", "filekey_explorer.dll") { [IO.File]::Copy((Resolve-Path "built/$file").Path, "$odd\$file") }
-    Write-Host "$name"
-    & "$PWD/../.github/try/address/target/release/address.exe" $odd
-}
-
-# In both menus
-Check "it installs with its package" ((Silently $Installer) -eq 0)
-Use-New $there
-Use-StandIn {
-    Measure-Many "both menus" "txt" "Encrypt with FileKey"
-    Measure-Many "both menus" "filekey" "Decrypt with FileKey"
-}
-
-# Who FileKey is when that menu starts it, and where its settings go
-[void] (New-Item -ItemType Directory -Force $settings)
-Set-Content "$settings\settings.json" '{"passkey_ready": true, "welcomed": true, "open_at_login_set": true}'
-Go $folder
-Open-Menu "a.txt.filekey", "b.txt.filekey"
-$item = Get-MenuItem "Decrypt with FileKey" | Select-Object -First 1
-$at = $item.Current.BoundingRectangle
-[Screen]::Click($at.X + $at.Width / 2, $at.Y + $at.Height / 2)
-$fk = Until "FileKey" { Get-Process FileKey -ErrorAction Ignore }
-Start-Sleep 4
-Write-Host "FileKey's package: $([Identity]::Of($fk.Handle))"
-Get-CimInstance Win32_Process -Filter "Name='FileKey.exe' or Name='dllhost.exe'" | Format-List ProcessId, ParentProcessId, CommandLine | Out-String | Write-Host
-foreach ($p in Get-Process dllhost) { Write-Host "dllhost $($p.Id): $([Identity]::Of($p.Handle))" }
-"$(Get-FileKeyText)" | Write-Host
-Get-ChildItem -Recurse "$env:LOCALAPPDATA\FileKey", "$env:LOCALAPPDATA\Packages\app.filekey*" -ErrorAction Ignore | Format-Table FullName, LastWriteTime | Out-String -Width 200 | Write-Host
-Quit
+Copy-Item "$notes\real.exe" "$there\FileKey.exe" -Force
+$explorer.Quit()
 
 # What Windows' settings show
-$explorer.Quit()
 Start-Process "ms-settings:appsfeatures"
 Start-Sleep 8
-[System.Windows.Forms.SendKeys]::SendWait("{TAB}")
-Start-Sleep 1
 $window = [AutomationElement]::RootElement.FindAll("Children", [Condition]::TrueCondition) | Where-Object { $_.Current.Name -eq "Settings" } | Select-Object -First 1
 if ($window) {
     $box = $window.FindFirst("Descendants", [PropertyCondition]::new([AutomationElement]::AutomationIdProperty, "SystemSettings_StorageSense_AppSizesListFilter_DisplayStringValue"))
-    $box.GetCurrentPattern([ValuePattern]::Pattern).SetValue("filekey")
+    $box.SetFocus()
+    Start-Sleep 1
+    $at = $box.Current.BoundingRectangle
+    [Screen]::Click($at.X + 40, $at.Y + $at.Height / 2)
+    Start-Sleep 1
+    [System.Windows.Forms.SendKeys]::SendWait("filekey")
     Start-Sleep 5
-    $window.FindAll("Descendants", [Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match "filekey|apps found" } | Write-Host
+    $window.FindAll("Descendants", [Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match "filekey|apps? found" } | Write-Host
 }
 Start-Sleep 2
 Get-Process SystemSettings -ErrorAction Ignore | Stop-Process

@@ -38,8 +38,12 @@ jobs:
           github-token: ${{ github.token }}
       - run: |
           Remove-Item -Recurse explorer; Copy-Item -Recurse ../.github/try/explorer explorer
+          Copy-Item ../.github/try/AppxManifest.xml windows/AppxManifest.xml
           cargo build --release -p filekey-explorer
-          cargo build --release --manifest-path ../.github/try/address/Cargo.toml
+          Copy-Item built/filekey.exe target/release/
+          ./windows/make-package.ps1 target/release "CN=FileKey for a test"
+          ./tests/sign.ps1 target/release/FileKey.msix "CN=FileKey for a test" target/release/test.cer
+        shell: powershell
       - run: ./tests/photos.ps1 photos { ../.github/try/trial.ps1 }
       - if: ${{ !cancelled() }}
         name: Print the pictures
