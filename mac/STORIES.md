@@ -385,14 +385,15 @@ As someone who locks on a disk that doesn't clone files (HFS+, exFAT, FAT, a net
 - Accept: When that temp folder can't be on the same disk, it's on the boot disk, and the locked copy is copied 1 MiB at a time into a hidden private folder (.filekey-scratch-...) next to where it goes, then renamed; nothing shows before that rename.
 - Accept: No temp folder is left on either disk.
 - Accept: On a network disk, a folder's lock isn't refused as changed because the server settles the time of its zip's last write seconds later, while FileKey reads the zip back: there FileKey goes by its own zip's size alone.
-- Tests: interop: "staged on the boot disk, published on another: lands whole, no temp folder left on either" | interop: "...copied into a hidden folder there first, chunk by chunk, and nothing visible until the final rename" | interop: "where macOS can't keep a temp folder at the top of the disk, a file and a folder lock and unlock with nothing in sight but the result: FileKey works in a hidden folder of its own there" | unit
-- Gaps: That nothing shows during an ordinary lock on such a disk (temp folder on the same disk) isn't checked. Test idea: an FK_PROBE run of a lock on the HFS+ image. No test locks on a real network share (see UL-56): the unit test moves the zip's time on the Mac's own disk, as a server would.
+- Tests: interop: "staged on the boot disk, published on another: lands whole, no temp folder left on either" | interop: "...copied into a hidden folder there first, chunk by chunk, and nothing visible until the final rename" | interop: "where macOS can't keep a temp folder at the top of the disk, a file and a folder lock and unlock with nothing in sight but the result: FileKey works in a hidden folder of its own there" | interop: "on a WebDAV share a file locks, and again beside the first ('x (2).bin.filekey'), both whole, nothing else left on the server" | unit
+- Gaps: That nothing shows during an ordinary lock on such a disk (temp folder on the same disk) isn't checked. Test idea: an FK_PROBE run of a lock on the HFS+ image. The only network disk tried is a WebDAV share (see UL-56), which doesn't move the zip's time: the unit test does, on the Mac's own disk, as a server would.
 
-### LK-42 exFAT and FAT: taking the name first
-As someone who locks on an exFAT or FAT disk, which can't rename without replacing, I can count on FileKey still never replacing a file so that one already there is safe.
+### LK-42 exFAT, FAT and network shares: taking the name first
+As someone who locks on an exFAT or FAT disk or a network share, which can't rename without replacing, I can count on FileKey still never replacing a file so that one already there is safe.
 - Accept: FileKey first takes the name with an empty file of its own (made only if the name is free), checks it's still its own, then renames the locked copy over it.
+- Accept: On a network share, which may give a file just made another creation time once it's closed, FileKey goes by the empty file still being there and still empty.
 - Accept: A second lock lands beside the first as "x (2).bin.filekey", and no placeholder is left.
-- Tests: interop: "a file locks there, and again beside the first ('x (2).bin.filekey'), both whole, no placeholder left" | interop: "...and locking FileKey while its placeholder is being made stops a file's unlock, a folder's, and a lock: the placeholder goes, nothing is left"
+- Tests: interop: "a file locks there, and again beside the first ('x (2).bin.filekey'), both whole, no placeholder left" | interop: "...and locking FileKey while its placeholder is being made stops a file's unlock, a folder's, and a lock: the placeholder goes, nothing is left" | interop: "on a WebDAV share a file locks, and again beside the first ('x (2).bin.filekey'), both whole, nothing else left on the server"
 - Gaps: Another program can still get in between the check and the rename (README known gap). The cases where another program writes into the placeholder or swaps it are tried only for unlocks ("a placeholder that another program then "), and FAT isn't tried. Test idea: run the FK_PLACEHOLDER cases for a lock.
 
 ### LK-43 A full disk
@@ -963,8 +964,9 @@ As someone who unlocks a folder with a name this disk can't hold, I can get the 
 As someone who unlocks a big folder on a nearly full disk, I can get the zip back when there's room for it but not the folder so that I still have my files.
 - Accept: a disk that fills up while a folder is unpacked gives the zip back instead, whole, and no part of the folder.
 - Accept: a disk with room for the zip but not the folder too gives the zip back, and nothing else is left.
+- Accept: a network share that says it has no room at all may only not know, so the folder is unpacked there anyway.
 - Accept: the message reads "“Name” came back as a zip because there isn't room on this disk to unpack it."
-- Tests: interop: "a disk that fills up while a folder is unpacked gives the zip back instead (no_space), whole, and no part of the folder" | interop: "a folder with room on its disk for its zip but not the folder too comes back as the zip (no_space), nothing else left"
+- Tests: interop: "a disk that fills up while a folder is unpacked gives the zip back instead (no_space), whole, and no part of the folder" | interop: "a folder with room on its disk for its zip but not the folder too comes back as the zip (no_space), nothing else left" | interop: "a folder locks there, and unlocks to the folder, marked as downloaded, and again as 'Tree (2)', whatever room the share says it has ("
 - Gaps: The app's line is read back only for unsafe_name. A disk too full for even the zip fails the unlock, as a file's does (UL-66); untested for a folder.
 
 ### UL-47 A folder that takes files but not folders brings the zip back (no_folders)
@@ -1024,8 +1026,9 @@ As someone who unlocks on an exFAT disk (a USB stick or a camera card, say), I c
 ### UL-54 exFAT: another program's file is never replaced
 As someone who unlocks on exFAT while another program writes there, I can count on its file being kept so that FileKey's stand-in never costs anyone a file.
 - Accept: exFAT can't rename without replacing, so FileKey first takes the name with an empty file or folder of its own; if another program then writes into it or puts its own in its place, that one is left as theirs, and the copy is "x (2).bin" (a folder: "Tree (2)").
+- Accept: a program that keeps doing that gets four names, and then the unlock fails (write_failed), so FileKey never leaves something at every name there is.
 - Accept: stopped just before the copy would appear, nothing is left there, no stand-in either.
-- Tests: interop: "a placeholder that another program then " | interop: "...and a folder's: the unlocked folder is 'Tree (2)' (" | interop: "...and locking FileKey just before it would appear leaves nothing there, no placeholder either"
+- Tests: interop: "a placeholder that another program then " | interop: "...and a folder's: the unlocked folder is 'Tree (2)' (" | interop: "...and one that takes every placeholder gets four names, then the unlock fails, a file's or a folder's" | interop: "...and locking FileKey just before it would appear leaves nothing there, no placeholder either"
 - Gaps: A known gap in the README: another program could still change the stand-in in the instant between FileKey's check and its rename.
 
 ### UL-55 An HFS+ disk
@@ -1039,8 +1042,9 @@ As someone who unlocks on a Mac OS Extended (HFS+) disk, I can get my folders ba
 As someone who unlocks on a FAT disk or a network share, I can get the copy there as on other disks so that the kind of disk doesn't matter.
 - Accept: on FAT, as on exFAT, an empty file of FileKey's own takes the name first, for a moment (UL-34), and nothing else visible comes before the copy.
 - Accept: on a network share, the copy likewise appears only once it's whole and never replaces anything, and something from someone else is refused if the share can't mark it as downloaded.
-- Tests: interop: "a file and a folder unlock there, marked as downloaded, nothing visible before the copy"
-- Gaps: No test unlocks on a network share: macOS can't share a folder over SMB to itself without File Sharing turned on in System Settings.
+- Accept: a share that won't put a folder in an empty one's place, as Windows won't, takes the folder once FileKey's empty one is out of the way.
+- Tests: interop: "a file and a folder unlock there, marked as downloaded, nothing visible before the copy" | interop: "...and unlocks there, twice, marked as downloaded, with nothing in sight before the file itself" | interop: "a folder locks there, and unlocks to the folder, marked as downloaded, and again as 'Tree (2)', whatever room the share says it has (" | interop: "a folder unlocks even where the disk won't put it in its empty placeholder's place"
+- Gaps: The only network share tried is a WebDAV one, which the Mac serves to itself: macOS can't share a folder over SMB to itself without File Sharing turned on in System Settings, so SMB, NFS and AFP aren't tried. The share that won't put a folder in an empty one's place is played by a test switch, on exFAT.
 
 ## Unlocking: Stop, crashes and cleanup
 
