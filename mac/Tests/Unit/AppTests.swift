@@ -112,6 +112,15 @@ private func progressRowTests() {
                && row(.unpacking, 7, 7).text == "Saving “Video.mov”…" && row(.copying, 3, 3).fraction == 1)
     expect("AP-19 LK-61 UL-42", "a copy to another disk, and a folder being unpacked, each say so",
            row(.copying, 1, 4).text.hasPrefix("Copying “Video.mov” to its folder: ") && row(.unpacking, 1, 4, mode: .unlock, name: "Photos").text.hasPrefix("Unpacking “Photos”: "))
+    func nameless(_ stage: FileOps.Progress.Stage?, _ done: UInt64, _ total: UInt64, mode: Mode = .lock, index: Int = 1, count: Int = 1) -> ProgressWindow.Row {
+        Wording.progressRow(WorkProgress.Snapshot(name: "Video.mov", index: index, count: count, stage: stage, done: done, total: total), mode: mode, named: false)
+    }
+    let half = nameless(.working, 1, 2, index: 2, count: 3)
+    expect("AP-59 LK-49 UL-59", "once the screen has locked, a row says how far the work has got without the file's name",
+           half.text.hasPrefix("Encrypting a file (2 of 3): ") && half.fraction == 0.5
+               && nameless(.working, 1, 2, mode: .unlock).text.hasPrefix("Decrypting a file: ") && nameless(nil, 0, 0, mode: .unlock).text == "Decrypting a file…"
+               && nameless(.zipping, 0, 0).text == "Preparing a folder to encrypt…" && nameless(.unpacking, 1, 4, mode: .unlock).text.hasPrefix("Unpacking a folder: ")
+               && nameless(.copying, 1, 4).text.hasPrefix("Copying a file to its folder: ") && nameless(.working, 10, 10).text == "Saving a file…")
 }
 
 @MainActor
