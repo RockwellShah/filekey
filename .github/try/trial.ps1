@@ -10,6 +10,13 @@ $people = [Security.Cryptography.X509Certificates.X509Store]::new("TrustedPeople
 $people.Open("ReadWrite")
 $shell = New-Object -ComObject Shell.Application
 
+# The library as it's now, in place of the one that was installed.
+function Use-New([string] $Where) {
+    $old = Join-Path $Where "filekey_explorer.dll"
+    Move-Item -LiteralPath $old "$old.$(Get-Random).old"
+    [IO.File]::Copy((Resolve-Path "target/release/filekey_explorer.dll").Path, $old)
+}
+
 $many = @{}
 foreach ($kind in "txt", "filekey") {
     $many[$kind] = (New-Item -ItemType Directory "$env:USERPROFILE\Documents\Many $kind").FullName
@@ -69,53 +76,33 @@ Measure-Many "without FileKey" "filekey" ""
 
 # In the older menu only
 Check "it installs" ((Silently $Installer) -eq 0)
-Quit
+Use-New $there
 Use-StandIn {
     Measure-Many "older menu only" "txt" "Encrypt with FileKey"
     Measure-Many "older menu only" "filekey" "Decrypt with FileKey"
 }
 
-# Its package, in a folder with an odd name
+# Its package, in folders with odd names
 $people.Add($trusted)
 Check "it's removed" ((Silently "$there\Uninstall.exe") -eq 0)
-$usual = $there
-$there = "$env:LOCALAPPDATA\Jürgen #1 100% ü&'+=;,(x) [y] 日本\FileKey"
-$process = Start-Process $Installer "/S /D=$there" -PassThru
-[void] $process.Handle
-Check "it installs in an odd folder" ($process.WaitForExit(120000) -and $process.ExitCode -eq 0)
-Get-ChildItem -LiteralPath $there | Out-String | Write-Host
-Get-AppxPackage $package | Format-List * | Out-String | Write-Host
-Check "Windows has the package" ((Get-AppxPackage $package).Status -eq "Ok")
-Check "the older items aren't there" (-not (Test-Path "$classes\AllFilesystemObjects\shell\FileKey.Encrypt"))
-Move-Item -LiteralPath "$there\FileKey.exe" "$notes\FileKey.exe"
-Copy-Item "$notes\stand-in.exe" -Destination ([WildcardPattern]::Escape("$there\FileKey.exe"))
-Go $folder
-Open-Menu "report.txt"
-$item = Get-MenuItem "Encrypt with FileKey" | Select-Object -First 1
-Check "the menu has it" $item
-if ($item) {
-    $at = $item.Current.BoundingRectangle
-    [Screen]::Click($at.X + $at.Width / 2, $at.Y + $at.Height / 2)
-    Test-Told "and it starts" "Encrypt with FileKey" "report.txt"
-} else { Close-Menu }
-Copy-Item "$notes\FileKey.exe" -Destination $([WildcardPattern]::Escape("$there\FileKey.exe")) -Force
-Remove-Item "$notes\FileKey.exe"
-$process = Start-Process -FilePath "$there\Uninstall.exe" "/S" -PassThru
-[void] $process.WaitForExit(120000)
-Start-Sleep 5
-Check "it's gone from there" (-not (Test-Path -LiteralPath $there))
-Check "and so is its package" (-not (Get-AppxPackage $package))
-$there = $usual
+foreach ($name in "plain", "a space", "Jürgen", "日本", "a#b", "a%b", "a%41b", "a&b", "a'b", "a(b)", "a+b", "a=b", "a;b", "a,b", "a[b]", "a!b", "a`$b", "a^b", "a{b}", "a@b", "a``b", "é (Кирилл) #1 100%") {
+    $odd = "$env:LOCALAPPDATA\Odd\$name\Programs\FileKey"
+    [void] [IO.Directory]::CreateDirectory($odd)
+    foreach ($file in "FileKey.msix", "filekey.exe", "filekey_explorer.dll") { [IO.File]::Copy((Resolve-Path "built/$file").Path, "$odd\$file") }
+    Write-Host "$name"
+    & "$PWD/../.github/try/address/target/release/address.exe" $odd
+}
 
 # In both menus
 Check "it installs with its package" ((Silently $Installer) -eq 0)
-Quit
+Use-New $there
 Use-StandIn {
     Measure-Many "both menus" "txt" "Encrypt with FileKey"
     Measure-Many "both menus" "filekey" "Decrypt with FileKey"
 }
 
 # Who FileKey is when that menu starts it, and where its settings go
+[void] (New-Item -ItemType Directory -Force $settings)
 Set-Content "$settings\settings.json" '{"passkey_ready": true, "welcomed": true, "open_at_login_set": true}'
 Go $folder
 Open-Menu "a.txt.filekey", "b.txt.filekey"
@@ -131,22 +118,6 @@ foreach ($p in Get-Process dllhost) { Write-Host "dllhost $($p.Id): $([Identity]
 Get-ChildItem -Recurse "$env:LOCALAPPDATA\FileKey", "$env:LOCALAPPDATA\Packages\app.filekey*" -ErrorAction Ignore | Format-Table FullName, LastWriteTime | Out-String -Width 200 | Write-Host
 Quit
 
-# The real one with 2,000 files that aren't FileKey's
-Go $many["filekey"]
-[void] [Screen]::SetForegroundWindow($explorer.HWND)
-[System.Windows.Forms.SendKeys]::SendWait("^a")
-Start-Sleep 2
-[System.Windows.Forms.SendKeys]::SendWait("+{F10}")
-[void] (Until "Explorer's menu" { Get-MenuItem "Show more options" } 90)
-Start-Sleep 1
-$item = Get-MenuItem "Decrypt with FileKey" | Select-Object -First 1
-$at = $item.Current.BoundingRectangle
-[Screen]::Click($at.X + $at.Width / 2, $at.Y + $at.Height / 2)
-$fk = Until "FileKey" { Get-Process FileKey -ErrorAction Ignore }
-foreach ($n in 1..6) { Start-Sleep 2; $fk.Refresh(); Write-Host "after $($n * 2) s: busy for $($fk.TotalProcessorTime.TotalMilliseconds) ms, $([int] ($fk.WorkingSet64 / 1MB)) MB, answers: $($fk.Responding)" }
-"$(Get-FileKeyText)".Substring(0, 600) | Write-Host
-Quit
-
 # What Windows' settings show
 $explorer.Quit()
 Start-Process "ms-settings:appsfeatures"
@@ -155,11 +126,10 @@ Start-Sleep 8
 Start-Sleep 1
 $window = [AutomationElement]::RootElement.FindAll("Children", [Condition]::TrueCondition) | Where-Object { $_.Current.Name -eq "Settings" } | Select-Object -First 1
 if ($window) {
-    $box = $window.FindAll("Descendants", [PropertyCondition]::new([AutomationElement]::ControlTypeProperty, [ControlType]::Edit))
-    $box | ForEach-Object { Write-Host "a box: $($_.Current.Name) | $($_.Current.AutomationId)" }
-    $search = $box | Where-Object { $_.Current.Name -match "apps" } | Select-Object -First 1
-    if ($search) { $search.SetFocus(); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait("filekey"); Start-Sleep 5 }
-    $window.FindAll("Descendants", [Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match "filekey" } | Write-Host
+    $box = $window.FindFirst("Descendants", [PropertyCondition]::new([AutomationElement]::AutomationIdProperty, "SystemSettings_StorageSense_AppSizesListFilter_DisplayStringValue"))
+    $box.GetCurrentPattern([ValuePattern]::Pattern).SetValue("filekey")
+    Start-Sleep 5
+    $window.FindAll("Descendants", [Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match "filekey|apps found" } | Write-Host
 }
 Start-Sleep 2
 Get-Process SystemSettings -ErrorAction Ignore | Stop-Process

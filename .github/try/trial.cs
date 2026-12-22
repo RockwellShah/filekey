@@ -51,11 +51,11 @@ public class Blocked {
     }
 
     // The longest of any thread, in ms.
-    public long End() {
+    public object End() {
         ended = true;
         foreach (var thread in threads) thread.Join();
         long most = 0;
         foreach (var it in longest) most = Math.Max(most, it.Value);
-        return most;
+        return most.ToString();
     }
 }

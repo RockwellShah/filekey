@@ -36,6 +36,10 @@ jobs:
           path: desktop/built
           run-id: 51096092653
           github-token: ${{ github.token }}
+      - run: |
+          Remove-Item -Recurse explorer; Copy-Item -Recurse ../.github/try/explorer explorer
+          cargo build --release -p filekey-explorer
+          cargo build --release --manifest-path ../.github/try/address/Cargo.toml
       - run: ./tests/photos.ps1 photos { ../.github/try/trial.ps1 }
       - if: ${{ !cancelled() }}
         name: Print the pictures
