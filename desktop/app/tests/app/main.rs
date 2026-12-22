@@ -145,6 +145,7 @@ scenarios! {
         a_recovery_code_thats_on_its_way_doesnt,
         create_passkey_waits_its_turn_once,
         a_screen_lock_closes_the_setup_window,
+        a_setup_cut_short_says_what_losing_the_passkey_means,
     }
     recovery {
         a_code_shows_behind_a_warning,

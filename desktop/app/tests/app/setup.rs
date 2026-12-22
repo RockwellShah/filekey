@@ -371,3 +371,44 @@ pub async fn a_screen_lock_closes_the_setup_window() {
     t.report_is(&["The computer went to sleep, so creating a passkey stopped."]).await;
     assert!(!t.app.setup.is_open() && !t.app.is_waiting());
 }
+
+pub async fn a_setup_cut_short_says_what_losing_the_passkey_means() {
+    const NOTE: &str = "If you lose your new passkey, you'll need a backup key or its recovery code to open your files. Both are under \
+                        Recovery in the FileKey menu.";
+    // The lock itself goes on when the screen locks, but its window goes.
+    let t = first_lock(Setup::new()).await;
+    t.gate.close("publish");
+    press(t.app.setup.window(), "Create Passkey");
+    t.prompt().await.save(&key(5), Gives::KeyLater);
+    t.prompt_after(1).await.answer(&key(5));
+    t.gate.is_reached().await;
+    assert_eq!(t.app.setup.state(), "locking");
+    t.app.system_stopped(StopReason::Screen);
+    assert!(!t.app.setup.is_open());
+    t.gate.open();
+    t.report_is(&[NOTE]).await;
+    a_moment().await;
+    assert!(!t.app.setup.is_open() && t.path("report.txt.filekey").exists());
+    assert!(t.log().iter().all(|line| !line.contains("report")), "{:?}", t.log());
+    // It isn't locked yet.
+    let t = first_lock(Setup::new()).await;
+    press(t.app.setup.window(), "Create Passkey");
+    t.prompt().await.save(&key(5), Gives::KeyLater);
+    t.prompt_after(1).await;
+    t.app.system_stopped(StopReason::Screen);
+    t.report_is(&["The screen locked, so FileKey stopped 1 job waiting for your passkey.", NOTE]).await;
+    assert_eq!(t.listing(), ["report.txt"]);
+    // Nobody has pressed anything on the last screen, after a first lock and after Create Passkey….
+    let t = first_lock(Setup::new()).await;
+    press(t.app.setup.window(), "Create Passkey");
+    t.prompt().await.save(&key(5), Gives::KeyLater);
+    t.prompt_after(1).await.answer(&key(5));
+    shows(&t.app.setup, "ready").await;
+    let other = Setup::new().start();
+    made(&other, 0).await;
+    for t in [t, other] {
+        t.app.system_stopped(StopReason::Sleep);
+        assert!(!t.app.setup.is_open());
+        t.report_is(&[NOTE]).await;
+    }
+}

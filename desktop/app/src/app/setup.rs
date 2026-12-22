@@ -168,6 +168,11 @@ impl App {
         }
     }
 
+    /// The setup window is at a passkey that it created. Its last screen says what losing that means.
+    pub(super) fn shows_new_passkey(&self) -> bool {
+        matches!(self.setup.state(), "using" | "locking" | "ready")
+    }
+
     /// Create Passkey… in the menu. While its window is open this brings it forward, and while it waits for its turn, it does nothing
     /// more.
     pub(super) fn create_passkey(self: &Rc<Self>) {
@@ -203,6 +208,10 @@ impl App {
 }
 
 // The screens
+
+/// What the last screen says, in the progress window's words: that says it if the system closes the setup window before then.
+pub(super) const NEW_PASSKEY_NOTE: &str = "If you lose your new passkey, you'll need a backup key or its recovery code to open your files. \
+                                           Both are under Recovery in the FileKey menu.";
 
 const SET_UP: &str = "Set Up FileKey";
 const CREATE: &str = "Create Passkey";

@@ -27,6 +27,7 @@ use key::{Asking, Holder};
 use line::Line;
 use recovery::Recovered;
 use requests::{Job, State};
+use setup::NEW_PASSKEY_NOTE;
 use slint::{Timer, TimerMode};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -431,12 +432,15 @@ impl App {
             }
         }
         self.recovery_entry.cancel(wording::stopped(), "stop");
-        // What they show names files.
-        self.setup.close("stop");
-        self.backup.close("stop");
         if let Some(line) = stopped.line(reason) {
             self.say_stopped(line);
         }
+        if reason.is_systems() && self.shows_new_passkey() {
+            self.report(NEW_PASSKEY_NOTE.into(), true);
+        }
+        // What they show names files. They go once everything's said, so that FileKey stays in front with it.
+        self.setup.close("stop");
+        self.backup.close("stop");
     }
 
     /// Say what a stop stopped. Whoever pressed Stop knows, so only the system's own stops are reported: those can come with FileKey
