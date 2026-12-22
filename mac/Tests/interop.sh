@@ -1623,6 +1623,16 @@ else
   fail "couldn't create or attach a FAT disk image (hdiutil)"
 fi
 
+echo "== a folder's listing, read no further than its names"
+# Guard Malloc puts each piece of memory right before some that can't be read, so reading past what a listing gave ends in
+# a crash. Here for the folder being locked, and for the temp folder a stopped unlock takes away again.
+mkdir -p "$W/gm/Many" "$W/gm/u" && for i in $(seq 1 60); do echo "$i" > "$W/gm/Many/file-$i.txt"; done
+f=$(DYLD_INSERT_LIBRARIES=/usr/lib/libgmalloc.dylib "$FK" lock "$ALICE" "$W/gm/Many" 2> "$W/gm/lock.txt"); rc=$?
+mv "$f" "$W/gm/u/" 2> /dev/null
+err=$(DYLD_INSERT_LIBRARIES=/usr/lib/libgmalloc.dylib FK_CANCEL_AT=publish "$FK" unlock "$ALICE" "$W/gm/u/Many.zip.filekey" 2>&1)
+check '[ $rc = 0 ] && grep -q GuardMalloc "$W/gm/lock.txt" && [ "$f" = "$W/gm/Many.zip.filekey" ] && grep -q GuardMalloc <<< "$err" && [ "$(swcode <<< "$err")" = cancelled ] && [ "$(names "$W/gm/u")" = "Many.zip.filekey|" ] && clean "$W/gm" "$W/gm/u"' \
+  "listing a folder of 60 files reads no further than its names, to lock it and to take a temp folder away (under Guard Malloc)"
+
 echo "== classification (same routing as the web drop zone)"
 mkdir -p "$W/cls"
 printf 'FKSP\001\001\000\000rest-of-a-vault-package' > "$W/cls/vault.filekey"
