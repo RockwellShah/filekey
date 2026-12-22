@@ -5,7 +5,6 @@
 use super::{NAME, use_terminal};
 use std::env;
 use std::ffi::OsStr;
-use std::fmt::Write;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc::channel;
@@ -76,30 +75,7 @@ fn finish(work: IAsyncOperationWithProgress<DeploymentResult, DeploymentProgress
     result.ExtendedErrorCode()?.ok().map_err(|e| Error::new(e.code(), result.ErrorText().unwrap_or_default().to_string_lossy()))
 }
 
+/// Windows makes an address of a path by itself, with whatever is in it. It doesn't understand one where a letter like ü is escaped.
 fn address(path: &Path) -> Result<Uri> {
-    Uri::CreateUri(&HSTRING::from(address_text(path.to_str().ok_or(E_INVALIDARG)?)))
-}
-
-/// A path as an address has it, where some letters mean something else.
-fn address_text(path: &str) -> String {
-    let mut text = String::from("file:///");
-    for byte in path.bytes() {
-        match byte {
-            b'\\' => text.push('/'),
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b':' | b'-' | b'.' | b'_' | b'~' => text.push(byte.into()),
-            _ => write!(text, "%{byte:02X}").expect("a string takes anything"),
-        }
-    }
-    text
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_folder_with_any_name_has_an_address() {
-        assert_eq!(address_text(r"C:\Users\Jürgen #1\100% (new)"), "file:///C:/Users/J%C3%BCrgen%20%231/100%25%20%28new%29");
-        assert!(address(Path::new(r"C:\Users\Jürgen #1\100% (new)")).is_ok());
-    }
+    Uri::CreateUri(&HSTRING::from(path))
 }

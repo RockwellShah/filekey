@@ -33,8 +33,8 @@ function Until([string] $What, [scriptblock] $Look, [int] $Seconds = 30) {
 }
 
 # Runs an installer that shows nothing, and gives its exit code. Start-Process -Wait would wait for the FileKey that it opens too.
-function Silently([string] $Program) {
-    $process = Start-Process $Program "/S" -PassThru
+function Silently([string] $Program, [string] $How = "/S") {
+    $process = Start-Process $Program $How -PassThru
     [void] $process.Handle
     if (-not $process.WaitForExit(120000)) { throw "$Program never ended" }
     $process.ExitCode
@@ -80,6 +80,11 @@ function Get-MenuItem([string] $Name) {
     }
 }
 
+function Press-MenuItem($Item) {
+    $at = $Item.Current.BoundingRectangle
+    [Screen]::Click($at.X + $at.Width / 2, $at.Y + $at.Height / 2)
+}
+
 function Select-File([string[]] $Names) {
     $how = 1 + 4 + 8 + 16 # selected, and nothing else, in view, and with the keyboard
     foreach ($name in $Names) { $explorer.Document.SelectItem($explorer.Document.Folder.ParseName($name), $how); $how = 1 }
@@ -87,22 +92,32 @@ function Select-File([string[]] $Names) {
     Start-Sleep -Milliseconds 300
 }
 
-function Open-Menu([string[]] $Names) {
-    Select-File $Names
-    [System.Windows.Forms.SendKeys]::SendWait("+{F10}")
-    [void] (Until "Explorer's menu" { Get-MenuItem "Show more options" })
-    Start-Sleep -Milliseconds 700
-}
-
-# Goes on to the older menu, by the key that the menu shows for that once it has been open for a moment.
-function Open-OlderMenu {
-    [System.Windows.Forms.SendKeys]::SendWait("w")
-    [void] (Until "Explorer's older menu" { [OlderMenu]::Items() })
-    Start-Sleep -Milliseconds 700
-}
-
 function Close-Menu {
     foreach ($menu in 1..2) { [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep -Milliseconds 300 }
+}
+
+# Opens the menu for these, or goes on from there to the older one, by the key that the menu shows for that once it has been open for a
+# moment. If something else comes in front, it does so again: GitHub's computers with ARM offer to install Linux at some point.
+function Open-Menu([string[]] $Names, [switch] $Older) {
+    foreach ($time in 1..3) {
+        Get-Process wsl -ErrorAction Ignore | Stop-Process -Force -ErrorAction Continue
+        Select-File $Names
+        try {
+            [System.Windows.Forms.SendKeys]::SendWait("+{F10}")
+            [void] (Until "Explorer's menu" { Get-MenuItem "Show more options" } 10)
+            Start-Sleep -Milliseconds 700
+            if ($Older) {
+                [System.Windows.Forms.SendKeys]::SendWait("w")
+                [void] (Until "Explorer's older menu" { [OlderMenu]::Items() } 5)
+                Start-Sleep -Milliseconds 700
+            }
+            return
+        } catch {
+            $why = $_
+            Close-Menu
+        }
+    }
+    throw $why
 }
 
 # What FileKey is started with shows nowhere, so there's something else in its place meanwhile, which writes that down.
@@ -112,7 +127,12 @@ function Use-StandIn([scriptblock] $Work) {
     try { & $Work } finally { Move-Item "$notes\FileKey.exe" "$there\FileKey.exe" -Force }
 }
 
-function Get-Told { Get-ChildItem "$notes\*.told" | ForEach-Object { Get-Content -Raw $_; Remove-Item $_ } }
+# What the stand-in wrote down. That's in the registry, so this also shows that Windows doesn't keep what FileKey writes there to itself
+# when its package started it. Open at Login wouldn't work then.
+function Get-Told {
+    $key = Get-Item $written -ErrorAction Ignore
+    foreach ($note in $key.Property) { $key.GetValue($note); Remove-ItemProperty $written $note }
+}
 
 # Checks that $What started FileKey once, for exactly these.
 function Test-Told([string] $What, [string] $Item, [string[]] $Names) {
@@ -129,21 +149,21 @@ $folder = (New-Item -ItemType Directory "$env:USERPROFILE\Documents\Things of mi
 [void] (New-Item -ItemType Directory "$folder\Photos")
 foreach ($name in "report.txt", "Übung 100% & more.txt", "a.txt.filekey", "b.txt.filekey") { Set-Content "$folder\$name" "Hello" }
 $notes = (New-Item -ItemType Directory "$env:TEMP\FileKey notes").FullName
-$source = @'
+$written = "HKCU:\Software\FileKey test"
+Set-Content "$notes\stand-in.cs" @'
 using System;
 using System.IO;
 using System.Text;
+using Microsoft.Win32;
 class StandIn {
     static void Main() {
         var told = new MemoryStream();
         Console.OpenStandardInput().CopyTo(told);
-        var note = Path.Combine(@"NOTES", Guid.NewGuid().ToString());
-        File.WriteAllText(note, Encoding.Unicode.GetString(told.ToArray()));
-        File.Move(note, note + ".told");
+        using (var key = Registry.CurrentUser.CreateSubKey(@"Software\FileKey test"))
+            key.SetValue(Guid.NewGuid().ToString(), Encoding.Unicode.GetString(told.ToArray()));
     }
 }
 '@
-Set-Content "$notes\stand-in.cs" $source.Replace("NOTES", $notes)
 # Only Windows' own PowerShell makes programs.
 $make = "Add-Type -OutputType WindowsApplication -OutputAssembly '$notes\stand-in.exe' -Path '$notes\stand-in.cs'"
 powershell.exe -NoProfile -Command $make
@@ -174,8 +194,7 @@ $cases = @(
     @{ names = "report.txt", "a.txt.filekey"; item = "Encrypt with FileKey" })
 function Test-OlderMenu($Case) {
     $what = "the older menu for $($Case.names -join ", ")"
-    Open-Menu $Case.names
-    Open-OlderMenu
+    Open-Menu $Case.names -Older
     $items = @([OlderMenu]::Items()) -match "FileKey"
     Check "$what has $($Case.item)" ("$items" -eq $Case.item)
     if ($items) { [OlderMenu]::Press($items[0]); Test-Told "and that starts FileKey with them" $Case.item $Case.names } else { Close-Menu }
@@ -199,8 +218,7 @@ function Test-Decrypt([string] $What) {
         $text -match "a\.txt\.filekey" -and $text -match "b\.txt\.filekey"
     })
 }
-Open-Menu "a.txt.filekey", "b.txt.filekey"
-Open-OlderMenu
+Open-Menu "a.txt.filekey", "b.txt.filekey" -Older
 [OlderMenu]::Press("Decrypt with FileKey")
 Test-Decrypt "FileKey itself takes them"
 Quit
@@ -241,11 +259,10 @@ if ($Certificate) {
         Use-StandIn {
             foreach ($case in $cases + @{ names = "a.txt.filekey", "report.txt"; item = "Encrypt with FileKey" }) {
                 Open-Menu $case.names
-                $item = Get-MenuItem $case.item | Select-Object -First 1
+                $item = try { Until "it" { Get-MenuItem $case.item | Select-Object -First 1 } 5 } catch { $null }
                 Check "Windows 11's own menu for $($case.names -join ", ") has $($case.item)" $item
                 if ($item) {
-                    $at = $item.Current.BoundingRectangle
-                    [Screen]::Click($at.X + $at.Width / 2, $at.Y + $at.Height / 2)
+                    Press-MenuItem $item
                     Test-Told "and that starts FileKey with them" $case.item $case.names
                 } else {
                     Close-Menu
@@ -281,11 +298,19 @@ foreach ($what in $all) {
 Check "Windows no longer has its package" (-not (Get-AppxPackage $package))
 Check "it no longer opens at login" ($null -eq (Get-Item "$windows\Run").GetValue("FileKey"))
 Check "it no longer runs" (-not (Get-Process FileKey -ErrorAction Ignore))
-Open-Menu "report.txt"
-Open-OlderMenu
+Open-Menu "report.txt" -Older
 Check "nothing of it is in Explorer's menu" (-not (@([OlderMenu]::Items()) -match "FileKey"))
 Close-Menu
 Check "the person's files are still there" ((Get-ChildItem $folder).Count -eq 5)
+
+# Where a person's own folder has a name like this one, Windows has to find the package there too.
+if ($Certificate) {
+    $odd = "$env:LOCALAPPDATA\Jürgen #1 100% 日本"
+    Check "it installs in a folder with any name" ((Silently $Installer "/S /D=$odd\FileKey") -eq 0)
+    Check "Windows has its package" ((Get-AppxPackage $package).Status -eq "Ok")
+    Check "it's removed from there" ((Silently "$odd\FileKey\Uninstall.exe") -eq 0)
+    try { [void] (Until "it to go" { -not (Test-Path "$odd\FileKey") -and -not (Get-AppxPackage $package) }) } catch { Check "all of it is gone" $false }
+}
 $explorer.Quit()
 if ($Certificate) { $people.Remove($trusted) }
 if ($failed) { Write-Host "$failed failed" } else { Write-Host "all passed" }

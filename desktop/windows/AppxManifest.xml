@@ -8,14 +8,18 @@
   xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
   xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
   xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
-  IgnorableNamespaces="uap uap10 rescap com desktop4 desktop5">
+  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+  IgnorableNamespaces="uap uap10 rescap com desktop4 desktop5 desktop6">
   <Identity Name="app.filekey.FileKey" Publisher="PUBLISHER" Version="VERSION" ProcessorArchitecture="PROCESSOR" />
   <Properties>
-    <!-- Windows' list of installed apps has it next to FileKey itself. -->
-    <DisplayName>FileKey in the right-click menu</DisplayName>
+    <DisplayName>FileKey</DisplayName>
     <PublisherDisplayName>FileKey</PublisherDisplayName>
     <Logo>logo.png</Logo>
     <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+    <!-- When FileKey is started from that menu, it's part of this package. Its settings still go where they always do, and not to a place
+         that only the package sees. -->
+    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
+    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
   </Properties>
   <Resources>
     <Resource Language="en-us" />
@@ -25,6 +29,7 @@
   </Dependencies>
   <Capabilities>
     <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
   </Capabilities>
   <Applications>
     <Application Id="FileKey" Executable="FileKey.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
