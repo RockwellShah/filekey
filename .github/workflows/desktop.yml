@@ -27,6 +27,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -yqq libdbus-1-dev
       - run: cargo test --workspace --locked
 
   # The same file handling on other kinds of disks.
@@ -42,3 +44,24 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: ${{ matrix.run }}
+
+  # Passkeys, as far as they go with nobody there: a security key in software that Linux takes for a USB one, and requests that
+  # Windows takes and FileKey then stops.
+  passkeys:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - if: runner.os == 'Windows'
+        run: cargo test -p filekey-passkeys --locked -- --ignored --nocapture
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -yqq libdbus-1-dev
+          sudo modprobe uhid
+          cargo test -p filekey-passkeys --locked --features soft-key --test uhid -- --ignored --nocapture --test-threads=1
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo
