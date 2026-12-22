@@ -168,6 +168,7 @@ scenarios! {
         a_phones_backup_key_gives_its_key_later,
         a_second_recovery_file_leaves_the_first,
         a_recovery_file_opens_to_its_code,
+        a_screen_lock_keeps_a_recovery_files_code_from_showing,
         a_recovery_files_code_decrypts,
         a_backup_key_decrypts,
         a_passkey_that_opens_nothing_is_no_backup_key,
@@ -207,10 +208,12 @@ scenarios! {
     }
     stops {
         a_screen_lock_clears_what_named_files,
-        a_screen_lock_stops_work_and_says_so,
+        sleep_stops_work_and_says_so,
+        sleep_and_a_screen_lock_stop_what_waits_for_the_person,
+        work_goes_on_when_the_screen_locks,
         sleep_and_then_a_screen_lock_keep_the_note,
         a_stop_too_late_to_stop_a_file_says_so,
-        work_that_ends_after_a_screen_lock_names_nothing,
+        stopped_work_that_ends_after_a_screen_lock_names_nothing,
         quitting_waits_for_what_was_written_to_go,
         quitting_doesnt_wait_forever,
         a_launch_removes_what_a_crash_left,

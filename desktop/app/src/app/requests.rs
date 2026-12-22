@@ -76,7 +76,7 @@ pub(super) struct Job {
     pub tracker: Tracker,
     /// When its work started, which orders the progress window's rows.
     pub working_since: Cell<Option<Instant>>,
-    /// The screen locked while it was under way, so its row names nothing while it stops, which a slow disk can hold up.
+    /// The screen locked while it was under way, so from then on nothing that FileKey says of it names a file.
     pub nameless: Cell<bool>,
     /// Its work had its one chance to bring the progress window up.
     pub shown: Cell<bool>,
@@ -282,13 +282,13 @@ impl App {
     /// late. Whoever stopped it expects nothing, and is told.
     fn tell_done(self: &Rc<Self>, job: &Job, name: Option<&str>, result: &str, took: f64) {
         let (done, late) = (done(job.mode), job.ending.is_ended());
+        if late {
+            self.report(format!("{done} {} anyway, since it was almost done.", name.unwrap_or("a file")), name.is_none());
+        }
         match name {
-            None => self.report(format!("{done} a file anyway, since it was almost done when the screen locked."), true),
-            Some(name) if late => {
-                self.report(format!("{done} {name} anyway, since it was almost done."), false);
-                self.say(&format!("{done} {name} → {result} ({took:.1}s)"));
-            }
             Some(name) => self.say(&format!("{done} {name} → {result} ({took:.1}s)")),
+            None if late => {}
+            None => self.say(&format!("{done} a file ({took:.1}s)")),
         }
     }
 
@@ -312,15 +312,19 @@ impl App {
         }
     }
 
-    /// It was a recovery file: its code shows, unless a stop came meanwhile.
+    /// It was a recovery file: its code shows, unless a stop or a screen lock came meanwhile.
     fn tell_code(self: &Rc<Self>, job: &Job, name: Option<&str>, contents: RecoveryFileContents) {
         match name {
-            Some(name) if !job.ending.is_ended() => {
+            _ if job.ending.is_ended() => self.say("A recovery file was opened just as FileKey stopped, so its code isn't shown."),
+            None => {
+                let line = "A recovery file's code wasn't shown, since the screen locked. Decrypt the file again to see it.";
+                self.report(line.into(), true);
+            }
+            Some(name) => {
                 let code = contents.identity.fingerprint().code();
                 self.say(&format!("{name} is a recovery file. It holds the recovery code for passkey code {code}."));
                 self.show_recovered(contents);
             }
-            _ => self.say("A recovery file was opened just as FileKey stopped, so its code isn't shown."),
         }
     }
 

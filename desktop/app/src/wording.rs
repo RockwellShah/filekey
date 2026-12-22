@@ -148,9 +148,13 @@ fn size_in(bytes: u64, unit: f64) -> String {
 }
 
 /// One request's row: the file (and which of its files it is), what's being done to it, and how far that has got, if there's
-/// telling.
-pub fn progress_row(s: &Shown, mode: Mode) -> (String, Option<f32>) {
-    let mut file = format!("“{}”", s.name);
+/// telling. Once the screen has locked it isn't `named`, and says all that without the file's name.
+pub fn progress_row(s: &Shown, mode: Mode, named: bool) -> (String, Option<f32>) {
+    let mut file = match s.progress.map(|at| at.stage) {
+        _ if named => format!("“{}”", s.name),
+        Some(Stage::Zipping | Stage::Unpacking) => "a folder".into(),
+        _ => "a file".into(),
+    };
     if s.count > 1 {
         file += &format!(" ({} of {})", s.index, s.count);
     }
@@ -413,7 +417,7 @@ mod tests {
     fn a_row_says_how_far_a_file_has_got() {
         let row = |progress: Option<(Stage, u64, u64)>, mode, name: &str, index, count| {
             let progress = progress.map(|(stage, done, total)| Progress { stage, done, total });
-            progress_row(&Shown { name: name.into(), index, count, progress }, mode)
+            progress_row(&Shown { name: name.into(), index, count, progress }, mode, true)
         };
         let video = |progress, mode| row(progress, mode, "Video.mov", 1, 1);
         let (text, part) = row(Some((Stage::Working, 1_200_000_000, 4_000_000_000)), Mode::Lock, "Video.mov", 2, 3);
@@ -428,6 +432,23 @@ mod tests {
         assert_eq!(video(Some((Stage::Working, 0, 0)), Mode::Lock), ("Saving “Video.mov”…".into(), Some(1.0)));
         assert_eq!(video(Some((Stage::Unpacking, 7, 7)), Mode::Unlock), ("Saving “Video.mov”…".into(), Some(1.0)));
         assert!(video(Some((Stage::Unpacking, 1, 4)), Mode::Unlock).0.starts_with("Unpacking “Video.mov”: "));
+    }
+
+    #[test]
+    fn a_row_names_nothing_once_the_screen_has_locked() {
+        let row = |progress: Option<(Stage, u64, u64)>, mode, count| {
+            let progress = progress.map(|(stage, done, total)| Progress { stage, done, total });
+            progress_row(&Shown { name: "Video.mov".into(), index: 1, count, progress }, mode, false)
+        };
+        for (progress, mode, count, text) in [
+            (None, Mode::Unlock, 1, "Decrypting a file…"),
+            (Some((Stage::Working, 5, 10)), Mode::Lock, 3, "Encrypting a file (1 of 3): 5 bytes of 10 bytes"),
+            (Some((Stage::Working, 10, 10)), Mode::Lock, 1, "Saving a file…"),
+            (Some((Stage::Zipping, 0, 0)), Mode::Lock, 1, "Preparing a folder to encrypt…"),
+            (Some((Stage::Unpacking, 1, 4)), Mode::Unlock, 1, "Unpacking a folder: 1 byte of 4 bytes"),
+        ] {
+            assert_eq!(row(progress, mode, count).0, text);
+        }
     }
 
     #[test]

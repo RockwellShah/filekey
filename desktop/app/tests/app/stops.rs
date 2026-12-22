@@ -20,27 +20,61 @@ pub async fn a_screen_lock_clears_what_named_files() {
     assert!(t.report().is_empty() && t.log().is_empty());
 }
 
-pub async fn a_screen_lock_stops_work_and_says_so() {
-    for (reason, why) in [(StopReason::Screen, "The screen locked"), (StopReason::Sleep, "The computer went to sleep")] {
-        let t = Test::new();
-        t.gate.close("destination");
-        t.lock(&[&t.file("report.txt", "Hello")]);
-        t.prompt().await.answer(&key(1));
-        t.gate.is_reached().await;
-        t.app.system_stopped(reason);
-        t.gate.open();
-        t.report_is(&[&format!("{why}, so FileKey stopped 1 job in progress.")]).await;
-        assert!(t.listing() == ["report.txt"] && t.leaves_nothing());
-        let names_it = t.log().iter().any(|line| line.contains("report.txt"));
-        assert_eq!(names_it, reason == StopReason::Sleep, "{:?}", t.log());
+pub async fn sleep_stops_work_and_says_so() {
+    let t = Test::new();
+    t.gate.close("destination");
+    t.lock(&[&t.file("report.txt", "Hello")]);
+    t.prompt().await.answer(&key(1));
+    t.gate.is_reached().await;
+    t.app.system_stopped(StopReason::Sleep);
+    t.gate.open();
+    t.report_is(&["The computer went to sleep, so FileKey stopped 1 job in progress."]).await;
+    assert!(t.listing() == ["report.txt"] && t.leaves_nothing());
+}
 
-        // And a prompt.
+pub async fn sleep_and_a_screen_lock_stop_what_waits_for_the_person() {
+    for (reason, why) in [(StopReason::Screen, "The screen locked"), (StopReason::Sleep, "The computer went to sleep")] {
         let t = Test::new();
         t.lock(&[&t.file("report.txt", "Hello")]);
         t.prompt().await;
         t.app.system_stopped(reason);
         t.report_is(&[&format!("{why}, so FileKey stopped 1 job waiting for your passkey.")]).await;
         assert!(t.listing() == ["report.txt"] && !t.computer.asks());
+    }
+}
+
+pub async fn work_goes_on_when_the_screen_locks() {
+    for locks in [true, false] {
+        let t = Test::new();
+        t.gate.close("publish");
+        if locks {
+            t.lock(&[&t.file("one.txt", "1"), &t.file("two.txt", "2")]);
+        } else {
+            t.unlock(&[&t.locked("one.txt", "1", &key(1)), &t.locked("two.txt", "2", &key(1))]);
+        }
+        t.prompt().await.answer(&key(1));
+        t.gate.is_reached().await;
+        // One that has no key yet stops, and nothing else.
+        t.lock(&[&t.file("later.txt", "3")]);
+        t.prompt_after(1).await;
+        t.app.system_stopped(StopReason::Screen);
+        assert_eq!(t.rows(), ["Saving a file (1 of 2)…"]);
+        t.gate.open();
+        let stopped = "The screen locked, so FileKey stopped 1 job waiting for your passkey.";
+        t.report_is(&[stopped]).await;
+        assert_eq!((t.listing().len(), t.path("later.txt.filekey").exists(), t.leaves_nothing()), (5, false, true));
+        let log = t.log();
+        let done = if locks { "Encrypted a file (" } else { "Decrypted a file (" };
+        assert!(log.len() == 3 && log[0] == stopped && log[1..].iter().all(|line| line.starts_with(done)), "{log:?}");
+        // Whatever comes next has its names again.
+        if locks {
+            fs::remove_file(t.path("two.txt")).unwrap();
+            t.unlock(&[&t.path("two.txt.filekey")]);
+            t.prompt_after(2).await.answer(&key(1));
+            t.idle().await;
+            t.logged("Decrypted two.txt.filekey → two.txt");
+        }
+        assert_eq!(fs::read_to_string(t.path("two.txt")).unwrap(), "2");
     }
 }
 
@@ -55,7 +89,7 @@ pub async fn sleep_and_then_a_screen_lock_keep_the_note() {
 }
 
 pub async fn a_stop_too_late_to_stop_a_file_says_so() {
-    for reason in [StopReason::Stop, StopReason::Screen] {
+    for has_locked in [false, true] {
         for locks in [true, false] {
             let t = Test::new();
             t.gate.close("published");
@@ -66,28 +100,23 @@ pub async fn a_stop_too_late_to_stop_a_file_says_so() {
             }
             t.prompt().await.answer(&key(1));
             t.gate.is_reached().await;
-            if reason == StopReason::Stop {
-                t.app.pick(Pick::Stop)
-            } else {
-                t.app.system_stopped(reason)
+            if has_locked {
+                t.app.system_stopped(StopReason::Screen);
             }
+            t.app.pick(Pick::Stop);
             t.gate.open();
             let (done, name) = if locks { ("Encrypted", "one.txt") } else { ("Decrypted", "one.txt.filekey") };
-            if reason == StopReason::Stop {
-                t.report_is(&[&format!("{done} {name} anyway, since it was almost done.")]).await;
-            } else {
-                let stopped = "The screen locked, so FileKey stopped 1 job in progress.";
-                let late = format!("{done} a file anyway, since it was almost done when the screen locked.");
-                t.report_is(&[stopped, &late]).await;
-                assert_eq!(t.log().len(), 2, "{:?}", t.log());
-            }
+            let name = if has_locked { "a file" } else { name };
+            t.report_is(&[&format!("{done} {name} anyway, since it was almost done.")]).await;
+            let names_it = t.log().iter().any(|line| line.contains("one.txt"));
+            assert_eq!(names_it, !has_locked, "{:?}", t.log());
             // The one that was done stays, and the next never starts.
             assert_eq!((t.listing().len(), t.leaves_nothing()), (3, true));
         }
     }
 }
 
-pub async fn work_that_ends_after_a_screen_lock_names_nothing() {
+pub async fn stopped_work_that_ends_after_a_screen_lock_names_nothing() {
     let mut setup = Setup::default();
     setup.times.quick_work = Duration::from_millis(20);
     let t = setup.start();
@@ -95,15 +124,14 @@ pub async fn work_that_ends_after_a_screen_lock_names_nothing() {
     t.lock(&[&t.file("report.txt", "Hello")]);
     t.prompt().await.answer(&key(1));
     until("the window", || t.app.progress.is_open()).await;
+    t.app.pick(Pick::Stop);
     t.app.system_stopped(StopReason::Screen);
-    let stopped = "The screen locked, so FileKey stopped 1 job in progress.";
-    assert_eq!(texts(t.app.progress.window()), ["Stopping…", stopped]);
     a_moment().await;
-    assert_eq!(t.rows(), ["Stopping…"]);
+    assert_eq!(texts(t.app.progress.window()), ["Stopping…"]);
     has_buttons(t.app.progress.window(), &["Stop"]);
     t.gate.open();
-    t.report_is(&[stopped]).await;
-    assert!(t.listing() == ["report.txt"] && t.rows().is_empty());
+    until("the window to go", || !t.app.progress.is_open()).await;
+    assert!(t.listing() == ["report.txt"] && t.report().is_empty() && t.log().is_empty());
 }
 
 /// Tells once FileKey can go.

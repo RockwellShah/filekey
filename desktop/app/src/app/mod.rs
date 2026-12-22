@@ -385,8 +385,9 @@ impl App {
         ending
     }
 
-    /// The computer goes to sleep, or its screen locks. Both stop everything, as Stop does. A screen lock also clears what FileKey has
-    /// shown, since that names files: the Logs window, and the report but for the lines that are kept.
+    /// The computer goes to sleep, or its screen locks. Sleep stops everything, as Stop does. A screen lock stops what still needs the
+    /// person: work that has its key goes on, since a big job is mostly left alone, and so is a screen that locks. It also clears what
+    /// FileKey has shown, since that names files: the Logs window, and the report but for the lines that are kept.
     pub fn system_stopped(self: &Rc<Self>, reason: StopReason) {
         // A recovery code on the screen or the clipboard goes first, as one on an unattended computer would.
         let how = if reason == StopReason::Screen { "screen" } else { "sleep" };
@@ -408,12 +409,14 @@ impl App {
     }
 
     /// Stop everything: close the passkey prompt, drop the requests that wait for theirs, and stop work at its next piece, whose
-    /// result goes. There's no key to forget, since each request's own goes when its work ends.
+    /// result goes. Only a screen lock leaves work going. There's no key to forget, since each request's own goes when its work ends.
     fn stop_all(self: &Rc<Self>, reason: StopReason) {
         self.last_stop.set(reason);
         let mut stopped = Stopped::default();
+        let mut going_on = Vec::new();
         for job in self.jobs.borrow().iter().filter(|job| !job.ending.is_ended()) {
             match job.state.get() {
+                State::Working if reason == StopReason::Screen => going_on.push(job.ending.clone()),
                 // One that's still checking its files is in progress too, as far as anyone can tell.
                 State::Checking | State::Working => stopped.in_progress += 1,
                 State::WaitingForKey if job.takes_code => stopped.waiting_for_code += 1,
@@ -421,7 +424,11 @@ impl App {
             }
         }
         for ending in self.under_way.take().iter().filter_map(Weak::upgrade) {
-            ending.end(wording::stopped());
+            if going_on.iter().any(|other| Rc::ptr_eq(other, &ending)) {
+                self.under_way.borrow_mut().push(Rc::downgrade(&ending));
+            } else {
+                ending.end(wording::stopped());
+            }
         }
         self.recovery_entry.cancel(wording::stopped(), "stop");
         // What they show names files.
@@ -547,8 +554,9 @@ impl App {
         let mut working: Vec<_> = self.jobs.borrow().iter().filter(|job| job.state.get() == State::Working).cloned().collect();
         working.sort_by_key(|job| job.working_since.get());
         let row = |job: &Rc<Job>| match job.nameless.get() {
-            true => ("Stopping…".to_owned(), None),
-            false => wording::progress_row(&job.tracker.shown(), job.mode),
+            // It's stopping, which a slow disk can hold up, and there's no more to say of it.
+            true if job.ending.is_ended() => ("Stopping…".to_owned(), None),
+            nameless => wording::progress_row(&job.tracker.shown(), job.mode, !nameless),
         };
         self.progress.show_rows(&working.iter().map(row).collect::<Vec<_>>());
         if working.is_empty() {

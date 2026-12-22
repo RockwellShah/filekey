@@ -192,6 +192,20 @@ pub async fn a_recovery_file_opens_to_its_code() {
     has_buttons(window, &["Copy", "Decrypt Files with This Code…", "Done"]);
 }
 
+pub async fn a_screen_lock_keeps_a_recovery_files_code_from_showing() {
+    let t = Test::new();
+    let file = done(&t, &key(1), &key(9)).await;
+    // The screen locks while something before it is still at work.
+    t.gate.close("publish");
+    t.unlock(&[&t.locked("report.txt", "Hello", &key(9)), &file]);
+    t.prompt_after(3).await.answer(&key(9));
+    t.gate.is_reached().await;
+    t.app.system_stopped(StopReason::Screen);
+    t.gate.open();
+    t.report_is(&["A recovery file's code wasn't shown, since the screen locked. Decrypt the file again to see it."]).await;
+    assert!(!t.app.recovery_code.is_open() && t.path("report.txt").exists());
+}
+
 pub async fn a_recovery_files_code_decrypts() {
     let t = Test::new();
     let file = done(&t, &key(1), &key(9)).await;
