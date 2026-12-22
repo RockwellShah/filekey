@@ -1974,17 +1974,17 @@ wait_for '[ "$(shows choose)" -gt $chooses ]' 5
 spress "Create Passkey"
 wait_for 'started lock $before' 10; going=$?
 post_and_wait screen-locked "cleared by=test-screen"
-after=$(swin)
+wait_for '[[ "$(swin)" == "visible=no"* ]]' 3; gone=$?
 wait "$P1"; rc=$?
 wait_for 'all_freed' 5; freed=$?
 defaults delete "$BID" FKTestSlowMs
 wait_for 'holds_report' 3; told=$?
 said=$(both_have "$LOSE"); named="$(report_has "$NAME") $(logs_have "$NAME")"
 ok_report
-check '[ $going = 0 ] && [ "$(shows locking)" = $((lockings + 1)) ] && [ "$(latest "setup-window closed by=")" = test-screen ] && [ "${after%% | title=*}" = "visible=no" ] && [ "$(events "stop by=test-screen jobs=0 waiting=0 going-on=1")" = $((goes + 1)) ] && [ $rc = 0 ] && [ $freed = 0 ] && [ "$(shows ready)" = $readies ] && [ $told = 0 ] && [ "$said" = yes ] && [ "$named" = "no no" ]' \
+check '[ $going = 0 ] && [ "$(shows locking)" = $((lockings + 1)) ] && [ "$(latest "setup-window closed by=")" = test-screen ] && [ $gone = 0 ] && [ "$(events "stop by=test-screen jobs=0 waiting=0 going-on=1")" = $((goes + 1)) ] && [ $rc = 0 ] && [ $freed = 0 ] && [ "$(shows ready)" = $readies ] && [ $told = 0 ] && [ "$said" = yes ] && [ "$named" = "no no" ]' \
   "...and a screen lock during the first lock itself closes the window while the lock goes on, and the progress window says what losing the new passkey means and where the backup key and the recovery code are, naming no file" \
-  "going=$going after=$after rc=$rc freed=$freed told=$told said=$said named=$named"
-# The same for sleep with the last screen up, nothing pressed there yet.
+  "going=$going gone=$gone rc=$rc freed=$freed told=$told said=$said named=$named"
+# The same for sleep with the last screen up, nothing pressed there yet. FileKey keeps the keyboard, with that to say.
 defaults write "$BID" FKPasskeyReady -bool false
 mkdir -p "$W/set12" && cp "$W/$NAME" "$W/set12/"
 chooses=$(shows choose); readies=$(shows ready); sleeps=$(events "stop by=test-sleep jobs=0 waiting=0")
@@ -1994,13 +1994,16 @@ wait_for '[ "$(shows choose)" -gt $chooses ]' 5
 spress "Create Passkey"
 wait_for '[ "$(shows ready)" -gt $readies ]' 10; up=$?
 wait "$P1"; rc=$?
+backs=$(events "front handed-back")
 post_and_wait sleep "stop by=test-sleep"
-after=$(swin)
+wait_for '[[ "$(swin)" == "visible=no"* ]]' 3; gone=$?
 wait_for 'holds_report' 3; told=$?
+gave=$(( $(events "front handed-back") - backs ))
 said=$(both_have "$LOSE")
 ok_report
-check '[ $up = 0 ] && [ $rc = 0 ] && [ "$(latest "setup-window closed by=")" = test-sleep ] && [ "${after%% | title=*}" = "visible=no" ] && [ "$(events "stop by=test-sleep jobs=0 waiting=0")" = $((sleeps + 1)) ] && [ $told = 0 ] && [ "$said" = yes ]' \
-  "...and so does sleep with the window's last screen up" "up=$up rc=$rc after=$after told=$told said=$said"
+check '[ $up = 0 ] && [ $rc = 0 ] && [ "$(latest "setup-window closed by=")" = test-sleep ] && [ $gone = 0 ] && [ "$(events "stop by=test-sleep jobs=0 waiting=0")" = $((sleeps + 1)) ] && [ $told = 0 ] && [ $gave = 0 ] && [ "$said" = yes ]' \
+  "...and so does sleep with the window's last screen up, FileKey keeping the keyboard until that's been seen" \
+  "up=$up rc=$rc gone=$gone told=$told gave=$gave said=$said"
 # An unlock on a Mac with no passkey set up yet goes straight to the usual sheet, never the setup window: only the
 # passkey that locked a file opens it. That passkey answering counts as one set up, so the first lock after it
 # doesn't open the setup window either.

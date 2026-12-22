@@ -890,11 +890,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dropKeyLine()
         let by = "\(test ? "test-" : "")\(reason.rawValue)"
         recoveryEntry.cancel(stopped, by: by)
-        // The setup window too, whatever it shows: a stop stops the setup, and its last screen names files. That screen
-        // is also where someone learns what losing the passkey they just made means, so when sleep or a screen lock closes
-        // the window once it's made, the progress window says that instead.
+        var lines: [String] = []
+        if working + checking + waiting + waitingForCode > 0 {
+            // One still checking its files is in progress too, as far as the person can tell.
+            lines.append(Wording.stopLine(reason, inProgress: working + checking, waiting: waiting, waitingForCode: waitingForCode))
+        }
+        // The setup window's last screen is where someone learns what losing the passkey they just made means. When sleep
+        // or a screen lock closes that window (below) once the passkey is made, the progress window says it instead.
         let unattended = reason == .sleep || reason == .screen
-        let backupUnsaid = unattended && ["using", "locking", "ready"].contains(setupWindow.state)
+        if unattended, ["using", "locking", "ready"].contains(setupWindow.state) { lines.append(Self.newPasskeyNote) }
+        for line in lines { say(line) }
+        // Stops the system makes (sleep, screen lock) can happen with FileKey out of sight, and nobody pressed
+        // anything, so the progress window says so. Stop and Quit don't: whoever pressed them knows. That comes before the
+        // windows below close: the last one to go gives the keyboard back to the app before, unless there's a report.
+        if unattended { reportLines(lines, keep: true) }
+        // The setup window too, whatever it shows: a stop stops the setup, and its last screen names files.
         setupWindow.close(by: by)
         // And Set Up a Backup Key…: its chooser, its window, and its last write unless it's already named.
         backupCancel?.cancel()
@@ -902,16 +912,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         backupWindow.close(by: by)
         event("stop by=\(by) jobs=\(working) waiting=\(waiting)\(waitingForCode > 0 ? " recovery=\(waitingForCode)" : "")"
             + (checking > 0 ? " checking=\(checking)" : "") + (goingOn > 0 ? " going-on=\(goingOn)" : ""))
-        var lines: [String] = []
-        if working + checking + waiting + waitingForCode > 0 {
-            // One still checking its files is in progress too, as far as the person can tell.
-            lines.append(Wording.stopLine(reason, inProgress: working + checking, waiting: waiting, waitingForCode: waitingForCode))
-        }
-        if backupUnsaid { lines.append(Self.newPasskeyNote) }
-        for line in lines { say(line) }
-        // Stops the system makes (sleep, screen lock) can happen with FileKey out of sight, and nobody pressed
-        // anything, so the progress window says so. Stop and Quit don't: whoever pressed them knows.
-        if unattended { reportLines(lines, keep: true) }
     }
 
     // MARK: The key, one request at a time
