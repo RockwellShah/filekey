@@ -1490,7 +1490,8 @@ PY
   # in plain sight, named in a way the sweep doesn't know. FileKey works in a hidden one of its own beside the file
   # instead, and what a force-quit unlock leaves in it goes at the next launch's sweep.
   mkdir -p "$HMNT/team/Fo" "$HMNT/team/u" && head -c 2000000 /dev/urandom > "$HMNT/team/x.bin" && printf hi > "$HMNT/team/Fo/a.txt"
-  rm -rf "$HMNT/.TemporaryItems" && : > "$HMNT/.TemporaryItems"
+  # macOS has made its own there by now, which can't be listed, and so not removed, before a chmod.
+  chmod 700 "$HMNT/.TemporaryItems" 2> /dev/null; rm -rf "$HMNT/.TemporaryItems" && : > "$HMNT/.TemporaryItems"
   f1=$(FK_PROBE=1 "$FK" lock "$ALICE" "$HMNT/team/x.bin" 2> "$W/probe-team.txt"); f2=$(FK_PROBE=1 "$FK" lock "$ALICE" "$HMNT/team/Fo" 2>> "$W/probe-team.txt")
   mv "$f1" "$f2" "$HMNT/team/u/" 2> /dev/null
   out=$(FK_PROBE=1 "$FK" unlock "$ALICE" "$HMNT/team/u/Fo.zip.filekey" 2>> "$W/probe-team.txt")
@@ -1651,7 +1652,8 @@ port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0
   for m in mpm_prefork unixd authz_core dav dav_fs; do echo "LoadModule ${m}_module /usr/libexec/apache2/mod_$m.so"; done
   printf '%s\n' "DavLockDB \"$D/locks\"" "DocumentRoot \"$D/root\"" "<Directory \"$D/root\">" "Dav On" "</Directory>"
 } > "$D/conf"
-/usr/sbin/httpd -f "$D/conf" -DFOREGROUND > "$D/out" 2>&1 &
+# Told to stop, httpd passes that on to its whole process group, which would be this script's: it gets a session of its own.
+python3 -I -c 'import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' /usr/sbin/httpd -f "$D/conf" -DFOREGROUND > "$D/out" 2>&1 &
 DPID=$!
 for _ in $(seq 1 100); do curl -s --noproxy '*' -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.05; done
 share_up() { mount_webdav -S -o nobrowse "http://127.0.0.1:$port/" "$W/dmnt" 2>> "$D/out" && DMNT="$W/dmnt"; }
