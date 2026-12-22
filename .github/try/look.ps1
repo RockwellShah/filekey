@@ -103,7 +103,7 @@ function Show-Explorers([string] $When) {
 $make = "try { [void] [Activator]::CreateInstance([Type]::GetTypeFromCLSID('{e7fa040e-48e8-4f06-bcd5-15fda973ba97}')); 'it can be made' } catch { `$_.Exception.InnerException.Message + `$_.Exception.Message }"
 function Test-Class([string] $Who) {
     $script = "$env:TEMP\make.ps1"; $out = "$env:TEMP\made-$Who.txt"
-    Set-Content $script "$make | Set-Content '$out'"
+    Set-Content $script "& { $make } | Set-Content '$out'"
     $command = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$script`""
     if ($Who -eq "person") { [void] [Person]::Run($command, 60) } else { cmd /c $command }
     Write-Host "for a ${Who}: $(Get-Content $out)"
