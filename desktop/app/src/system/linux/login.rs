@@ -50,9 +50,11 @@ pub fn set(on: bool) -> Result<()> {
 
 fn text(program: &Path) -> Option<String> {
     let command = escaped(&command_line(program, "at-login")?)?;
+    // Desktops pass over an entry whose program is gone, as it is once FileKey is removed.
+    let there = program.to_str()?.replace('\\', "\\\\");
     Some(format!(
         "[Desktop Entry]\nType=Application\nName=FileKey\nComment=Encrypt and decrypt files with your passkey\nIcon=app.filekey.FileKey\n\
-         Exec={command}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+         TryExec={there}\nExec={command}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
     ))
 }
 
@@ -83,7 +85,8 @@ mod tests {
     #[test]
     fn an_entry_says_how_filekey_is_started() {
         let text = text(Path::new("/usr/bin/filekey")).unwrap();
-        assert!(text.starts_with("[Desktop Entry]\n") && text.contains("\nExec=\"/usr/bin/filekey\" --at-login\n"));
+        assert!(text.starts_with("[Desktop Entry]\n"));
+        assert!(text.contains("\nTryExec=/usr/bin/filekey\nExec=\"/usr/bin/filekey\" --at-login\n"), "{text}");
         assert!(is_enabled(&text));
         for off in ["Hidden=true", "X-GNOME-Autostart-enabled=false", "hidden = true"] {
             assert!(!is_enabled(&format!("{text}{off}\n")), "{off}");
