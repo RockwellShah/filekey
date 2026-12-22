@@ -1699,6 +1699,14 @@ if share_up; then
     "a force-quit unlock there leaves part of the file in a hidden temp folder of FileKey's own, recorded in the ledger"
   check '[ "$n" = "removed=1" ] && [ "$(there "$R/q")" = "y.bin.filekey|" ] && clean "$R/q"' \
     "...which the next launch's sweep removes, also once the share was disconnected and connected again ($n)"
+  # Such a folder replaced on the server by a link to one of someone's own, which the Mac takes for an ordinary folder.
+  left=$("$FK" scratch-leave "$S/q"); swapped="$R/q/${left##*/}"; share_down
+  mkdir -p "$D/root/theirs/sub" && printf keep > "$D/root/theirs/a.txt" && printf keep > "$D/root/theirs/sub/b.txt"
+  rm -rf "$swapped" && ln -s "$D/root/theirs" "$swapped"; share_up
+  seen=$(ls "$left" | tr '\n' '|'); n=$("$FK" sweep)
+  check '[ "$seen" = "a.txt|sub|" ] && [ "$n" = "removed=0 refused=1" ] && [ "$(cat "$D/root/theirs/a.txt" "$D/root/theirs/sub/b.txt")" = keepkeep ]' \
+    "...while a link made on the server in such a folder's place, which looks like an ordinary folder from the Mac, costs nothing where it leads ($n)"
+  rm -f "$swapped"
   share_down
 else
   fail "couldn't serve or mount a WebDAV share (httpd, mount_webdav)"
