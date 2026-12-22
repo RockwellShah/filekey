@@ -1469,6 +1469,26 @@ PY
   out=$("$FK" unlock "$ALICE" "$HMNT/w/Wide.zip.filekey" 2>&1)
   check '[ "$(jget "$out" zip_reason)" = disk_name ] && [ "$(names "$HMNT/w")" = "Wide.zip|Wide.zip.filekey|" ] && clean "$HMNT/w"' \
     "...and one locked elsewhere with a name HFS+ can't hold (130 é: 260 units once decomposed) comes back there as its zip (disk_name)"
+  # Where macOS can't keep its temp folders out of sight at the top of a disk (here a file has their place), it gives one
+  # in plain sight, named in a way the sweep doesn't know. FileKey works in a hidden one of its own beside the file
+  # instead, and what a force-quit unlock leaves in it goes at the next launch's sweep.
+  mkdir -p "$HMNT/team/Fo" "$HMNT/team/u" && head -c 2000000 /dev/urandom > "$HMNT/team/x.bin" && printf hi > "$HMNT/team/Fo/a.txt"
+  rm -rf "$HMNT/.TemporaryItems" && : > "$HMNT/.TemporaryItems"
+  f1=$(FK_PROBE=1 "$FK" lock "$ALICE" "$HMNT/team/x.bin" 2> "$W/probe-team.txt"); f2=$(FK_PROBE=1 "$FK" lock "$ALICE" "$HMNT/team/Fo" 2>> "$W/probe-team.txt")
+  mv "$f1" "$f2" "$HMNT/team/u/" 2> /dev/null
+  out=$(FK_PROBE=1 "$FK" unlock "$ALICE" "$HMNT/team/u/Fo.zip.filekey" 2>> "$W/probe-team.txt")
+  FK_SLOW_MS=50 FK_PROGRESS=1 "$FK" unlock "$ALICE" "$HMNT/team/u/x.bin.filekey" > /dev/null 2> "$W/team.txt" &
+  pid=$!
+  for _ in $(seq 1 200); do grep -q "^progress working [1-9]" "$W/team.txt" 2> /dev/null && break; sleep 0.05; done
+  during=$(LC_ALL=C ls "$HMNT/team/u" | tr '\n' '|'); entry=$(ls "$FK_SCRATCH_LEDGER" | head -1)
+  left=""; if [ -n "$entry" ]; then left=$(tail -n +2 "$FK_SCRATCH_LEDGER/$entry"); fi
+  kill -9 "$pid"; wait "$pid" 2> /dev/null
+  partial=$([ -s "$left/pending" ] && echo yes); n=$("$FK" sweep)
+  check '[ "$(jget "$out" folder)" = True ] && [ "$(cat "$HMNT/team/u/Fo/a.txt")" = hi ] && allmatch "$W/probe-team.txt" "new-visible=0$" && [ "$during" = "Fo|Fo.zip.filekey|x.bin.filekey|" ] && [[ "$left" == */team/u/.filekey-scratch-* ]] && [ "$partial" = yes ]' \
+    "where macOS can't keep a temp folder at the top of the disk, a file and a folder lock and unlock with nothing in sight but the result: FileKey works in a hidden folder of its own there"
+  check '[ "$n" = "removed=1" ] && [ ! -e "$left" ] && [ "$(names "$HMNT/team/u")" = "Fo|Fo.zip.filekey|x.bin.filekey|" ] && [ "$(names "$HMNT/team")" = "Fo|u|x.bin|" ] && clean "$HMNT/team" "$HMNT/team/u"' \
+    "...and what a force-quit unlock leaves in it, the next launch's sweep removes ($n)"
+  rm -rf "$HMNT/team" "$HMNT/.TemporaryItems"
   # HFS+ keeps a status-change time to the second, so a file changed again in the same second as its last change keeps
   # its times. Here a file whose status-change time is this second (its modification time set by hand, to a date past or
   # ahead) is written again while it's read, the same size, with that date put back: before reading it, the lock waits
