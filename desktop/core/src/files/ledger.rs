@@ -207,7 +207,7 @@ impl Files {
     }
 
     fn remove_moved(&self, r: &Record, there: &Path) -> Option<Removal> {
-        let moved = sys::find_moved(&r.path, there, r.item)?;
+        let moved = sys::find_by_number(there, r.item).or_else(|| find_beside(&r.path, there))?;
         if moved == r.path || moved.file_name() != r.path.file_name() {
             return None;
         }
@@ -240,6 +240,23 @@ impl Files {
             Err(_) => Removal::OutOfReach,
         }
     }
+}
+
+/// Look for an item beside every folder on its path, in case one of those was renamed since it was recorded. Its name is
+/// FileKey's own, and there's no other like it. `there` is the nearest folder still on its path. No other disk is looked at.
+fn find_beside(recorded: &Path, there: &Path) -> Option<PathBuf> {
+    let disk = sys::stat_path(there).ok()?.id.disk;
+    let on_it = |st: io::Result<Stat>| st.is_ok_and(|st| st.id.disk == disk);
+    there.ancestors().take_while(|up| on_it(sys::stat_path(up))).find_map(|up| {
+        let mut below = recorded.strip_prefix(up).ok()?.components();
+        below.next()?;
+        let rest = below.as_path();
+        if rest.as_os_str().is_empty() {
+            return None;
+        }
+        let folders = fs::read_dir(up).ok()?.flatten().filter(|e| e.file_type().is_ok_and(|kind| kind.is_dir())).map(|e| e.path());
+        folders.filter(|path| on_it(sys::look_path(path))).map(|path| path.join(rest)).find(|path| sys::look_path(path).is_ok())
+    })
 }
 
 fn is_on_its_disk(r: &Record, folder: &Path) -> bool {

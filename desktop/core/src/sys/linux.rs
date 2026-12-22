@@ -154,7 +154,9 @@ impl Dir {
     }
 
     /// Remove a temp file. `file` is that, while it's still open.
-    pub fn discard(&self, name: &OsStr, _file: Option<File>) -> io::Result<()> {
+    pub fn discard(&self, name: &OsStr, file: Option<File>) -> io::Result<()> {
+        // An NFS disk keeps what's removed while it's open, under another name.
+        drop(file);
         self.remove_file(name)
     }
 
@@ -451,22 +453,9 @@ pub fn disk_identity(item: impl AsFd) -> Option<String> {
     })
 }
 
-/// Find where an item is now, if a folder on its path was renamed since it was recorded. Linux doesn't open an item by its
-/// number, but its name is FileKey's own and there's no other like it, so this looks for it beside every folder on its
-/// path, never on another disk. `there` is the nearest folder still on its path.
-pub fn find_moved(recorded: &Path, there: &Path, _item: u128) -> Option<PathBuf> {
-    let disk = stat_path(there).ok()?.id.disk;
-    let on_it = |st: std::io::Result<Stat>| st.is_ok_and(|st| st.id.disk == disk);
-    there.ancestors().take_while(|up| on_it(stat_path(up))).find_map(|up| {
-        let mut below = recorded.strip_prefix(up).ok()?.components();
-        below.next()?;
-        let rest = below.as_path();
-        if rest.as_os_str().is_empty() {
-            return None;
-        }
-        let beside = std::fs::read_dir(up).ok()?.flatten().filter(|e| e.file_type().is_ok_and(|kind| kind.is_dir()));
-        beside.map(|e| e.path()).filter(|path| on_it(look_path(path))).map(|path| path.join(rest)).find(|path| look_path(path).is_ok())
-    })
+/// Where the item with this number is now, which Linux can't say.
+pub fn find_by_number(_there: &Path, _item: u128) -> Option<PathBuf> {
+    None
 }
 
 struct Mount {

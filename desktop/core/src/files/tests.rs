@@ -168,6 +168,14 @@ fn keeps_modes(dir: &Temp) -> bool {
     kept
 }
 
+/// Whether the disk the tests run on can mark a file as downloaded. On Windows a FAT one can't.
+fn marks(dir: &Temp) -> bool {
+    let probe = dir.write("mark-probe", "");
+    let marked = sys::mark_downloaded(&fs::OpenOptions::new().write(true).open(&probe).unwrap()).is_ok();
+    fs::remove_file(probe).unwrap();
+    marked
+}
+
 /// Give the folder something of every kind it can hold.
 fn fill(dir: &Temp, folder: &str) -> PathBuf {
     let at = |name: &str| format!("{folder}/{name}");
@@ -202,7 +210,7 @@ fn a_file_locks_and_unlocks() {
         assert_eq!(fs::read(&locked).unwrap(), bytes, "{disk}");
         assert_ne!(fs::read(&again).unwrap(), bytes, "{disk}");
         let back = unlock(&files, &locked).unwrap();
-        assert_eq!((name(&back.output), back.marked, back.is_folder), ("Notes (2).txt", true, false), "{disk}");
+        assert_eq!((name(&back.output), back.marked, back.is_folder), ("Notes (2).txt", marks(&dir), false), "{disk}");
         assert_eq!(fs::read(&back.output).unwrap(), text, "{disk}");
         assert_eq!(fs::read(&file).unwrap(), text, "{disk}");
         assert_eq!(back.file.metadata.mime_type, "text/plain");
@@ -248,7 +256,7 @@ fn a_folder_locks_and_unlocks() {
         assert_eq!(name(&locked), "Trip.zip.filekey", "{disk}");
         assert_eq!(tree(&folder), before, "{disk}");
         let back = unlock(&files, &locked).unwrap();
-        assert!(back.is_folder && back.marked && back.zip_reason.is_none(), "{disk}: {:?}", back.zip_reason);
+        assert!(back.is_folder && back.marked == marks(&dir) && back.zip_reason.is_none(), "{disk}: {:?}", back.zip_reason);
         assert_eq!(name(&back.output), "Trip (2)", "{disk}");
         assert_eq!(tree(&back.output), before, "{disk}");
         assert_eq!(dir.names(), ["Trip", "Trip (2)", "Trip.zip.filekey"], "{disk}");
@@ -586,7 +594,7 @@ fn lock_while(switches: Switches, item: &Path, stage: Stage, meddle: &dyn Fn()) 
 /// Both times, as some disks that a program shows (FUSE) ignore one alone. Gives whether the disk did it.
 fn set_modified(path: &Path, at: SystemTime) -> bool {
     let times = fs::FileTimes::new().set_accessed(at).set_modified(at);
-    fs::OpenOptions::new().write(true).open(path).unwrap().set_times(times).is_ok()
+    fs::OpenOptions::new().write(true).open(path).and_then(|file| file.set_times(times)).is_ok()
 }
 
 /// Whether the disk lets anyone set times, of files and of folders.
@@ -652,7 +660,8 @@ fn a_file_that_changes_meanwhile_isnt_locked() {
         set_modified(&file, was);
         let changed = std::cell::Cell::new(false);
         let locked = lock_while(Switches::default(), &file, Stage::Working, &|| changed.set(meddle()));
-        assert!(changed.get() || cfg!(windows), "{what}");
+        // A share that GNOME opened lets nobody write in a file that's there already.
+        assert!(changed.get() || cfg!(windows) || !disk_of(&dir).local, "{what}");
         if !changed.get() {
             assert_eq!(code(locked.clone()), "ok", "{what}");
             fs::remove_file(locked.unwrap()).unwrap();
@@ -710,8 +719,15 @@ fn a_folder_that_changes_meanwhile_isnt_locked() {
                 &mut Job { cancel: &CancelFlag::new(), progress: &mut progress },
             );
             assert!(began.get(), "{what}");
-            if cfg!(windows) && what == "another folder takes its name" && !dir.at("Old").exists() {
-                assert!(locked.is_ok(), "{locked:?}");
+            // Windows kept it where it was, or it's on a network disk, which may number its items by their paths. Then it's
+            // still the folder that was asked for that's locked.
+            let kept = if cfg!(windows) { !dir.at("Old").exists() } else { !disk_of(&dir).local };
+            if let Ok(locked) = &locked
+                && what == "another folder takes its name"
+                && kept
+            {
+                let folder = unlock(&Files::new(None), locked).unwrap().output;
+                assert_eq!(names(&folder), ["a.txt", "m.bin", "sub", "z.txt"]);
                 continue;
             }
             assert_eq!(message(locked), changed, "{what}");
@@ -783,12 +799,13 @@ fn a_zips_own_time_may_settle_on_a_network_disk() {
     for network in [true, false] {
         let dir = Temp::new("settles");
         fill(&dir, "Fo");
+        let sets_times = sets_times(&dir);
         let switches = Switches { network, no_unnamed_files: true, ..Switches::default() };
         let locked = lock_while(switches, &dir.at("Fo"), Stage::Working, &|| {
             // The zip, and what it's being locked into. On Windows nobody else can open them.
             let temps = leftovers(&dir);
             assert_eq!(temps.len(), 2);
-            if !cfg!(windows) {
+            if !cfg!(windows) && sets_times {
                 for temp in temps {
                     set_modified(&dir.at(&temp), SystemTime::now() + Duration::from_secs(2));
                 }
@@ -1165,6 +1182,17 @@ fn nothing_is_written_without_a_record() {
 
 // Locked folders' zips, unlocked
 
+/// Lock bytes for oneself.
+fn encrypt_own(who: &Identity, bytes: &[u8], metadata: &Metadata) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut write = |bytes: &[u8]| {
+        out.extend_from_slice(bytes);
+        Ok(())
+    };
+    format::self_encrypt(who, &crate::MemorySource(bytes), metadata, &mut |_| Ok(()), &mut write).unwrap();
+    out
+}
+
 /// Lock bytes as a folder's zip, from oneself or from someone else, and unlock that in a folder of its own.
 fn unlock_zip(files: &Files, zip: &[u8], foreign: bool) -> (Temp, Result<Unlocked>) {
     let dir = Temp::new("zip");
@@ -1174,18 +1202,7 @@ fn unlock_zip(files: &Files, zip: &[u8], foreign: bool) -> (Temp, Result<Unlocke
         extras: vec![(unpack::BUNDLE_KEY.into(), unpack::BUNDLE_FOLDER.to_vec())],
         ..Metadata::default()
     };
-    let from = if foreign { bob() } else { alice() };
-    let bytes = if foreign {
-        encrypt_for(&from, &alice(), zip, &metadata)
-    } else {
-        let mut out = Vec::new();
-        format::self_encrypt(&from, &crate::MemorySource(zip), &metadata, &mut |_| Ok(()), &mut |bytes| {
-            out.extend_from_slice(bytes);
-            Ok(())
-        })
-        .unwrap();
-        out
-    };
+    let bytes = if foreign { encrypt_for(&bob(), &alice(), zip, &metadata) } else { encrypt_own(&alice(), zip, &metadata) };
     let path = dir.write("Top.zip.filekey", bytes);
     let unlocked = unlock(files, &path);
     (dir, unlocked)
@@ -1338,12 +1355,26 @@ fn top() -> Vec<Item> {
     vec![item("Top/", ""), item("Top/a.txt", "hi"), Item { mode: 0o100755, ..item("Top/sub/b.sh", "run") }, item("Top/empty/", "")]
 }
 
-/// What a zip gives when it's from oneself, and when it's from someone else.
-fn outcome(items: &[Item], broken: Broken) -> (&'static str, &'static str) {
+/// What a zip gives when it's from oneself, and when it's from someone else. That one comes back only on a disk that can mark it
+/// as downloaded.
+#[derive(Debug)]
+struct Outcome(&'static str, Option<&'static str>);
+
+impl PartialEq<(&'static str, &'static str)> for Outcome {
+    fn eq(&self, (own, foreign): &(&'static str, &'static str)) -> bool {
+        self.0 == *own && self.1.is_none_or(|code| code == *foreign)
+    }
+}
+
+fn outcome(items: &[Item], broken: Broken) -> Outcome {
     let zip = build(items, &broken);
     let files = Files::new(None);
-    let mut codes = [false, true].into_iter().map(|foreign| {
+    let [own, foreign] = [false, true].map(|foreign| {
         let (dir, unlocked) = unlock_zip(&files, &zip, foreign);
+        if foreign && !marks(&dir) {
+            assert_eq!((code(unlocked), dir.names()), ("no_quarantine", names_of(["Top.zip.filekey"])));
+            return None;
+        }
         let unlocked = unlocked.unwrap();
         let (is_folder, reason) = (unlocked.is_folder, unlocked.zip_reason.as_ref().map(|r| r.code));
         assert_eq!(is_folder, reason.is_none());
@@ -1353,9 +1384,9 @@ fn outcome(items: &[Item], broken: Broken) -> (&'static str, &'static str) {
         if !is_folder {
             assert_eq!(fs::read(&unlocked.output).unwrap(), zip);
         }
-        reason.unwrap_or("folder")
+        Some(reason.unwrap_or("folder"))
     });
-    (codes.next().unwrap(), codes.next().unwrap())
+    Outcome(own.unwrap(), foreign)
 }
 
 fn with_top(more: impl IntoIterator<Item = Item>) -> Vec<Item> {
@@ -1395,10 +1426,8 @@ fn only_your_own_programs_and_links_come_back_as_they_were() {
     assert!(!keeps || runs(&unlocked.unwrap().output) == [0o600, 0o600, 0o700]);
 
     let links = with_top([item("Top/a.txt", "hi"), link("Top/in", "a.txt"), link("Top/out", "/etc/hosts"), link("Top/up", "..")]);
-    let (own, foreign) = outcome(&links, Broken::default());
-    assert_eq!(foreign, "links");
     let holds_links = std::os::unix::fs::symlink("x", Temp::new("a-link").at("y")).is_ok();
-    assert_eq!(own, if holds_links { "folder" } else { "no_links_here" });
+    assert_eq!(outcome(&links, Broken::default()), (if holds_links { "folder" } else { "no_links_here" }, "links"));
     if holds_links {
         let (_dir, unlocked) = unlock_zip(&files, &build(&links, &Broken::default()), false);
         let out = unlocked.unwrap().output;
@@ -1440,9 +1469,11 @@ fn names_that_arent_safe_bring_the_zip_back() {
     for name in ["Top/../evil.txt", "Top/a\0b.txt", "Top//x.txt", "/Top/x.txt"] {
         assert_eq!(bad(name), both("unsafe_name"), "{name:?}");
     }
-    let own = if disk_of(&Temp::new("names")).names == names::NameRules::UNIX { "folder" } else { "disk_name" };
-    for name in ["Top/a\\b.txt", "Top/a\u{1}b.txt"] {
-        assert_eq!(bad(name), (own, "unsafe_name"), "{name:?}");
+    for name in ["a\\b.txt", "a\u{1}b.txt"] {
+        // Not every disk that Linux reaches takes these.
+        let dir = Temp::new("names");
+        let holds = disk_of(&dir).names == names::NameRules::UNIX && fs::write(dir.at(name), "").is_ok() && dir.names() == [name];
+        assert_eq!(bad(&format!("Top/{name}")), (if holds { "folder" } else { "disk_name" }, "unsafe_name"), "{name:?}");
     }
     assert_eq!(bad("Top/invoice\u{202E}txt.exe"), ("folder", "unsafe_name"));
     assert_eq!(outcome(&with_top([Item { flags: Some(0), ..item("Top/Café.txt", "x") }]), Broken::default()), both("unsafe_name"));
@@ -1468,7 +1499,7 @@ fn names_a_windows_disk_cant_hold_bring_the_zip_back() {
     // A single file is only renamed.
     let dir = Temp::new("windows-name");
     let metadata = Metadata { filename: "12:30?.txt".into(), ..Metadata::default() };
-    let locked = dir.write("x.filekey", encrypt_for(&bob(), &alice(), b"x", &metadata));
+    let locked = dir.write("x.filekey", encrypt_own(&alice(), b"x", &metadata));
     assert_eq!(name(&unlock(&files, &locked).unwrap().output), "12_30_.txt");
 }
 
@@ -1481,7 +1512,8 @@ fn two_items_with_one_name_bring_the_zip_back() {
     assert_eq!(outcome(&with_top([item("Top/", "")]), Broken::default()), both("same_name"));
     // A folder may be listed after what's in it, but once.
     let late = |n: usize| outcome(&[vec![item("Top/a/b.txt", "1")], vec![item("Top/a/", ""); n]].concat(), Broken::default());
-    assert_eq!((late(1), late(2)), (FOLDER, both("same_name")));
+    assert_eq!(late(1), FOLDER);
+    assert_eq!(late(2), both("same_name"));
     // Where case doesn't count, these are one name.
     let dir = Temp::new("case");
     dir.write("a", "");
@@ -1560,9 +1592,11 @@ fn what_cant_be_marked_comes_back_only_when_its_yours() {
     let (_dir, own) = unlock_zip(&inside, &zip, false);
     let own = own.unwrap();
     assert!(own.is_folder && !own.marked);
-    let (_dir, foreign) = unlock_zip(&inside, &zip, true);
-    let foreign = foreign.unwrap();
-    assert!(foreign.marked && foreign.zip_reason.unwrap().code == "quarantine");
+    let (dir, foreign) = unlock_zip(&inside, &zip, true);
+    if marks(&dir) {
+        let foreign = foreign.unwrap();
+        assert!(foreign.marked && foreign.zip_reason.unwrap().code == "quarantine");
+    }
 }
 
 #[test]
@@ -1572,7 +1606,7 @@ fn only_a_marked_zip_is_unpacked() {
     let zip = build(&top(), &Broken::default());
     let as_file = |filename: &str, mime: &str, extras: Vec<(String, Vec<u8>)>| {
         let metadata = Metadata { filename: filename.into(), mime_type: mime.into(), extras, ..Metadata::default() };
-        let path = dir.write("x.filekey", encrypt_for(&bob(), &alice(), &zip, &metadata));
+        let path = dir.write("x.filekey", encrypt_own(&alice(), &zip, &metadata));
         let unlocked = unlock(&files, &path).unwrap();
         (unlocked.is_folder, unlocked.zip_reason)
     };
@@ -1640,15 +1674,9 @@ fn a_damaged_recovery_file_is_refused() {
     let words = main.recovery_words();
     let good = format!("FileKey recovery code\n\n{}\n\nThen delete this file.\n", *words);
     let made = |text: &[u8], code: &str| {
-        let mut out = Vec::new();
         let extras = vec![("filekey.recovery-code".to_owned(), code.as_bytes().to_vec())];
         let metadata = Metadata { filename: RECOVERY_FILE_NAME.into(), mime_type: "text/plain".into(), extras, ..Metadata::default() };
-        format::self_encrypt(&backup, &crate::MemorySource(text), &metadata, &mut |_| Ok(()), &mut |b| {
-            out.extend_from_slice(b);
-            Ok(())
-        })
-        .unwrap();
-        out
+        encrypt_own(&backup, text, &metadata)
     };
     let own = main.recovery_code();
     let elsewhere = Identity::from_master_prk(main.master_prk(), &Namespace::new("example.com").unwrap()).unwrap().recovery_code();

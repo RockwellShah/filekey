@@ -360,7 +360,8 @@ impl VolumeSize {
 
 /// Fail when an item, opened as it is, is a link. `false`: it stands for something else in another way.
 fn not_a_link(item: &OwnedHandle) -> io::Result<bool> {
-    let tag = reparse_tag(item)?;
+    let basic: fs::FILE_BASIC_INFO = info(item, fs::FileBasicInfo)?;
+    let tag = reparse_tag(item, basic.FileAttributes)?;
     if is_link(tag) { Err(error(win::ERROR_STOPPED_ON_SYMLINK)) } else { Ok(tag == 0) }
 }
 
@@ -374,9 +375,13 @@ fn is_link(tag: u32) -> bool {
     tag & 0x2000_0000 != 0
 }
 
-fn reparse_tag(item: impl AsHandle) -> io::Result<u32> {
-    let about: fs::FILE_ATTRIBUTE_TAG_INFO = info(item, fs::FileAttributeTagInfo)?;
-    Ok(if about.FileAttributes & fs::FILE_ATTRIBUTE_REPARSE_POINT != 0 { about.ReparseTag } else { 0 })
+/// What an item with these attributes stands for, or 0 when that's only itself. FAT, which has no other kind, doesn't even know
+/// the question.
+fn reparse_tag(item: impl AsHandle, attributes: u32) -> io::Result<u32> {
+    if attributes & fs::FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+        return Ok(0);
+    }
+    info::<fs::FILE_ATTRIBUTE_TAG_INFO>(item, fs::FileAttributeTagInfo).map(|about| about.ReparseTag)
 }
 
 /// A file open to read.
@@ -445,7 +450,7 @@ pub fn stat(item: impl AsHandle) -> io::Result<Stat> {
     }
     let basic: fs::FILE_BASIC_INFO = info(item, fs::FileBasicInfo)?;
     let standard: fs::FILE_STANDARD_INFO = info(item, fs::FileStandardInfo)?;
-    let tag = if basic.FileAttributes & fs::FILE_ATTRIBUTE_REPARSE_POINT != 0 { reparse_tag(item)? } else { 0 };
+    let tag = reparse_tag(item, basic.FileAttributes)?;
     // Sockets, pipes and devices that Linux on Windows has made.
     let special = matches!(tag, 0x8000_0023..=0x8000_0026);
     // The permissions are what a zip says of an ordinary file and folder. Windows' own are of another kind.
@@ -902,9 +907,8 @@ pub fn disk_identity(item: impl AsHandle) -> Option<String> {
     }
 }
 
-/// Find where an item is now, if a folder on its path was renamed since it was recorded, by its number. `there` is a folder on
-/// the same disk.
-pub fn find_moved(_recorded: &Path, there: &Path, item: u128) -> Option<PathBuf> {
+/// Where the item with this number is now, on the disk that the folder `there` is on. FAT and network disks can't say.
+pub fn find_by_number(there: &Path, item: u128) -> Option<PathBuf> {
     let hint = open_path(there, fs::FILE_READ_ATTRIBUTES, 0).ok()?;
     let by_long_id = fs::FILE_ID_DESCRIPTOR_0 { ExtendedFileId: fs::FILE_ID_128 { Identifier: item.to_le_bytes() } };
     let by_id = fs::FILE_ID_DESCRIPTOR_0 { FileId: i64::try_from(item).unwrap_or(0) };
