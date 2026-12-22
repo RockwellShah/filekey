@@ -55,6 +55,13 @@ function Get-MoreOptions {
     }
 }
 
+function Get-ShortMenu {
+    $window = [IntPtr]::Zero
+    while (($window = [Screen]::FindWindowExW([IntPtr]::Zero, $window, "Microsoft.UI.Content.PopupWindowSiteBridge", [NullString]::Value)) -ne [IntPtr]::Zero) {
+        [AutomationElement]::FromHandle($window).FindAll("Descendants", [PropertyCondition]::new([AutomationElement]::ControlTypeProperty, [ControlType]::MenuItem)) | ForEach-Object { $_.Current.Name }
+    }
+}
+
 # Selects these in Explorer, opens the whole right-click menu, and gives FileKey's items in it.
 function Open-Menu([string[]] $Names) {
     $view = $explorer.Document
@@ -64,6 +71,8 @@ function Open-Menu([string[]] $Names) {
     Start-Sleep -Milliseconds 300
     [System.Windows.Forms.SendKeys]::SendWait("+{F10}")
     [void] (Until "Explorer's menu" { Get-MoreOptions })
+    Start-Sleep -Milliseconds 500
+    $script:short = @(Get-ShortMenu)
     Start-Sleep -Milliseconds 700
     [System.Windows.Forms.SendKeys]::SendWait("w") # The key that the menu shows beside it, once it has been open for a moment.
     [void] (Until "Explorer's whole menu" { [Menu]::Items() })
@@ -85,8 +94,8 @@ public static class Tell { [DllImport("shell32.dll")] public static extern void 
 function Look([string] $What) {
     [Tell]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero)
     Start-Sleep 2
-    foreach ($names in @(, "report.txt"), @(, "a.txt.filekey"), @("report.txt", "Photos")) {
-        try { Write-Host "$What, for $($names -join ' and '): $(@(Open-Menu $names) -join ', ')" } catch { Write-Host "$What, for $($names -join ' and '): $_" }
+    foreach ($names in @(, "report.txt"), @(, "Photos"), @(, "a.txt.filekey"), @("report.txt", "a.txt.filekey"), @("a.txt.filekey", "report.txt"), @("a.txt.filekey", "Photos"), @("a.txt.filekey", "b.txt.filekey")) {
+        try { $whole = @(Open-Menu $names); Write-Host "$What, for $($names -join ' and '): in the short menu: $($short -match 'FileKey' -join ', '); in the whole one: $($whole -match 'FileKey' -join ', ')" } catch { Write-Host "$What, for $($names -join ' and '): $_" }
         Close-Menu; Close-Menu
     }
     Write-Host "$What, Explorer has the library: $([bool] (Get-Process explorer | Where-Object { $_.Modules.FileName -contains "$there\filekey_explorer.dll" }))"
@@ -129,28 +138,47 @@ function Try-It([string] $What, [string[]] $Names) {
     if (Get-Process FileKey -ErrorAction Ignore) { [void] [Person]::Run("`"$there\FileKey.exe`" --quit", 30); Start-Sleep 1 }
 }
 
-New-Item "HKCU:\Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved" -Force | Out-Null
-foreach ($id in $ids.Values) { New-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved" $id -Value "FileKey" -Force | Out-Null }
-Look "approved for one person"
-
-# As a command that Explorer delegates.
 Remove-Item "$verbs\FileKey.*" -Recurse
-foreach ($name in "Encrypt", "Decrypt") {
-    $key = New-Item "$verbs\FileKey.$name" -Force -Value "$name with FileKey"
-    New-ItemProperty $key.PSPath "MultiSelectModel" -Value "Player" | Out-Null
-    New-ItemProperty $key.PSPath "AppliesTo" -Value $(if ($name -eq "Decrypt") { 'System.FileName:"*.filekey"' } else { 'NOT System.FileName:"*.filekey"' }) | Out-Null
-    $command = New-Item "$verbs\FileKey.$name\command" -Force
-    New-ItemProperty $command.PSPath "DelegateExecute" -Value $ids[$name] | Out-Null
+function Set-Verbs([string] $Encrypt, [string] $Decrypt) {
+    foreach ($name in "Encrypt", "Decrypt") {
+        $key = New-Item "$verbs\FileKey.$name" -Force -Value "$name with FileKey"
+        New-ItemProperty $key.PSPath "MultiSelectModel" -Value "Player" | Out-Null
+        New-ItemProperty $key.PSPath "NeverDefault" -Value "" | Out-Null
+        New-ItemProperty $key.PSPath "Icon" -Value "`"$there\FileKey.exe`"" | Out-Null
+        $when = if ($name -eq "Decrypt") { $Decrypt } else { $Encrypt }
+        if ($when) { New-ItemProperty $key.PSPath "AppliesTo" -Value $when | Out-Null }
+        $command = New-Item "$verbs\FileKey.$name\command" -Force
+        New-ItemProperty $command.PSPath "DelegateExecute" -Value $ids[$name] | Out-Null
+    }
 }
-Look "delegated"
-Try-It "delegated" "report.txt"
-Try-It "delegated" "report.txt", "Übung 100% & more.txt", "Photos"
+Set-Verbs 'NOT System.FileName:"*.filekey"' 'System.FileName:"*.filekey"'
+Look "delegated, by name"
 
-# As a plain command.
-foreach ($name in "Encrypt", "Decrypt") {
-    Remove-Item "$verbs\FileKey.$name\command"
-    New-Item "$verbs\FileKey.$name\command" -Force -Value "`"$note`" --$($name.ToLower()) -- `"%1`"" | Out-Null
+# What FileKey is told when an item is pressed: in its place, a program that writes that down.
+Set-Content "$notes\told.ps1" @"
+Add-Type -OutputType WindowsApplication -OutputAssembly '$notes\told.exe' -TypeDefinition 'class Told { static void Main() { var told = new System.IO.MemoryStream(); System.Console.OpenStandardInput().CopyTo(told); System.IO.File.WriteAllText(@"$notes\" + System.Diagnostics.Process.GetCurrentProcess().Id + ".told", System.Environment.CommandLine + "  <<  " + System.Text.Encoding.UTF8.GetString(told.ToArray()).Replace("\0", " | ")); } }'
+"@
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$notes\told.ps1"
+Get-Process FileKey -ErrorAction Ignore | Stop-Process -Force
+Start-Sleep 1
+Move-Item "$there\FileKey.exe" "$notes\FileKey.real.exe"
+Copy-Item "$notes\told.exe" "$there\FileKey.exe"
+foreach ($names in @(, "report.txt"), @(, "Photos"), @(, "a.txt.filekey"), @("report.txt", "Übung 100% & more.txt", "Photos"), @("a.txt.filekey", "b.txt.filekey"), @("report.txt", "a.txt.filekey"), @("a.txt.filekey", "Photos")) {
+    try {
+        $items = @(Open-Menu $names) -match "FileKey"
+        if (-not $items) { Write-Host "for $($names -join ' and '): it has no item"; Close-Menu; Close-Menu; continue }
+        [Menu]::Press($items[0])
+        Start-Sleep 3
+        Write-Host "for $($names -join ' and '), pressed $($items[0]):"
+        foreach ($file in @(Get-ChildItem "$notes\*.told")) { Write-Host "    FileKey was told: $(Get-Content $file)"; Remove-Item $file }
+    } catch { Write-Host "for $($names -join ' and '): $_"; Close-Menu; Close-Menu }
 }
-Look "a plain command"
-Try-It "a plain command" "report.txt", "Übung 100% & more.txt", "Photos"
+# Enter on several things opens them. It must never encrypt them.
+$view = $explorer.Document
+$view.SelectItem($view.Folder.ParseName("Photos"), 29); $view.SelectItem($view.Folder.ParseName("report.txt"), 1)
+[void] [Screen]::SetForegroundWindow($explorer.HWND)
+Start-Sleep -Milliseconds 300
+[System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+Start-Sleep 4
+Write-Host "after Enter on a file and a folder, FileKey was told: $(Get-ChildItem "$notes\*.told" | Get-Content)"
 exit 0
