@@ -6,19 +6,10 @@ param([Parameter(Mandatory)] [string] $Installer)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, UIAutomationClient, UIAutomationTypes
 Add-Type @"
-using System; using System.Runtime.InteropServices; using System.Threading;
+using System; using System.Runtime.InteropServices;
 public static class Screen {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr of, IntPtr after, string kind, string title);
-    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
-    [DllImport("user32.dll")] static extern void mouse_event(uint what, int x, int y, int more, IntPtr extra);
-    public static void Click(double x, double y) {
-        SetCursorPos((int) x, (int) y);
-        Thread.Sleep(200);
-        mouse_event(2, 0, 0, 0, IntPtr.Zero);
-        Thread.Sleep(50);
-        mouse_event(4, 0, 0, 0, IntPtr.Zero);
-    }
 }
 "@
 $Installer = (Resolve-Path $Installer).Path
@@ -58,11 +49,7 @@ function Find-In($Parent, [string] $How, [ControlType] $Kind, [string] $Name) {
     $Parent.FindAll([TreeScope] $How, $which)
 }
 
-# With the mouse, as a person does: Explorer's short menu doesn't take it any other way.
-function Press($Element) {
-    $at = $Element.Current.BoundingRectangle
-    [Screen]::Click($at.X + $at.Width / 2, $at.Y + $at.Height / 2)
-}
+function Press($Element) { $Element.GetCurrentPattern([InvokePattern]::Pattern).Invoke() }
 
 # FileKey's windows, and what they say.
 function Get-FileKeyWindow {
@@ -92,8 +79,9 @@ function Open-Menu([string[]] $Names) {
     [System.Windows.Forms.SendKeys]::SendWait("+{F10}")
     try {
         [void] (Until "Explorer's menu" { Get-MoreOptions })
-        Start-Sleep -Milliseconds 700 # It slides open.
-        Press (Get-MoreOptions | Select-Object -First 1)
+        Start-Sleep -Milliseconds 700
+        Get-MoreOptions | ForEach-Object { Write-Host "Show more options is at $($_.Current.BoundingRectangle), offscreen $($_.Current.IsOffscreen), key “$($_.Current.AccessKey)”" }
+        [System.Windows.Forms.SendKeys]::SendWait("w") # The key that the menu shows beside it, once it has been open for a moment.
         $menu = Until "Explorer's whole menu" { Find-In ([AutomationElement]::RootElement) "Children" ([ControlType]::Menu) | Select-Object -First 1 }
     } catch {
         Write-Host "What's on the screen, and then what has the keyboard:"
