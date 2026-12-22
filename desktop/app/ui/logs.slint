@@ -82,6 +82,8 @@ export component LogsWindow inherits Window {
                             default-font-family: line.time == "" ? "" : Look.mono;
                             default-color: line.time == "" ? Look.gray : Look.text;
                             selectable: true;
+                            accessible-role: text;
+                            accessible-label: line.text;
                         }
                     }
                 }

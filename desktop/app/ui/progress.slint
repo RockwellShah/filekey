@@ -70,6 +70,8 @@ export component ProgressWindow inherits Window {
                             text: @markdown("\{line}");
                             default-font-size: 13px;
                             selectable: true;
+                            accessible-role: text;
+                            accessible-label: line;
                         }
                     }
                 }

@@ -214,10 +214,12 @@ impl App {
         job.state.set(State::Working);
         job.working_since.set(Some(Instant::now()));
         let _awake = self.computer.keep_awake(if job.mode == Mode::Lock { "Encrypting files" } else { "Decrypting files" });
+        let count = files.len();
+        // Its row shows from now on, so it has the first file's name already.
+        files.iter().take(1).for_each(|path| job.tracker.start(wording::display(path), 1, count));
         self.refresh();
         self.follow_work();
         let locks = self.screen_locks.get();
-        let count = files.len();
         let mut copies = Vec::new();
         let mut first = None;
         for (i, path) in files.into_iter().enumerate() {
@@ -330,7 +332,12 @@ impl App {
         if let Some(open) = self.chooser.replace(Some(ending.clone())) {
             open.end(wording::stopped());
         }
-        let chosen = ending.or(self.computer.choose(chooser)).await;
+        let turn = self.choosers.place().turn(); // once the one before has closed
+        let choose = async {
+            let _turn = turn.await;
+            self.computer.choose(chooser).await
+        };
+        let chosen = ending.or(choose).await;
         if ending.is_ended() {
             return Vec::new();
         }

@@ -4,7 +4,9 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn main() {
-    let settings = slint_build::CompilerConfiguration::new().with_style("fluent".into());
+    // The tests find what's in a window by names that a released copy goes without.
+    let for_tests = std::env::var("PROFILE").is_ok_and(|profile| profile == "debug");
+    let settings = slint_build::CompilerConfiguration::new().with_style("fluent".into()).with_debug_info(for_tests);
     slint_build::compile_with_config("ui/app.slint", settings).expect("FileKey's windows");
 
     // "1.0.0" is "1.0" to people.

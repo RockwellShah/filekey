@@ -86,6 +86,11 @@ export component RecoveryCodeWindow inherits Window {
                 default-color: Look.gray;
                 link-color: Palette.accent-background;
                 link-clicked(link) => { root.open-link(); }
+                accessible-role: text;
+                accessible-label: "For passkey code " + root.passkey-code + (root.from-file ? ". FileKey forgets it when this window closes." : ". If you lose that passkey, choose Recovery > Decrypt with Recovery Code in the FileKey menu, or use the offline recovery tool on filekey.app.");
+                accessible-action-default => {
+                    if (!root.from-file) { root.open-link(); }
+                }
             }
             HorizontalLayout {
                 padding-top: 6px;

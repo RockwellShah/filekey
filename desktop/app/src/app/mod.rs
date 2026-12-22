@@ -121,7 +121,9 @@ pub struct App {
     copied_code: Cell<Option<[u8; 32]>>,
     uncopier: Timer,
 
+    /// The chooser that's open, or about to be.
     chooser: RefCell<Option<Rc<Ending>>>,
+    choosers: Rc<Line>,
     update_check: RefCell<Option<Rc<Ending>>>,
     download_page: RefCell<String>,
 
@@ -167,6 +169,7 @@ impl App {
             copied_code: Cell::new(None),
             uncopier: Timer::default(),
             chooser: RefCell::default(),
+            choosers: Rc::default(),
             update_check: RefCell::default(),
             download_page: RefCell::default(),
             ticker: Timer::default(),

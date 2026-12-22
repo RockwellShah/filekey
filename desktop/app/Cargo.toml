@@ -34,3 +34,12 @@ zeroize = "1.9.2"
 
 [build-dependencies]
 slint-build = "1.19.1"
+
+[dev-dependencies]
+i-slint-backend-testing = "1.19.1"
+tempfile = "3"
+
+# Its scenarios share one event loop, as Slint has it, so it runs them itself.
+[[test]]
+name = "app"
+harness = false

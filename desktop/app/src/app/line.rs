@@ -1,4 +1,4 @@
-//! One passkey prompt at a time, in the order that the requests came.
+//! One passkey prompt at a time, in the order that the requests came. (The choosers go one at a time by the same means.)
 //!
 //! Each request gets a prompt of its own: if several shared one, a request from another program could ride along on a touch that was
 //! meant for yours. And each takes its place as it arrives, before its files are checked. So one that comes later, and checks
@@ -24,7 +24,7 @@ pub(super) struct Place {
     number: u64,
 }
 
-/// A turn at the passkey, until it's let go.
+/// A turn, until it's let go.
 pub(super) struct Turn(Rc<Line>);
 
 impl Line {

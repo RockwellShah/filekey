@@ -67,7 +67,7 @@ pub struct Panel {
     last_name: RefCell<String>,
     /// Told when the window closes, and how: "close" for its close button, or why FileKey closed it.
     closed: Told<&'static str>,
-    /// Told of a press on a screen that nothing asks for or keeps.
+    /// Told of a press on a screen that nothing asks for.
     pressed: Told<Choice>,
 }
 
@@ -79,10 +79,6 @@ struct Now {
     waiting: bool,
     buttons: Vec<Button<Choice>>,
     answer: Option<oneshot::Sender<Choice>>,
-    /// A screen that's put up a moment before something asks for it keeps the first press it gets, which then answers that. If the
-    /// window closes meanwhile, that's kept as Cancel, over any press: closed stays closed.
-    keeps_answer: bool,
-    early: Option<(&'static str, Choice)>,
 }
 
 impl Panel {
@@ -147,45 +143,27 @@ impl Panel {
 
     /// Show `screen`, and bring the window forward. Nothing waits for a press.
     pub fn show(&self, screen: &Screen) {
-        self.put_up(screen, false, true);
-    }
-
-    /// Show a screen that something will ask for in a moment: a press before then isn't lost, and neither is the window closing.
-    pub fn show_keeping_answer(&self, screen: &Screen) {
-        self.put_up(screen, true, true);
+        self.put_up(screen, true);
     }
 
     /// Show `screen` without bringing a window that's already open forward: the person may be working in another program.
     pub fn show_in_place(&self, screen: &Screen) {
-        self.put_up(screen, false, false);
+        self.put_up(screen, false);
     }
 
     /// Show `screen` and wait for a press. The window closing is `Cancel`, and so is another screen coming to ask.
     pub async fn ask(&self, screen: &Screen) -> Choice {
         self.give(Choice::Cancel);
-        let early = {
-            let mut now = self.now.borrow_mut();
-            let early = now.early.take_if(|(state, _)| *state == screen.state);
-            if early.is_some() {
-                now.keeps_answer = false;
-            }
-            early
-        };
-        if let Some((_, choice)) = early {
-            return choice;
-        }
-        self.put_up(screen, false, true);
+        self.put_up(screen, true);
         let (answer, answered) = oneshot::channel();
         self.now.borrow_mut().answer = Some(answer);
         answered.await.unwrap_or(Choice::Cancel)
     }
 
-    fn put_up(&self, screen: &Screen, keeps_answer: bool, forward: bool) {
+    fn put_up(&self, screen: &Screen, forward: bool) {
         self.render(screen);
         let (was_open, is_new) = {
             let mut now = self.now.borrow_mut();
-            now.keeps_answer = keeps_answer;
-            now.early = None;
             now.waiting = screen.waiting;
             (std::mem::replace(&mut now.is_open, true), std::mem::replace(&mut now.state, screen.state) != screen.state)
         };
@@ -251,9 +229,6 @@ impl Panel {
             if !std::mem::take(&mut now.is_open) {
                 return;
             }
-            if now.answer.is_none() && now.keeps_answer {
-                now.early = Some((now.state, Choice::Cancel));
-            }
             now.state = "";
         }
         self.window.set_pin(SharedString::new());
@@ -262,23 +237,15 @@ impl Panel {
     }
 
     fn press(&self, index: i32) {
-        let choice = {
-            let mut now = self.now.borrow_mut();
+        let (choice, is_asked) = {
+            let now = self.now.borrow();
             if !now.is_open || now.waiting {
                 return;
             }
-            let Some(choice) = usize::try_from(index).ok().and_then(|i| now.buttons.get(i)).map(|button| button.choice) else { return };
-            if now.answer.is_none() && now.keeps_answer {
-                let state = now.state;
-                now.early.get_or_insert((state, choice));
-                return;
-            }
-            choice
+            let Some(button) = usize::try_from(index).ok().and_then(|i| now.buttons.get(i)) else { return };
+            (button.choice, now.answer.is_some())
         };
-        if self.now.borrow().answer.is_none() {
-            return self.pressed.tell(choice);
-        }
-        self.give(choice);
+        if is_asked { self.give(choice) } else { self.pressed.tell(choice) }
     }
 
     fn give(&self, choice: Choice) {
