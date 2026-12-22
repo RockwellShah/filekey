@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: try-${{ github.sha }}
@@ -17,48 +18,24 @@ defaults:
     working-directory: desktop
 
 jobs:
-  # Files go between FileKey's apps and filekey.app: each encrypts some on its own system, and the others open them on theirs.
-  exchange-lock:
+  linux:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: bash
-        working-directory: desktop
+        system: ["ubuntu:22.04", "ubuntu:rolling", "debian:stable", "fedora:latest", "opensuse/tumbleweed", "archlinux:latest"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-      - if: runner.os == 'Linux'
-        run: npm install --global bun
-      - run: ./tests/exchange.sh lock exchanged
-      - uses: actions/upload-artifact@v6
-        with:
-          name: exchanged-${{ matrix.os }}
-          path: desktop/exchanged
-          retention-days: 7
-
-  exchange-open:
-    needs: exchange-lock
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: bash
-        working-directory: desktop
-    steps:
-      - uses: actions/checkout@v6
-      - if: runner.os == 'Linux'
-        run: npm install --global bun
       - uses: actions/download-artifact@v7
         with:
-          pattern: exchanged-*
-          merge-multiple: true
-          path: desktop/exchanged
-      - run: ./tests/exchange.sh open exchanged
+          name: FileKey-for-Linux-x64
+          path: desktop/built
+          run-id: 51096092653
+          github-token: ${{ github.token }}
+      - run: |
+          cp ../.github/try/linux/packages.sh tests/ && cp ../.github/try/linux/{filekey.spec,install.sh} linux/
+          sudo apt-get update -qq && sudo apt-get install -yqq rpm
+          tar -xzf built/*.tar.gz -C built
+          ./linux/make-packages.sh built/new built/filekey-*/bin/filekey built/filekey-*/share/doc/filekey/licenses.txt
+      - run: docker run --rm -v "$PWD:/desktop:ro" "${{ matrix.system }}" /desktop/tests/packages.sh /desktop/built/new
