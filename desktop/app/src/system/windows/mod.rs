@@ -23,7 +23,7 @@ use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::{process, ptr};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, MonitorFromWindow};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -160,6 +160,25 @@ fn out_of_the_corner(window: HWND) {
             let middle = |from: i32, to: i32, size: i32| from + ((to - from - size) / 2).max(0);
             let (x, y) = (middle(area.left, area.right, at.right), middle(area.top, area.bottom, at.bottom));
             let _ = SetWindowPos(window, None, x, y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
+        }
+    }
+}
+
+/// A window that grew by `more` stays above the taskbar, if that's where it was.
+pub fn keep_on_screen(window: &slint::Window, more: i32) {
+    let Some(window) = handle(window).map(|window| HWND(window as *mut _)) else { return };
+    let mut at = RECT::default();
+    let mut screen = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: Each writes where it's told to, which is there, and nothing moves but the window.
+    unsafe {
+        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        if GetWindowRect(window, &mut at).is_err() || !GetMonitorInfoW(monitor, &mut screen).as_bool() {
+            return;
+        }
+        let under = at.bottom - screen.rcWork.bottom;
+        if under > 0 && under <= more {
+            let y = (at.top - under).max(screen.rcWork.top);
+            let _ = SetWindowPos(window, None, at.left, y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
         }
     }
 }

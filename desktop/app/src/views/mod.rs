@@ -155,7 +155,10 @@ fn listen<W: Shown>(window: &W, mut told: impl FnMut(&event::WindowEvent) + 'sta
         let is_dealt_with = match what {
             WindowEvent::MouseInput { state: ElementState::Pressed, .. } => window.look().get_just_opened(),
             WindowEvent::Touch(touch) if touch.phase == TouchPhase::Started => window.look().get_just_opened(),
-            WindowEvent::Resized(size) => system::keep_size(its, window.size(), PhysicalSize::new(size.width, size.height)),
+            WindowEvent::Resized(size) => {
+                system::keep_on_screen(its, size.height.saturating_sub(its.size().height) as i32);
+                system::keep_size(its, window.size(), PhysicalSize::new(size.width, size.height))
+            }
             _ => false,
         };
         if is_dealt_with { EventResult::PreventDefault } else { EventResult::Propagate }

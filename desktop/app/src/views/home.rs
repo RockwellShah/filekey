@@ -59,6 +59,10 @@ impl Home {
 
     /// Show it, and bring it forward.
     pub fn show(&self) {
+        if let Some(tallest) = system::screen_height() {
+            // Its title bar takes about this much.
+            self.window.set_tallest((tallest - 32.0).max(120.0));
+        }
         let was_open = self.is_open.replace(true);
         if !was_open {
             self.window.set_shows_recovery(false);

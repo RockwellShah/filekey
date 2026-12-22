@@ -126,6 +126,9 @@ pub fn middle_of_screen(_width: f32, _height: f32) -> Option<PhysicalPosition> {
     None
 }
 
+/// A window grew by `more`. Desktops here see to it that it's all there to see, as far as they do.
+pub fn keep_on_screen(_window: &slint::Window, _more: i32) {}
+
 /// How tall the screen in use is, less what the desktop keeps for itself.
 pub fn screen_height() -> Option<f32> {
     None
