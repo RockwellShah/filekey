@@ -34,16 +34,9 @@ jobs:
           pattern: "{FileKey-for-Windows,windows-${{ matrix.processor }}}"
           merge-multiple: true
           path: desktop/built
-          run-id: 51096092653
+          run-id: 51101163492
           github-token: ${{ github.token }}
-      - run: |
-          Remove-Item -Recurse explorer; Copy-Item -Recurse ../.github/try/explorer explorer
-          Copy-Item ../.github/try/AppxManifest.xml windows/AppxManifest.xml
-          cargo build --release -p filekey-explorer
-          Copy-Item built/filekey.exe target/release/
-          ./windows/make-package.ps1 target/release "CN=FileKey for a test"
-          ./tests/sign.ps1 target/release/FileKey.msix "CN=FileKey for a test" target/release/test.cer
-        shell: powershell
+      - run: Copy-Item ../.github/try/installer.ps1 tests/
       - run: ./tests/photos.ps1 photos { ../.github/try/trial.ps1 }
       - if: ${{ !cancelled() }}
         name: Print the pictures
