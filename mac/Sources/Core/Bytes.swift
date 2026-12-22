@@ -221,6 +221,9 @@ public final class FileSource: ByteSource {
     private let leaf: String?
     /// Whether its status-change time is gone by: not for a file still only partly here from the cloud (see `bringDown`).
     private let checksChangeTime: Bool
+    /// Whether its times are gone by at all: not for a file FileKey has just written itself on a network disk (see
+    /// `init(fd:)`).
+    private let checksTimes: Bool
     public let size: UInt64
 
     public init(url: URL) throws {
@@ -233,11 +236,14 @@ public final class FileSource: ByteSource {
         path = url.path
         leaf = url.lastPathComponent
         checksChangeTime = !isDataless(st)
+        checksTimes = true
         size = UInt64(st.st_size)
     }
 
-    /// The file open as `fd`, read through a copy of the descriptor (the caller still closes its own). It has no
-    /// name to check, so `checkUnchanged` looks at the file alone.
+    /// The file open as `fd`, one FileKey has just written itself, read through a copy of the descriptor (the caller
+    /// still closes its own). It has no name to check, so `checkUnchanged` looks at the file alone, and on a network disk
+    /// at its size alone: file servers settle the time of a file's last write up to seconds after it (Windows and Samba
+    /// both put that off), so there its times move while it's read back, with nobody having changed it.
     init(fd: Int32) throws {
         let copy = dup(fd)
         guard copy >= 0 else { throw FileKeyError("read_failed", "can't read it back: \(FileOps.posixMessage(errno))") }
@@ -252,6 +258,7 @@ public final class FileSource: ByteSource {
         path = nil
         leaf = nil
         checksChangeTime = true
+        checksTimes = FileOps.localDiskKind(copy) != nil
         size = UInt64(max(0, st.st_size))
     }
 
@@ -312,7 +319,8 @@ public final class FileSource: ByteSource {
     ///   wherever that folder is by now (renamed or moved, it's the same folder); without one, by its path.
     public func checkUnchanged(_ name: String, inFolder folder: Int32? = nil) throws {
         var now = stat()
-        var same = fstat(handle.fileDescriptor, &now) == 0 && Self.sameState(opened, now, checksChangeTime: checksChangeTime)
+        var same = fstat(handle.fileDescriptor, &now) == 0
+            && (checksTimes ? Self.sameState(opened, now, checksChangeTime: checksChangeTime) : now.st_size == opened.st_size)
         if same, let path, let leaf {
             var atName = stat()
             let found = if let folder { fstatat(folder, leaf, &atName, 0) == 0 } else { stat(path, &atName) == 0 }

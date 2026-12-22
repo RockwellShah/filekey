@@ -382,8 +382,9 @@ As someone who locks on a disk that doesn't clone files (HFS+, exFAT, FAT, a net
 - Accept: The locked copy is written as a private (0600) file in a private folder in macOS's temp folder for that disk, then renamed into place.
 - Accept: When that temp folder can't be on the same disk, it's on the boot disk, and the locked copy is copied 1 MiB at a time into a hidden private folder (.filekey-scratch-...) next to where it goes, then renamed; nothing shows before that rename.
 - Accept: No temp folder is left on either disk.
-- Tests: interop: "staged on the boot disk, published on another: lands whole, no temp folder left on either" | interop: "...copied into a hidden folder there first, chunk by chunk, and nothing visible until the final rename"
-- Gaps: That nothing shows during an ordinary lock on such a disk (temp folder on the same disk) isn't checked. Test idea: an FK_PROBE run of a lock on the HFS+ image.
+- Accept: On a network disk, a folder's lock isn't refused as changed because the server settles the time of its zip's last write seconds later, while FileKey reads the zip back: there FileKey goes by its own zip's size alone.
+- Tests: interop: "staged on the boot disk, published on another: lands whole, no temp folder left on either" | interop: "...copied into a hidden folder there first, chunk by chunk, and nothing visible until the final rename" | unit
+- Gaps: That nothing shows during an ordinary lock on such a disk (temp folder on the same disk) isn't checked. Test idea: an FK_PROBE run of a lock on the HFS+ image. No test locks on a real network share (see UL-56): the unit test moves the zip's time on the Mac's own disk, as a server would.
 
 ### LK-42 exFAT and FAT: taking the name first
 As someone who locks on an exFAT or FAT disk, which can't rename without replacing, I can count on FileKey still never replacing a file so that one already there is safe.
