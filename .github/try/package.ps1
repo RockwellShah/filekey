@@ -151,8 +151,8 @@ Copy-Item "$PSScriptRoot/logo.png" $made
 Set-Content "$notes\sign.ps1" @"
 `$ErrorActionPreference = 'Stop'
 `$mine = New-SelfSignedCertificate -Type Custom -Subject 'CN=FileKey' -KeyUsage DigitalSignature -FriendlyName 'FileKey, for a test' -CertStoreLocation 'Cert:\CurrentUser\My' -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
-Export-Certificate `$mine -FilePath '$notes\mine.cer' | Out-Null
-Import-Certificate '$notes\mine.cer' -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople' | Out-Null
+Export-Certificate -Cert `$mine -FilePath '$notes\mine.cer' | Out-Null
+Import-Certificate -FilePath '$notes\mine.cer' -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople' | Out-Null
 & '$tools\signtool.exe' sign /fd SHA256 /sha1 `$mine.Thumbprint '$env:USERPROFILE\FileKey.msix'
 Add-AppxPackage -Path '$env:USERPROFILE\FileKey.msix' -ExternalLocation '$there'
 Get-AppxPackage FileKey* | Format-List Name, PackageFullName, Status, InstallLocation, SignatureKind
@@ -164,7 +164,7 @@ Look "as a package"
 
 # What FileKey is told when an item in the short menu is pressed: in its place, a program that writes that down.
 Set-Content "$notes\told.ps1" @"
-Add-Type -OutputType WindowsApplication -OutputAssembly '$notes\told.exe' -TypeDefinition 'class Told { static void Main() { var told = new System.IO.MemoryStream(); System.Console.OpenStandardInput().CopyTo(told); System.IO.File.WriteAllText(@"$notes\" + System.Diagnostics.Process.GetCurrentProcess().Id + ".told", System.Environment.CommandLine + "  <<  " + System.Text.Encoding.UTF8.GetString(told.ToArray()).Replace("\0", " | ")); } }'
+Add-Type -OutputType WindowsApplication -OutputAssembly '$notes\told.exe' -TypeDefinition 'class Told { static void Main() { var told = new System.IO.MemoryStream(); System.Console.OpenStandardInput().CopyTo(told); System.IO.File.WriteAllText(@"$notes\" + System.Diagnostics.Process.GetCurrentProcess().Id + ".told", System.Environment.CommandLine + "  <<  " + System.Text.Encoding.Unicode.GetString(told.ToArray()).Replace("\0", " | ")); } }'
 "@
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$notes\told.ps1"
 Get-Process FileKey -ErrorAction Ignore | Stop-Process -Force

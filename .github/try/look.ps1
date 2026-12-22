@@ -152,33 +152,39 @@ function Set-Verbs([string] $Encrypt, [string] $Decrypt) {
     }
 }
 Set-Verbs 'NOT System.FileName:"*.filekey"' 'System.FileName:"*.filekey"'
-Look "delegated, by name"
 
 # What FileKey is told when an item is pressed: in its place, a program that writes that down.
 Set-Content "$notes\told.ps1" @"
-Add-Type -OutputType WindowsApplication -OutputAssembly '$notes\told.exe' -TypeDefinition 'class Told { static void Main() { var told = new System.IO.MemoryStream(); System.Console.OpenStandardInput().CopyTo(told); System.IO.File.WriteAllText(@"$notes\" + System.Diagnostics.Process.GetCurrentProcess().Id + ".told", System.Environment.CommandLine + "  <<  " + System.Text.Encoding.UTF8.GetString(told.ToArray()).Replace("\0", " | ")); } }'
+Add-Type -OutputType WindowsApplication -OutputAssembly '$notes\told.exe' -TypeDefinition 'class Told { static void Main() { var told = new System.IO.MemoryStream(); System.Console.OpenStandardInput().CopyTo(told); System.IO.File.WriteAllText(@"$notes\" + System.Diagnostics.Process.GetCurrentProcess().Id + ".told", System.Environment.CommandLine + "  <<  " + System.Text.Encoding.Unicode.GetString(told.ToArray()).Replace("\0", " | ")); } }'
 "@
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$notes\told.ps1"
 Get-Process FileKey -ErrorAction Ignore | Stop-Process -Force
 Start-Sleep 1
 Move-Item "$there\FileKey.exe" "$notes\FileKey.real.exe"
 Copy-Item "$notes\told.exe" "$there\FileKey.exe"
-foreach ($names in @(, "report.txt"), @(, "Photos"), @(, "a.txt.filekey"), @("report.txt", "Übung 100% & more.txt", "Photos"), @("a.txt.filekey", "b.txt.filekey"), @("report.txt", "a.txt.filekey"), @("a.txt.filekey", "Photos")) {
-    try {
-        $items = @(Open-Menu $names) -match "FileKey"
-        if (-not $items) { Write-Host "for $($names -join ' and '): it has no item"; Close-Menu; Close-Menu; continue }
-        [Menu]::Press($items[0])
-        Start-Sleep 3
-        Write-Host "for $($names -join ' and '), pressed $($items[0]):"
-        foreach ($file in @(Get-ChildItem "$notes\*.told")) { Write-Host "    FileKey was told: $(Get-Content $file)"; Remove-Item $file }
-    } catch { Write-Host "for $($names -join ' and '): $_"; Close-Menu; Close-Menu }
+# Enter opens what's selected. It must never encrypt it.
+Set-Content "$folder\picture.png" "Hello"
+function Press-Enter([string] $How) {
+    foreach ($names in @("report.txt", "Photos"), @("report.txt", "Übung 100% & more.txt"), @("report.txt", "picture.png"), @("picture.png", "a.txt.filekey", "Photos"), @("a.txt.filekey", "report.txt"), @("a.txt.filekey", "b.txt.filekey")) {
+        try {
+            $view = $explorer.Document
+            $how = 29
+            foreach ($one in $names) { $view.SelectItem($view.Folder.ParseName($one), $how); $how = 1 }
+            [void] [Screen]::SetForegroundWindow($explorer.HWND)
+            Start-Sleep -Milliseconds 300
+            [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+            Start-Sleep 4
+            Write-Host "$How, after Enter on $($names -join ' and '), FileKey was told: $(Get-ChildItem "$notes\*.told" | Get-Content)"
+            Remove-Item "$notes\*.told"
+            Get-Process notepad, mspaint, Photos, OpenWith -ErrorAction Ignore | ForEach-Object { Write-Host "    and there's $($_.Name)"; Stop-Process $_ -Force }
+            if ($explorer.Document.Folder.Self.Path -ne $folder) { Write-Host "    and it shows $($explorer.Document.Folder.Self.Path)"; $explorer.Navigate2($folder); Start-Sleep 2 }
+        } catch { Write-Host "$How, for Enter on $($names -join ' and '): $_" }
+    }
 }
-# Enter on several things opens them. It must never encrypt them.
-$view = $explorer.Document
-$view.SelectItem($view.Folder.ParseName("Photos"), 29); $view.SelectItem($view.Folder.ParseName("report.txt"), 1)
-[void] [Screen]::SetForegroundWindow($explorer.HWND)
-Start-Sleep -Milliseconds 300
-[System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
-Start-Sleep 4
-Write-Host "after Enter on a file and a folder, FileKey was told: $(Get-ChildItem "$notes\*.told" | Get-Content)"
+Press-Enter "never default"
+Set-ItemProperty $verbs "(default)" "none"
+[Tell]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero)
+Start-Sleep 2
+Press-Enter "with none as the default"
+Look "with none as the default"
 exit 0

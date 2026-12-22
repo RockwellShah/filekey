@@ -10,7 +10,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: try-${{ github.ref }}
+  group: try-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
