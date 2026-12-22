@@ -15,7 +15,8 @@ if command -v apt-get >/dev/null; then
     package=("$packages"/*_"$(dpkg --print-architecture)".deb) tools=(dbus xdotool xvfb)
 elif command -v dnf >/dev/null; then
     install() { dnf install -yq --setopt=install_weak_deps=False "$@"; }
-    remove() { dnf remove -yq "$@"; }
+    # What it needs stays, for the .tar.gz below.
+    remove() { dnf remove -yq --setopt=clean_requirements_on_remove=False "$@"; }
     package=("$packages"/*."$processor".rpm) tools=(dbus-daemon util-linux xdotool xorg-x11-server-Xvfb)
 elif command -v zypper >/dev/null; then
     install() { zypper --quiet --non-interactive --no-gpg-checks install --no-recommends "$@"; }

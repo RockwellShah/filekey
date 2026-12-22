@@ -8,7 +8,7 @@ TOOL is a command line on one app's own code: the Mac app's (mac/Sources/CLI), t
 (tests/web-fk.ts). There's nothing secret in it: the keys are made up.
 """
 import hashlib, json, os, shutil, stat, subprocess, sys, tempfile, unicodedata, zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ALICE, BOB = "11" * 32, "22" * 32
 WINDOWS = os.name == "nt"
@@ -77,8 +77,8 @@ def describe_zip(path, name):
             its_name = entry.orig_filename  # On Windows, `filename` has a slash for every backslash.
             inside = composed(its_name).removeprefix(f"{name}/")
             assert inside != its_name, f"{its_name} isn't in {name}"
-            for parent in Path(inside.rstrip("/")).parents:
-                all.setdefault(parent.as_posix(), ["folder", "", False, 0])
+            for parent in PurePosixPath(inside.rstrip("/")).parents:
+                all.setdefault(str(parent), ["folder", "", False, 0])
             mode, data = entry.external_attr >> 16, archive.read(entry)
             if entry.is_dir():
                 all[inside.rstrip("/")] = ["folder", "", False, 0]
