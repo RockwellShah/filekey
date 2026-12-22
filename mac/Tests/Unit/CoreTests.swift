@@ -27,6 +27,7 @@ func coreTests() {
     progressTests()
     stopTests()
     cloudTests()
+    folderLookTests()
     recoveryFileTests()
 }
 
@@ -1192,4 +1193,23 @@ private func cloudTests() {
     } catch {
         expect("LK-32", "a file that's already here can be opened in a temp folder (\(error))", false)
     }
+}
+
+// MARK: A folder looked at again
+
+/// What counts as a change between two looks at a folder, on made-up states: macOS has no disk of its own that gives a
+/// folder another size with nothing in it changed.
+private func folderLookTests() {
+    var first = stat()
+    first.st_ino = 7
+    first.st_size = 4096
+    first.st_mtimespec = timespec(tv_sec: 1_700_000_000, tv_nsec: 5)
+    var resized = first
+    resized.st_size = 0
+    var touched = first
+    touched.st_mtimespec.tv_nsec += 1
+    let line = FileOps.digestLine
+    expect("LK-30", "a folder whose own size is another one on the next look (NTFS-3G does that) hasn't changed, while a file or a link of another size has, and so has a folder with another time",
+           line(.folder, first) == line(.folder, resized) && line(.file, first) != line(.file, resized)
+               && line(.link, first) != line(.link, resized) && line(.folder, first) != line(.folder, touched))
 }

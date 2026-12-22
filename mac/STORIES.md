@@ -293,6 +293,7 @@ As someone who renames or moves the folder a file is in while it's being locked,
 ### LK-30 A folder that changes while it's zipped
 As someone who locks a folder that's still changing, I can have the lock refused so that the locked folder is never a mix of before and after.
 - Accept: Anything inside added, removed, renamed, resized, re-dated, saved over or given other permissions between FileKey's first look and the end of zipping, or the folder itself replaced, refuses the lock: "<folder> changed while it was being encrypted. Try again once it's finished changing".
+- Accept: The size a disk gives for a folder itself doesn't count, only what's in it: NTFS-3G gives another one on the next look, with nothing changed.
 - Accept: A file inside written over in place, the same size with its times put back, is caught, both while it's read and once it's read while the rest is zipped.
 - Accept: A file inside written over in place before FileKey reaches it (while earlier ones are zipped), the same size with its times put back, isn't caught: it's zipped as it is when read (README known gap).
 - Accept: Nothing is saved.
