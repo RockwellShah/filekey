@@ -1086,7 +1086,7 @@ As someone who has FileKey crash or force quit mid-unlock, I can count on no pla
 
 ### UL-61 The launch cleanup removes only FileKey's own temp folders
 As someone who starts FileKey after a crash, I can trust its cleanup so that it removes FileKey's leftovers and never anything of mine.
-- Accept: it touches only paths named the way FileKey names its temp folders, and only the very folder that was recorded (same disk and inode), not another made at that path since.
+- Accept: it touches only paths named the way FileKey names its temp folders, and only the very folder that was recorded (same disk and inode), not another made at that path since. A network disk may number its folders anew when it comes back, or say they're someone else's, so there it's the same disk and path, which ends in a random name.
 - Accept: a temp folder moved while in use is removed where it went, and another folder put at its path is left alone; a link inside one is removed, not followed.
 - Accept: a temp folder a running FileKey still uses is left alone; one it can't empty yet, or one on a disk that isn't connected, stays in the ledger and is tried again at each launch, and is removed once its disk is back, even as another device.
 - Accept: when one is kept that way, the Logs window says "Couldn't remove 1 leftover temporary folder. A disk may be disconnected. FileKey will try again next time it opens."
