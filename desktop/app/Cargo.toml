@@ -1,6 +1,6 @@
 [package]
 name = "filekey"
-description = "FileKey for Windows and Linux: encrypt and decrypt files with a filekey.app passkey"
+description = "Encrypt and decrypt files with your passkey"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -50,3 +50,97 @@ tempfile = "3"
 [[test]]
 name = "app"
 harness = false
+
+# How it's packaged. The libraries in `depends` and `requires` are the ones that it opens by name once it runs.
+[package.metadata.deb]
+maintainer = "FileKey <contact@filekey.app>"
+copyright = "FileKey"
+section = "utils"
+depends = "$auto, libwayland-client0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon-x11-0, libxkbcommon0"
+recommends = "python3-nautilus, xdg-desktop-portal-gtk | xdg-desktop-portal-backend, xdg-utils"
+suggests = "python3-caja"
+extended-description = """\
+Right-click any file or folder and choose "Encrypt with FileKey". Only your
+passkey opens it again: one on your phone or on a security key. The same files
+open with FileKey for Mac and Windows, and on filekey.app."""
+assets = [
+    ["target/release/filekey", "usr/bin/filekey", "755"],
+    ["../linux/app.filekey.FileKey.desktop", "usr/share/applications/app.filekey.FileKey.desktop", "644"],
+    ["../linux/app.filekey.FileKey.metainfo.xml", "usr/share/metainfo/app.filekey.FileKey.metainfo.xml", "644"],
+    ["../linux/app.filekey.FileKey.mime.xml", "usr/share/mime/packages/app.filekey.FileKey.xml", "644"],
+    ["../icons/app/16.png", "usr/share/icons/hicolor/16x16/apps/app.filekey.FileKey.png", "644"],
+    ["../icons/app/24.png", "usr/share/icons/hicolor/24x24/apps/app.filekey.FileKey.png", "644"],
+    ["../icons/app/32.png", "usr/share/icons/hicolor/32x32/apps/app.filekey.FileKey.png", "644"],
+    ["../icons/app/48.png", "usr/share/icons/hicolor/48x48/apps/app.filekey.FileKey.png", "644"],
+    ["../icons/app/64.png", "usr/share/icons/hicolor/64x64/apps/app.filekey.FileKey.png", "644"],
+    ["../icons/app/128.png", "usr/share/icons/hicolor/128x128/apps/app.filekey.FileKey.png", "644"],
+    ["../icons/app/256.png", "usr/share/icons/hicolor/256x256/apps/app.filekey.FileKey.png", "644"],
+    ["../icons/app/512.png", "usr/share/icons/hicolor/512x512/apps/app.filekey.FileKey.png", "644"],
+    ["../icons/document/16.png", "usr/share/icons/hicolor/16x16/mimetypes/application-x-filekey.png", "644"],
+    ["../icons/document/24.png", "usr/share/icons/hicolor/24x24/mimetypes/application-x-filekey.png", "644"],
+    ["../icons/document/32.png", "usr/share/icons/hicolor/32x32/mimetypes/application-x-filekey.png", "644"],
+    ["../icons/document/48.png", "usr/share/icons/hicolor/48x48/mimetypes/application-x-filekey.png", "644"],
+    ["../icons/document/64.png", "usr/share/icons/hicolor/64x64/mimetypes/application-x-filekey.png", "644"],
+    ["../icons/document/128.png", "usr/share/icons/hicolor/128x128/mimetypes/application-x-filekey.png", "644"],
+    ["../icons/document/256.png", "usr/share/icons/hicolor/256x256/mimetypes/application-x-filekey.png", "644"],
+    ["../icons/document/512.png", "usr/share/icons/hicolor/512x512/mimetypes/application-x-filekey.png", "644"],
+    ["../linux/file-managers/filekey.py", "usr/share/nautilus-python/extensions/filekey.py", "644"],
+    ["../linux/file-managers/filekey.py", "usr/share/caja-python/extensions/filekey.py", "644"],
+    ["../linux/file-managers/nemo-encrypt.nemo_action", "usr/share/nemo/actions/filekey-encrypt.nemo_action", "644"],
+    ["../linux/file-managers/dolphin-encrypt.desktop", "usr/share/kio/servicemenus/filekey-encrypt.desktop", "644"],
+    ["../linux/file-managers/thunar-encrypt.desktop", "usr/share/Thunar/sendto/filekey-encrypt.desktop", "644"],
+    ["../linux/file-managers/pcmanfm-encrypt.desktop", "usr/share/file-manager/actions/filekey-encrypt.desktop", "644"],
+    ["../linux/file-managers/nemo-decrypt.nemo_action", "usr/share/nemo/actions/filekey-decrypt.nemo_action", "644"],
+    ["../linux/file-managers/dolphin-decrypt.desktop", "usr/share/kio/servicemenus/filekey-decrypt.desktop", "644"],
+    ["../linux/file-managers/thunar-decrypt.desktop", "usr/share/Thunar/sendto/filekey-decrypt.desktop", "644"],
+    ["../linux/file-managers/pcmanfm-decrypt.desktop", "usr/share/file-manager/actions/filekey-decrypt.desktop", "644"],
+]
+
+[package.metadata.generate-rpm]
+summary = "Encrypt and decrypt files with your passkey"
+assets = [
+    { source = "target/release/filekey", dest = "/usr/bin/filekey", mode = "755" },
+    { source = "../linux/app.filekey.FileKey.desktop", dest = "/usr/share/applications/app.filekey.FileKey.desktop", mode = "644" },
+    { source = "../linux/app.filekey.FileKey.metainfo.xml", dest = "/usr/share/metainfo/app.filekey.FileKey.metainfo.xml", mode = "644" },
+    { source = "../linux/app.filekey.FileKey.mime.xml", dest = "/usr/share/mime/packages/app.filekey.FileKey.xml", mode = "644" },
+    { source = "../icons/app/16.png", dest = "/usr/share/icons/hicolor/16x16/apps/app.filekey.FileKey.png", mode = "644" },
+    { source = "../icons/app/24.png", dest = "/usr/share/icons/hicolor/24x24/apps/app.filekey.FileKey.png", mode = "644" },
+    { source = "../icons/app/32.png", dest = "/usr/share/icons/hicolor/32x32/apps/app.filekey.FileKey.png", mode = "644" },
+    { source = "../icons/app/48.png", dest = "/usr/share/icons/hicolor/48x48/apps/app.filekey.FileKey.png", mode = "644" },
+    { source = "../icons/app/64.png", dest = "/usr/share/icons/hicolor/64x64/apps/app.filekey.FileKey.png", mode = "644" },
+    { source = "../icons/app/128.png", dest = "/usr/share/icons/hicolor/128x128/apps/app.filekey.FileKey.png", mode = "644" },
+    { source = "../icons/app/256.png", dest = "/usr/share/icons/hicolor/256x256/apps/app.filekey.FileKey.png", mode = "644" },
+    { source = "../icons/app/512.png", dest = "/usr/share/icons/hicolor/512x512/apps/app.filekey.FileKey.png", mode = "644" },
+    { source = "../icons/document/16.png", dest = "/usr/share/icons/hicolor/16x16/mimetypes/application-x-filekey.png", mode = "644" },
+    { source = "../icons/document/24.png", dest = "/usr/share/icons/hicolor/24x24/mimetypes/application-x-filekey.png", mode = "644" },
+    { source = "../icons/document/32.png", dest = "/usr/share/icons/hicolor/32x32/mimetypes/application-x-filekey.png", mode = "644" },
+    { source = "../icons/document/48.png", dest = "/usr/share/icons/hicolor/48x48/mimetypes/application-x-filekey.png", mode = "644" },
+    { source = "../icons/document/64.png", dest = "/usr/share/icons/hicolor/64x64/mimetypes/application-x-filekey.png", mode = "644" },
+    { source = "../icons/document/128.png", dest = "/usr/share/icons/hicolor/128x128/mimetypes/application-x-filekey.png", mode = "644" },
+    { source = "../icons/document/256.png", dest = "/usr/share/icons/hicolor/256x256/mimetypes/application-x-filekey.png", mode = "644" },
+    { source = "../icons/document/512.png", dest = "/usr/share/icons/hicolor/512x512/mimetypes/application-x-filekey.png", mode = "644" },
+    { source = "../linux/file-managers/filekey.py", dest = "/usr/share/nautilus-python/extensions/filekey.py", mode = "644" },
+    { source = "../linux/file-managers/filekey.py", dest = "/usr/share/caja-python/extensions/filekey.py", mode = "644" },
+    { source = "../linux/file-managers/nemo-encrypt.nemo_action", dest = "/usr/share/nemo/actions/filekey-encrypt.nemo_action", mode = "644" },
+    { source = "../linux/file-managers/dolphin-encrypt.desktop", dest = "/usr/share/kio/servicemenus/filekey-encrypt.desktop", mode = "644" },
+    { source = "../linux/file-managers/thunar-encrypt.desktop", dest = "/usr/share/Thunar/sendto/filekey-encrypt.desktop", mode = "644" },
+    { source = "../linux/file-managers/pcmanfm-encrypt.desktop", dest = "/usr/share/file-manager/actions/filekey-encrypt.desktop", mode = "644" },
+    { source = "../linux/file-managers/nemo-decrypt.nemo_action", dest = "/usr/share/nemo/actions/filekey-decrypt.nemo_action", mode = "644" },
+    { source = "../linux/file-managers/dolphin-decrypt.desktop", dest = "/usr/share/kio/servicemenus/filekey-decrypt.desktop", mode = "644" },
+    { source = "../linux/file-managers/thunar-decrypt.desktop", dest = "/usr/share/Thunar/sendto/filekey-decrypt.desktop", mode = "644" },
+    { source = "../linux/file-managers/pcmanfm-decrypt.desktop", dest = "/usr/share/file-manager/actions/filekey-decrypt.desktop", mode = "644" },
+]
+
+[package.metadata.generate-rpm.requires]
+"libwayland-client.so.0()(64bit)" = "*"
+"libX11-xcb.so.1()(64bit)" = "*"
+"libX11.so.6()(64bit)" = "*"
+"libXcursor.so.1()(64bit)" = "*"
+"libXi.so.6()(64bit)" = "*"
+"libxkbcommon-x11.so.0()(64bit)" = "*"
+"libxkbcommon.so.0()(64bit)" = "*"
+
+[package.metadata.generate-rpm.recommends]
+nautilus-python = "*"
+xdg-desktop-portal = "*"
+xdg-utils = "*"

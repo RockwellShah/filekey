@@ -6,8 +6,8 @@ members = ["app", "core", "passkeys"]
 [workspace.package]
 version = "1.0.0"
 edition = "2024"
-rust-version = "1.89"
-license = "GPL-3.0-only"
+rust-version = "1.95"
+license = "GPL-3.0-or-later"
 repository = "https://github.com/RockwellShah/filekey"
 publish = false
 
