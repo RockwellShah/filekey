@@ -524,10 +524,14 @@ pub(crate) fn self_encrypt_encoded(
     progress: Progress,
     write: Write,
 ) -> Result<()> {
-    let keys = self_keys(identity, &salt);
     let aad = [header(identity.namespace.tag, SUITE_SELF).as_slice(), &salt].concat();
+    write_encrypted(&self_keys(identity, &salt), &aad, source, metadata, progress, write)
+}
 
-    let mut head = aad.clone();
+/// Both suites' files go on the same way after the part that says whose they are, `aad`: the metadata, then the payload in
+/// chunks.
+fn write_encrypted(keys: &FileKeys, aad: &[u8], source: &dyn ByteSource, metadata: &[u8], progress: Progress, write: Write) -> Result<()> {
+    let mut head = aad.to_vec();
     let metadata_len = (metadata.len() + TAG_LEN) as u32;
     if !(METADATA_CT_MIN..=METADATA_CT_MAX).contains(&metadata_len) {
         return Err(Error::bare("metadata_ct_bounds"));
@@ -536,7 +540,7 @@ pub(crate) fn self_encrypt_encoded(
     let start = head.len();
     head.extend_from_slice(metadata);
     head.extend_from_slice(&[0; TAG_LEN]);
-    seal(&keys.metadata, METADATA_NONCE, &aad, &mut head[start..])?;
+    seal(&keys.metadata, METADATA_NONCE, aad, &mut head[start..])?;
     write(&head)?;
 
     let size = source.size();
@@ -553,11 +557,41 @@ pub(crate) fn self_encrypt_encoded(
         if got != len {
             return Err(Error::new("source_short_read", format!("read {got} bytes, expected {len}")));
         }
-        seal(&keys.payload, chunk_nonce(i, i == chunks - 1), &aad, &mut buf[..len + TAG_LEN])?;
+        seal(&keys.payload, chunk_nonce(i, i == chunks - 1), aad, &mut buf[..len + TAG_LEN])?;
         write(&buf[..len + TAG_LEN])?;
         progress(end)?;
     }
     Ok(())
+}
+
+/// Encrypt for someone else, as filekey.app does when a file is sent (suite 0x01). This app only opens those, so it's here
+/// for the tests alone.
+#[cfg(test)]
+pub(crate) fn encrypt_for(from: &Identity, to: &Identity, plaintext: &[u8], metadata: &Metadata) -> Vec<u8> {
+    use hpke::{OpModeS, Serializable};
+    type Kem = hpke::kem::DhP256HkdfSha256;
+    let head = header(to.namespace.tag, SUITE_HPKE);
+    let info = [LABEL_HPKE_INFO, &head, &from.static_pk, &to.static_pk, &to.namespace.rp_id_with_length()].concat();
+    let private = <Kem as hpke::Kem>::PrivateKey::from_bytes(&from.private_key.to_bytes()).unwrap();
+    let public = |pk: &[u8]| <Kem as hpke::Kem>::PublicKey::from_bytes(pk).unwrap();
+    let mode = OpModeS::Auth((private, public(&from.static_pk)));
+    let (enc, context) =
+        hpke::setup_sender::<hpke::aead::AesGcm256, hpke::kdf::HkdfSha256, Kem>(&mode, &public(&to.static_pk), &info).unwrap();
+    let key = |label: &[u8]| {
+        let mut out = [0u8; 32];
+        context.export(label, &mut out).unwrap();
+        cipher(&out)
+    };
+    let keys = FileKeys { payload: key(LABEL_PAYLOAD_KEY), metadata: key(LABEL_METADATA_KEY) };
+    let aad = [&head[..], &from.static_pk, &enc.to_bytes()].concat();
+    let metadata = encode_metadata(&Metadata { original_size: plaintext.len() as u64, ..metadata.clone() }).unwrap();
+    let mut out = Vec::new();
+    write_encrypted(&keys, &aad, &crate::bytes::MemorySource(plaintext), &metadata, &mut |_| Ok(()), &mut |bytes| {
+        out.extend_from_slice(bytes);
+        Ok(())
+    })
+    .unwrap();
+    out
 }
 
 // Decrypting (SPEC 7.2), both suites

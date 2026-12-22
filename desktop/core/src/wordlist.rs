@@ -2,7 +2,7 @@
 //! which comes from @scure/bip39. Don't edit it by hand.
 
 #[rustfmt::skip]
-pub(crate) const BIP39_ENGLISH: [&str; 2048] = [
+pub(crate) static BIP39_ENGLISH: [&str; 2048] = [
     "abandon", "ability", "able", "about", "above", "absent", "absorb", "abstract", "absurd", "abuse", "access",
     "accident", "account", "accuse", "achieve", "acid", "acoustic", "acquire", "across", "act", "action", "actor",
     "actress", "actual", "adapt", "add", "addict", "address", "adjust", "admit", "adult", "advance", "advice",

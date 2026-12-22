@@ -8,6 +8,7 @@ mod error;
 pub mod files;
 pub mod format;
 pub mod recovery;
+mod sys;
 mod wordlist;
 
 pub use bytes::{ByteSource, MemorySource, from_hex, hex, sha256};

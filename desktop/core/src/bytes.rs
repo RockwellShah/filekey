@@ -16,7 +16,7 @@ pub fn hex(bytes: &[u8]) -> String {
 /// Strict hex: an even number of digits and nothing else.
 pub fn from_hex(text: &str) -> Option<Vec<u8>> {
     let digits = text.as_bytes();
-    if digits.len() % 2 != 0 {
+    if !digits.len().is_multiple_of(2) {
         return None;
     }
     digits

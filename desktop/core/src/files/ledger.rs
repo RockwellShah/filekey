@@ -1,0 +1,318 @@
+//! The record of what FileKey is working in, and what's done at launch about anything a crash left behind.
+//!
+//! Each temp file or folder that has a name gets a small file in the record before anything is written in it, and FileKey
+//! keeps that locked for as long as it's in use. A lock ends with the program that holds it, however it ends. So one that
+//! isn't locked is a leftover, and the next launch removes what it names.
+
+use super::scratch::is_scratch_name;
+use super::Files;
+use crate::bytes::{from_hex, hex};
+use crate::error::{Error, Result, os_message};
+use crate::sys::{self, Dir, Kind, Stat};
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// What FileKey makes in a scratch folder.
+pub(super) const FOLDER: &str = "folder";
+
+/// One temp file or folder in the record, for as long as it's in use.
+pub(super) struct Entry<'f> {
+    files: &'f Files,
+    path: PathBuf,
+    /// Open, and so locked.
+    _held: File,
+}
+
+impl Entry<'_> {
+    /// What it names is gone, or a result by now.
+    pub fn strike(self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+impl Drop for Entry<'_> {
+    fn drop(&mut self) {
+        self.files.live.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.path);
+    }
+}
+
+/// What an entry says: which item it is, and where.
+#[derive(Debug, PartialEq, Eq)]
+struct Record {
+    folder: bool,
+    item: u128,
+    disk: String,
+    path: PathBuf,
+}
+
+impl Record {
+    fn to_text(&self) -> String {
+        let kind = if self.folder { "folder" } else { "file" };
+        format!("1 {kind} {} {} {}\n", self.item, hex(self.disk.as_bytes()), hex(&sys::path_to_bytes(&self.path)))
+    }
+
+    /// The line feed says it was written to the end.
+    fn parse(text: &str) -> Option<Self> {
+        let mut fields = text.strip_suffix('\n')?.split(' ');
+        let folder = match (fields.next()?, fields.next()?) {
+            ("1", "folder") => true,
+            ("1", "file") => false,
+            _ => return None,
+        };
+        let item = fields.next()?.parse().ok()?;
+        let disk = String::from_utf8(from_hex(fields.next()?)?).ok()?;
+        let path = sys::path_from_bytes(from_hex(fields.next()?)?)?;
+        (fields.next().is_none() && path.is_absolute()).then_some(Self { folder, item, disk, path })
+    }
+}
+
+enum Removal {
+    Removed,
+    /// It isn't there any more, and its disk is.
+    Gone,
+    /// What's there now isn't it.
+    NotOurs,
+    /// Its disk isn't connected, or won't let go of it yet.
+    OutOfReach,
+}
+
+/// What a sweep did, for the log.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Sweep {
+    pub removed: usize,
+    /// Gone already.
+    pub gone: usize,
+    /// Left alone, and forgotten: something else is there now, or the record makes no sense.
+    pub refused: usize,
+    /// Still recorded, for a later launch to try.
+    pub kept: usize,
+    /// In use, here or by another copy of FileKey.
+    pub live: usize,
+}
+
+impl std::fmt::Display for Sweep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "removed={}", self.removed)?;
+        for (name, n) in [("gone", self.gone), ("refused", self.refused), ("kept", self.kept), ("live", self.live)] {
+            if n > 0 {
+                write!(f, " {name}={n}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Files {
+    /// Record a temp file or folder that was just made, before anything is written in it. Without a record it isn't used:
+    /// nothing would clean it up after a crash.
+    pub(super) fn record(&self, path: &Path, made: &Stat, disk: Option<String>) -> Result<Option<Entry<'_>>> {
+        let Some(ledger) = &self.ledger else { return Ok(None) };
+        let failed = |e: io::Error| Error::new("ledger_failed", format!("FileKey can't write in its own folder: {}", os_message(&e)));
+        // It's empty most of the time, so something that tidies up may have cleared it away since FileKey opened.
+        sys::make_private_folders(ledger).map_err(failed)?;
+        let name = hex(&crate::bytes::random::<16>()?);
+        let at = ledger.join(name);
+        self.live.lock().unwrap_or_else(|e| e.into_inner()).insert(at.clone());
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create_new(true);
+        let made_file = options.open(&at).map_err(|e| {
+            self.live.lock().unwrap_or_else(|e| e.into_inner()).remove(&at);
+            failed(e)
+        })?;
+        let mut entry = Entry { files: self, path: at, _held: made_file };
+        let text = Record { folder: made.kind == Kind::Folder, item: made.id.item, disk: disk.unwrap_or_default(), path: path.to_owned() }.to_text();
+        // A disk without locks (some network disks) does without: then two copies of FileKey can't tell each other's apart.
+        let _ = entry._held.try_lock();
+        match entry._held.write_all(text.as_bytes()).and_then(|()| entry._held.sync_all()) {
+            Ok(()) => Ok(Some(entry)),
+            Err(e) => {
+                entry.strike();
+                Err(failed(e))
+            }
+        }
+    }
+
+    /// Remove what an earlier run recorded and never cleaned up. What's in use, here or by another copy of FileKey, is left
+    /// alone, so this can run at any time.
+    pub fn sweep(&self) -> Sweep {
+        let mut did = Sweep::default();
+        let Some(entries) = self.ledger.as_ref().and_then(|ledger| fs::read_dir(ledger).ok()) else { return did };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if self.live.lock().unwrap_or_else(|e| e.into_inner()).contains(&path) {
+                did.live += 1;
+                continue;
+            }
+            let Ok(mut file) = OpenOptions::new().read(true).write(true).open(&path) else {
+                did.kept += 1;
+                continue;
+            };
+            if let Err(TryLockError::WouldBlock) = file.try_lock() {
+                did.live += 1;
+                continue;
+            }
+            let mut text = String::new();
+            let record = file.read_to_string(&mut text).ok().and_then(|_| Record::parse(&text));
+            match record.map(|r| self.remove_recorded(&r)) {
+                Some(Removal::Removed) => did.removed += 1,
+                Some(Removal::Gone) => did.gone += 1,
+                Some(Removal::NotOurs) => did.refused += 1,
+                Some(Removal::OutOfReach) => {
+                    did.kept += 1;
+                    continue;
+                }
+                // Another copy of FileKey may be just about to lock it and write in it.
+                None if is_new(&file) => {
+                    did.live += 1;
+                    continue;
+                }
+                None => did.refused += 1,
+            }
+            let _ = fs::remove_file(&path);
+        }
+        did
+    }
+
+    /// Remove what a record names, if it's still that. On a disk of this computer it's the same item, by its number, and
+    /// this user's. A network disk may number its items anew when it's connected again (a WebDAV share does), or say they're
+    /// someone else's (an NFS server can take everyone for one user of its own), so there its name tells: it's one FileKey
+    /// made up, with 122 random bits in it.
+    fn remove_recorded(&self, r: &Record) -> Removal {
+        let (Some(parent), Some(name)) = (r.path.parent(), r.path.file_name()) else { return Removal::NotOurs };
+        if !is_scratch_name(name) {
+            return Removal::NotOurs;
+        }
+        match sys::look_path(&r.path) {
+            Ok(_) => match self.remove_named(r, parent, name) {
+                // Something was put in its place. It may have moved along with the folder it was in.
+                Removal::NotOurs => self.remove_moved(r, parent).unwrap_or(Removal::NotOurs),
+                done => done,
+            },
+            Err(e) if sys::is_gone(&e) => {
+                // Its disk is there when the nearest folder still on its path is on it.
+                let Some(there) = parent.ancestors().find(|up| sys::stat_path(up).is_ok_and(|st| st.kind == Kind::Folder)) else {
+                    return Removal::OutOfReach;
+                };
+                if !is_on_its_disk(r, there) {
+                    return Removal::OutOfReach;
+                }
+                self.remove_moved(r, there).unwrap_or(Removal::Gone)
+            }
+            Err(_) => Removal::OutOfReach,
+        }
+    }
+
+    fn remove_moved(&self, r: &Record, there: &Path) -> Option<Removal> {
+        let moved = sys::find_moved(&r.path, there, r.item)?;
+        if moved == r.path || moved.file_name() != r.path.file_name() {
+            return None;
+        }
+        match self.remove_named(r, moved.parent()?, moved.file_name()?) {
+            Removal::NotOurs => None,
+            done => Some(done),
+        }
+    }
+
+    fn remove_named(&self, r: &Record, parent: &Path, name: &OsStr) -> Removal {
+        if !is_on_its_disk(r, parent) {
+            return Removal::OutOfReach;
+        }
+        let Ok(dir) = Dir::open(parent) else { return Removal::OutOfReach };
+        let (Ok(st), Ok(disk)) = (dir.look(name), self.disk(&dir)) else { return Removal::OutOfReach };
+        let same_kind = st.kind == if r.folder { Kind::Folder } else { Kind::File };
+        if !same_kind || disk.local && (st.id.item != r.item || !st.mine) {
+            return Removal::NotOurs;
+        }
+        if !r.folder {
+            return if dir.remove_file(name).is_ok() { Removal::Removed } else { Removal::OutOfReach };
+        }
+        let Ok(folder) = dir.dir(name) else { return Removal::OutOfReach };
+        match empty_scratch_folder(&folder, disk.local) {
+            Ok(true) => {
+                drop(folder);
+                if dir.remove_dir(name).is_ok() { Removal::Removed } else { Removal::OutOfReach }
+            }
+            Ok(false) => Removal::NotOurs,
+            Err(_) => Removal::OutOfReach,
+        }
+    }
+}
+
+fn is_on_its_disk(r: &Record, folder: &Path) -> bool {
+    Dir::open(folder).is_ok_and(|dir| sys::disk_identity(&dir).unwrap_or_default() == r.disk)
+}
+
+fn is_new(file: &File) -> bool {
+    let age = file.metadata().and_then(|m| m.modified()).ok().and_then(|at| at.elapsed().ok());
+    age.is_none_or(|age| age < Duration::from_secs(60))
+}
+
+/// Remove everything in a scratch folder. On a network disk only what FileKey makes in one goes, and it's `false` when
+/// there's anything else. Others can put things in it there, and a link made on the server in its place looks like an
+/// ordinary folder from here, whatever folder it leads to.
+pub(super) fn empty_scratch_folder(dir: &Dir, local: bool) -> io::Result<bool> {
+    if local {
+        remove_contents(dir)?;
+        return Ok(true);
+    }
+    let names = names_in(dir)?;
+    if names.iter().any(|name| name == FOLDER) {
+        remove_tree(dir, OsStr::new(FOLDER))?;
+    }
+    Ok(names.iter().all(|name| name == FOLDER))
+}
+
+/// Remove `name` and everything in it, never through a link, so nothing outside it goes.
+pub(super) fn remove_tree(dir: &Dir, name: &OsStr) -> io::Result<()> {
+    match dir.look(name) {
+        Ok(st) if st.kind == Kind::Folder => {
+            remove_contents(&dir.dir(name)?)?;
+            dir.remove_dir(name)
+        }
+        Ok(_) => dir.remove_file(name),
+        Err(e) if sys::is_gone(&e) => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+/// As much of it as will go, whatever won't.
+fn remove_contents(dir: &Dir) -> io::Result<()> {
+    let mut failed = None;
+    for name in names_in(dir)? {
+        if let Err(e) = remove_tree(dir, &name) {
+            failed = Some(e);
+        }
+    }
+    failed.map_or(Ok(()), Err)
+}
+
+fn names_in(dir: &Dir) -> io::Result<Vec<OsString>> {
+    let mut names = Vec::new();
+    dir.list(|name| {
+        names.push(name);
+        Ok::<_, io::Error>(())
+    })?;
+    Ok(names)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn records_read_back_as_they_were_written() {
+        let path = if cfg!(windows) { r"C:\Users\Ann\Tax folder\~filekey-1.tmp" } else { "/home/ann/Tax\nfolder/.filekey-scratch-1" };
+        for folder in [true, false] {
+            let r = Record { folder, item: u128::MAX, disk: "cifs //nas/My Share".into(), path: PathBuf::from(path) };
+            let text = r.to_text();
+            assert_eq!(Record::parse(&text), Some(r));
+            for bad in [&text[..text.len() - 1], &text[..text.len() / 2], &format!("{} x\n", text.trim_end()), &text.replacen('1', "2", 1), ""] {
+                assert_eq!(Record::parse(bad), None, "{bad:?}");
+            }
+        }
+        assert_eq!(Record::parse(&format!("1 file 7 {} {}\n", hex(b"d"), hex(b"not/from/the/top"))), None);
+    }
+}
