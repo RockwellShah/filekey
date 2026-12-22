@@ -18,9 +18,13 @@ export component ProgressWindow inherits Window {
     in property <int> preferred: -1;
     /// What fits on the screen. More than that scrolls.
     in property <length> tallest: 640px;
+    in property <string> window-title: "FileKey";
     callback pressed(int);
     public function focus-keys() { keys.focus(); }
+    out property <length> wide: root.width;
+    out property <length> tall: root.height;
 
+    title: root.window-title;
     icon: Look.icon;
     width: 480px;
     height: keys.preferred-height;
@@ -61,7 +65,12 @@ export component ProgressWindow inherits Window {
                         // Clear of the scroll bar.
                         padding-right: 16px;
                         spacing: 6px;
-                        for line in root.report: Detail { text: line; }
+                        // Selectable, so that a line can be copied.
+                        for line in root.report: StyledText {
+                            text: @markdown("\{line}");
+                            default-font-size: 13px;
+                            selectable: true;
+                        }
                     }
                 }
             }

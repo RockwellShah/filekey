@@ -12,6 +12,8 @@ export component UpdatesWindow inherits Window {
     in property <int> cancels: -1;
     callback pressed(int);
     public function focus-keys() { keys.focus(); }
+    out property <length> wide: root.width;
+    out property <length> tall: root.height;
 
     title: "FileKey Updates";
     icon: Look.icon;

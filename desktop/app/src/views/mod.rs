@@ -1,0 +1,149 @@
+//! FileKey's windows, as the rest of the app uses them. Each shows what it's handed, and says which of its buttons was pressed. What
+//! it says, and what comes next, is for others to decide.
+
+mod logs;
+mod panel;
+mod progress;
+mod recovery;
+mod updates;
+
+pub use logs::Logs;
+pub use panel::{Choice, Panel, Row, Screen};
+pub use progress::Progress;
+pub use recovery::{RecoveryCode, RecoveryCodePress, RecoveryEntry};
+pub use updates::{UpdateChoice, UpdateScreen, Updates};
+
+use crate::system;
+use crate::ui::{Look, Press};
+use slint::winit_030::{WinitWindowAccessor, winit::window::UserAttentionType};
+use slint::{ComponentHandle, Global, ModelRc, Timer, VecModel};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+/// A button of a window's, and what pressing it means.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Button<C> {
+    pub title: String,
+    pub choice: C,
+    pub role: Role,
+    pub disabled: bool,
+}
+
+/// Return presses the preferred one, and Escape the one that cancels. A leading one sits at the left, apart from the rest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Plain,
+    Preferred,
+    Cancel,
+    Leading,
+}
+
+impl<C> Button<C> {
+    pub fn new(title: impl Into<String>, choice: C, role: Role) -> Self {
+        Self { title: title.into(), choice, role, disabled: false }
+    }
+
+    pub fn preferred(title: impl Into<String>, choice: C) -> Self {
+        Self::new(title, choice, Role::Preferred)
+    }
+
+    pub fn cancel(choice: C) -> Self {
+        Self::new("Cancel", choice, Role::Cancel)
+    }
+}
+
+/// A window's buttons in the order that they show in, which is given as the Mac app has it: the preferred one last. Windows' own
+/// dialogs have it first.
+struct Buttons<C>(Vec<Button<C>>);
+
+impl<C: Copy> Buttons<C> {
+    fn new(buttons: &[Button<C>]) -> Self {
+        let mut all = buttons.to_vec();
+        all.sort_by_key(|button| button.role != Role::Leading);
+        if cfg!(windows) {
+            let leading = all.iter().filter(|button| button.role == Role::Leading).count();
+            all[leading..].reverse();
+        }
+        Self(all)
+    }
+
+    fn model(&self) -> ModelRc<Press> {
+        let press = |button: &Button<C>| Press {
+            title: button.title.as_str().into(),
+            preferred: button.role == Role::Preferred,
+            cancels: button.role == Role::Cancel,
+            leading: button.role == Role::Leading,
+            disabled: button.disabled,
+        };
+        ModelRc::new(self.0.iter().map(press).collect::<VecModel<_>>())
+    }
+
+    /// Where the button with this role is, or -1.
+    fn index(&self, role: Role) -> i32 {
+        self.0.iter().position(|button| button.role == role).map_or(-1, |i| i as i32)
+    }
+
+    fn choice(&self, index: i32) -> Option<C> {
+        usize::try_from(index).ok().and_then(|i| self.0.get(i)).filter(|button| !button.disabled).map(|button| button.choice)
+    }
+}
+
+/// What someone else is told, once they've said that they want to be.
+struct Told<T>(RefCell<Option<Rc<dyn Fn(T)>>>);
+
+impl<T> Default for Told<T> {
+    fn default() -> Self {
+        Self(RefCell::new(None))
+    }
+}
+
+impl<T> Told<T> {
+    fn set(&self, tell: impl Fn(T) + 'static) {
+        *self.0.borrow_mut() = Some(Rc::new(tell));
+    }
+
+    fn tell(&self, what: T) {
+        let tell = self.0.borrow().clone();
+        if let Some(tell) = tell {
+            tell(what);
+        }
+    }
+}
+
+/// Get a new window ready: what the system has to be asked for once, and the font for text in columns.
+fn prepare<W: ComponentHandle + 'static>(window: &W)
+where
+    for<'a> Look<'a>: Global<'a, W>,
+{
+    window.global::<Look>().set_mono(system::MONOSPACE.into());
+}
+
+/// Show a window: in the middle of the screen in use if it was closed, and in front of the other programs' windows. Where a program
+/// may not put itself there (on Wayland, or on Windows while the person types elsewhere), its button in the taskbar asks for
+/// attention instead.
+fn show<W: ComponentHandle + 'static>(window: &W, was_open: bool, width: f32, height: f32) {
+    if !was_open && let Some(at) = system::middle_of_screen(width, height) {
+        window.window().set_position(at);
+    }
+    let _ = window.show();
+    let weak = window.as_weak();
+    let forward = async move {
+        let Some(window) = weak.upgrade() else { return };
+        // There's none in the tests.
+        let Ok(system) = window.window().winit_window().await else { return };
+        system.set_minimized(false);
+        system.focus_window();
+        drop(system);
+        let weak = window.as_weak();
+        Timer::single_shot(Duration::from_millis(400), move || {
+            let Some(window) = weak.upgrade().filter(|window| window.window().is_visible()) else { return };
+            window.window().with_winit_window(|system| {
+                if !system.has_focus() {
+                    system.request_user_attention(Some(UserAttentionType::Informational));
+                }
+            });
+        });
+    };
+    let _ = slint::spawn_local(forward);
+}

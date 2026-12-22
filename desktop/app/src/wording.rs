@@ -2,9 +2,11 @@
 //! the Mac app's.
 
 use crate::job::{Mode, Shown};
+use crate::ui::Tone;
 use filekey_core::Error;
 use filekey_core::files::Stage;
 use filekey_core::files::names::{display_name, display_os_name};
+use filekey_core::recovery::{CODE_LEN, EntryState};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -274,6 +276,82 @@ impl Stopped {
     }
 }
 
+/// The line under the box that a recovery code is typed into: how the code stands.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Status {
+    pub text: String,
+    pub tone: Tone,
+}
+
+impl Status {
+    fn plain(text: impl Into<String>) -> Self {
+        Self { text: text.into(), tone: Tone::Plain }
+    }
+
+    fn bad(text: impl Into<String>) -> Self {
+        Self { text: text.into(), tone: Tone::Bad }
+    }
+}
+
+/// How a recovery code stands as it's typed.
+pub fn entry_status(state: EntryState) -> Status {
+    match state {
+        EntryState::Empty | EntryState::Valid => Status::plain(""),
+        EntryState::Words(n) => Status::plain(format!("{n} of 24 words.")),
+        EntryState::UnknownWord(k) => Status::bad(format!("Word {k} isn't a recovery code word. Check its spelling.")),
+        EntryState::TooMany(n) => Status::bad(format!("That's {n} words. A recovery code has 24.")),
+        EntryState::Checksum => Status::bad("These 24 words don't match a recovery code. Check each word and the order."),
+        EntryState::ChecksumTyping => {
+            Status::plain("These 24 words don't match a recovery code yet. If you're still typing the last one, keep going.")
+        }
+        EntryState::CodeLength(n) => Status::plain(format!("{n} of {CODE_LEN} characters.")),
+        EntryState::CodeInvalid => Status::bad("This code doesn't check out. A character may be mistyped."),
+        EntryState::WrongSite => Status::bad("This recovery code isn't for filekey.app."),
+        EntryState::NewerVersion => Status::bad("This code needs a newer FileKey. Update FileKey and try again."),
+    }
+}
+
+/// A whole recovery code is being tried on `count` files. It's for the passkey with this code.
+pub fn trying(code: &str, count: usize) -> Status {
+    let files = if count == 1 { "the file".into() } else { format!("the {count} files") };
+    Status::plain(format!("Recovery code for passkey code {code}. Checking it against {files}…"))
+}
+
+/// What trying a recovery code on some files found.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Trial {
+    pub count: usize,
+    pub opens: usize,
+    /// They couldn't be read, which says nothing about the code.
+    pub unread: usize,
+}
+
+impl Trial {
+    pub fn status(self, code: &str) -> Status {
+        let Self { count, opens, unread } = self;
+        let one = count == 1;
+        if opens > 0 {
+            let what = match opens {
+                _ if one => "It opens this file.".into(),
+                n if n == count => format!("It opens all {count} files."),
+                n => format!("It opens {n} of the {count} files."),
+            };
+            return Status { text: format!("Recovery code for passkey code {code}. {what}"), tone: Tone::Good };
+        }
+        Status::bad(match (unread == count, one) {
+            (true, true) => "This file couldn't be checked. It may have been moved, or be damaged.".into(),
+            (true, false) => "These files couldn't be checked. They may have been moved, or be damaged.".into(),
+            (false, _) => {
+                let (these, they) = if one { ("this file", "It") } else { ("any of these files", "They") };
+                format!(
+                    "This is the recovery code for passkey code {code}, but it doesn't open {these}. {they} may have been encrypted with a \
+                     different passkey."
+                )
+            }
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -412,5 +490,36 @@ mod tests {
         let shown = report_shown(&lines);
         assert_eq!((shown.len(), &shown[..6]), (7, &lines[..6]));
         assert_eq!(shown[6], "…and 3 more. See Logs in the FileKey menu for all of them.");
+    }
+
+    #[test]
+    fn a_recovery_code_says_how_it_stands() {
+        let says = |state, text: &str, tone| assert_eq!(entry_status(state), Status { text: text.into(), tone });
+        says(EntryState::Empty, "", Tone::Plain);
+        says(EntryState::Words(3), "3 of 24 words.", Tone::Plain);
+        says(EntryState::UnknownWord(2), "Word 2 isn't a recovery code word. Check its spelling.", Tone::Bad);
+        says(EntryState::TooMany(25), "That's 25 words. A recovery code has 24.", Tone::Bad);
+        says(EntryState::Checksum, "These 24 words don't match a recovery code. Check each word and the order.", Tone::Bad);
+        says(EntryState::CodeLength(30), "30 of 74 characters.", Tone::Plain);
+        says(EntryState::CodeInvalid, "This code doesn't check out. A character may be mistyped.", Tone::Bad);
+        says(EntryState::WrongSite, "This recovery code isn't for filekey.app.", Tone::Bad);
+        says(EntryState::NewerVersion, "This code needs a newer FileKey. Update FileKey and try again.", Tone::Bad);
+        assert_eq!(entry_status(EntryState::ChecksumTyping).tone, Tone::Plain);
+    }
+
+    #[test]
+    fn a_whole_code_says_what_it_opens() {
+        assert_eq!(trying("B29F 9A14", 1).text, "Recovery code for passkey code B29F 9A14. Checking it against the file…");
+        assert_eq!(trying("B29F 9A14", 3).text, "Recovery code for passkey code B29F 9A14. Checking it against the 3 files…");
+        let says = |count, opens, unread| Trial { count, opens, unread }.status("B29F 9A14");
+        let good = |what: &str| Status { text: format!("Recovery code for passkey code B29F 9A14. {what}"), tone: Tone::Good };
+        assert_eq!(says(1, 1, 0), good("It opens this file."));
+        assert_eq!(says(3, 3, 0), good("It opens all 3 files."));
+        assert_eq!(says(3, 1, 2), good("It opens 1 of the 3 files."));
+        assert_eq!(says(1, 0, 1), Status::bad("This file couldn't be checked. It may have been moved, or be damaged."));
+        assert_eq!(says(2, 0, 2), Status::bad("These files couldn't be checked. They may have been moved, or be damaged."));
+        let other = "This is the recovery code for passkey code B29F 9A14, but it doesn't open";
+        assert_eq!(says(1, 0, 0), Status::bad(format!("{other} this file. It may have been encrypted with a different passkey.")));
+        assert_eq!(says(2, 0, 1), Status::bad(format!("{other} any of these files. They may have been encrypted with a different passkey.")));
     }
 }

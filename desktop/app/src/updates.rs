@@ -2,8 +2,10 @@
 //! nothing but a plain user agent, which says what the newest FileKey is.
 
 use serde_json::Value;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use ureq::http::{Uri, header::LOCATION};
+use ureq::tls::{RootCerts, TlsConfig};
 
 /// The system that this FileKey is for, as people call it.
 pub const SYSTEM: &str = if cfg!(windows) { "Windows" } else { "Linux" };
@@ -71,12 +73,16 @@ impl Failure {
 
 /// Ask filekey.app for the newest version. It blocks for 15 seconds at most.
 pub fn check() -> Found {
-    fetch(LIST).map_or_else(Found::Failed, |file| judge(&file, BUILD))
+    fetch(LIST, WAIT).map_or_else(Found::Failed, |file| judge(&file, BUILD))
 }
 
 /// Read the file at `address`, going only where filekey.app sends it on its own site.
-fn fetch(address: &str) -> Result<Vec<u8>, Failure> {
-    let ends = Instant::now() + WAIT;
+fn fetch(address: &str, wait: Duration) -> Result<Vec<u8>, Failure> {
+    let ends = Instant::now() + wait;
+    #[expect(deprecated, reason = "it has no post-quantum key exchange, and a file that anyone can read needs none")]
+    let crypto = Arc::new(rustls::crypto::ring::default_provider());
+    // The certificates that this computer trusts, as its browsers do.
+    let tls = TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).unversioned_rustls_crypto_provider(crypto).build();
     let mut address: Uri = address.parse().map_err(|_| Failure::Unreadable)?;
     for _ in 0..5 {
         let left = ends.checked_duration_since(Instant::now()).ok_or(Failure::Unreachable)?;
@@ -85,6 +91,7 @@ fn fetch(address: &str) -> Result<Vec<u8>, Failure> {
             .max_redirects(0)
             .http_status_as_error(false)
             .user_agent("FileKey")
+            .tls_config(tls.clone())
             .build()
             .new_agent();
         let mut answer = agent.get(&address).call().map_err(|_| Failure::Unreachable)?;
@@ -328,6 +335,14 @@ mod tests {
         for version in ["1.2.", "1.x", "", "1.2 beta", "1.2.3.4.5", "1234567"] {
             assert_eq!(version_parts(version), None, "{version}");
         }
+    }
+
+    /// `cargo test -p filekey --lib asks_filekey_app -- --ignored`: the site's real answer.
+    #[test]
+    #[ignore = "asks filekey.app"]
+    fn asks_filekey_app() {
+        println!("{LIST}: {:?}", fetch(LIST, WAIT).map(|file| judge(&file, BUILD)));
+        println!("the Mac's: {:?}", fetch("https://filekey.app/mac/latest.json", WAIT).map(|file| judge(&file, "20260101.0000")));
     }
 
     #[test]

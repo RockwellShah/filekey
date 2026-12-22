@@ -13,7 +13,14 @@ export component LogsWindow inherits Window {
     in property <[LogLine]> lines;
     callback copy-all();
     callback clear();
-    public function scroll-to-end() { list.content-y = min(0px, list.visible-height - list.content-height); }
+    callback closed();
+    public function focus-log() { scope.focus(); }
+    /// Whether that changed anything: how tall the lines are is only known once they show.
+    public function scroll-to-end() -> bool {
+        if (list.content-y <= list.visible-height - list.content-height + 0.5px) { return false; }
+        list.content-y = min(0px, list.visible-height - list.content-height);
+        return true;
+    }
 
     title: "FileKey Logs";
     icon: Look.icon;
@@ -26,7 +33,7 @@ export component LogsWindow inherits Window {
     scope := FocusScope {
         key-pressed(event) => {
             if (event.text == Key.Escape) {
-                root.hide();
+                root.closed();
                 return accept;
             }
             return reject;
@@ -68,18 +75,13 @@ export component LogsWindow inherits Window {
                             }
                         }
                         // Selectable, so that a line can be copied.
-                        TextInput {
-                            text: line.text;
-                            read-only: true;
-                            single-line: false;
-                            wrap: word-wrap;
+                        StyledText {
+                            text: line.time == "" ? @markdown("**\{line.text}**") : @markdown("\{line.text}");
                             horizontal-stretch: 1;
-                            font-size: 12px;
-                            font-family: line.time == "" ? "" : Look.mono;
-                            font-weight: line.time == "" ? 600 : 400;
-                            color: line.time == "" ? Look.gray : Look.text;
-                            selection-background-color: Palette.selection-background;
-                            selection-foreground-color: Palette.selection-foreground;
+                            default-font-size: 12px;
+                            default-font-family: line.time == "" ? "" : Look.mono;
+                            default-color: line.time == "" ? Look.gray : Look.text;
+                            selectable: true;
                         }
                     }
                 }

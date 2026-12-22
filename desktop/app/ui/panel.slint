@@ -13,6 +13,7 @@ export struct PanelRow {
 }
 
 export component PanelWindow inherits Window {
+    in property <string> panel-title;
     in property <string> headline;
     in property <string> detail;
     in property <string> note;
@@ -39,9 +40,18 @@ export component PanelWindow inherits Window {
     callback name-edited(string);
     public function focus-keys() { keys.focus(); }
     public function focus-pin() { root.pin-focus += 1; }
+    public function place-name-cursor(at: int) {
+        root.name-cursor = at;
+        root.name-moves += 1;
+    }
+    out property <length> wide: root.width;
+    out property <length> tall: root.height;
     property <int> pin-focus;
+    property <int> name-cursor;
+    property <int> name-moves;
     property <bool> has-code: root.code.width > 0;
 
+    title: root.panel-title;
     icon: Look.icon;
     width: root.centered ? 480px : 520px;
     height: keys.preferred-height;
@@ -106,6 +116,7 @@ export component PanelWindow inherits Window {
                                 vertical-alignment: center;
                             }
                             LineEdit {
+                                property <int> moves: root.name-moves;
                                 horizontal-stretch: 1;
                                 text <=> root.name;
                                 placeholder-text: root.usual-name;
@@ -113,6 +124,7 @@ export component PanelWindow inherits Window {
                                 accessible-label: "Passkey name";
                                 edited(text) => { root.name-edited(text); }
                                 accepted => { keys.press-preferred(); }
+                                changed moves => { self.set-selection-offsets(root.name-cursor, root.name-cursor); }
                             }
                         }
                         if root.shows-pin: HorizontalLayout {
@@ -181,6 +193,7 @@ export component PanelWindow inherits Window {
                         accessible-role: none;
                     }
                 }
+                Rectangle { height: 10px; }
                 Text {
                     text: root.headline;
                     font-size: 26px;
