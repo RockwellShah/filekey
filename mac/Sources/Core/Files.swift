@@ -529,12 +529,13 @@ public enum FileOps {
     /// The stored name must pass SPEC 5.4.1 rule 2 (no controls or separators, no edge spaces, not . or ..).
     /// Stored in NFC: macOS file APIs hand names over decomposed, and other systems expect composed.
     static func metadataSafeName(_ name: String) -> String {
-        let mapped = name.precomposedStringWithCanonicalMapping.unicodeScalars.map { s -> Unicode.Scalar in
+        var kept = String.UnicodeScalarView(name.precomposedStringWithCanonicalMapping.unicodeScalars.map { s -> Unicode.Scalar in
             (s.value <= 0x1f || s.value == 0x7f || s == "/" || s == "\\") ? "_" : s
-        }
-        var s = String(String.UnicodeScalarView(mapped))
-        while s.hasPrefix(" ") { s.removeFirst() }
-        while s.hasSuffix(" ") { s.removeLast() }
+        })
+        // By scalar, as the rule goes by bytes: to String, a space with an accent on it is one character, and no space.
+        while kept.first == " " { kept.removeFirst() }
+        while kept.last == " " { kept.removeLast() }
+        let s = String(kept)
         return (s.isEmpty || s == "." || s == "..") ? "file" : s
     }
 
@@ -543,12 +544,11 @@ public enum FileOps {
     /// too, never start with a dot (no hidden or dotfiles like .zshrc), and fit in a 255-byte filename with
     /// room for " (999)", keeping the extension when a long name is shortened.
     public static func outputName(_ name: String) -> String {
+        // By scalar all through: to String, a slash or a dot with an accent on it is one character, and neither.
         let kept = name.unicodeScalars.filter { s in !isBidiControl(s) && s.value > 0x1f && s.value != 0x7f }
-        var s = String(String.UnicodeScalarView(kept))
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "\\", with: "_")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        if s.hasPrefix(".") { s = "_" + s.drop(while: { $0 == "." }) }
+            .map { s -> Unicode.Scalar in s == "/" || s == "\\" ? "_" : s }
+        var s = String(String.UnicodeScalarView(kept)).trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.unicodeScalars.first == "." { s = "_" + String(s.unicodeScalars.drop(while: { $0 == "." })) }
         if s.isEmpty || s == "_" { s = "filekey-output" }
         return fitting(s, maxBytes: 230)
     }
