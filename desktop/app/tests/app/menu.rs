@@ -1,7 +1,7 @@
 //! What the menu does besides, the first launch, and opening at login.
 
 use crate::stand::key;
-use crate::wait::{a_moment, until};
+use crate::wait::{a_moment, rest, until};
 use crate::{Setup, Test, buttons, close, has_buttons, key_press, press, says, shows, texts};
 use filekey_app::app::{Request, Route};
 use filekey_app::computer::Choosing;
@@ -280,6 +280,7 @@ pub async fn the_first_launch_welcomes_once() {
     t.app.launch(Errand::Open, true);
     a_moment().await;
     assert!(!t.app.welcome.is_open() && t.app.home.is_open());
+
 }
 
 pub async fn a_first_launch_with_something_to_do_does_that() {
@@ -330,6 +331,21 @@ pub async fn opening_filekey_again_shows_what_waits() {
     t.app.take(Errand::Open);
     assert!(!t.app.home.is_open());
     fs::remove_file(t.path("report.txt")).unwrap();
+}
+
+pub async fn an_idle_filekey_never_wakes_up() {
+    let t = Test::new();
+    rest().await;
+    t.app.take(Errand::Open);
+    t.app.home.close();
+    rest().await;
+    let locked = t.locked("report.txt", "Hello", &key(1));
+    t.app.pick(Pick::DecryptWithCode);
+    t.computer.chooser().await.choose(&[&locked]);
+    until("the window for a code", || t.app.recovery_entry.is_open()).await;
+    press(t.app.recovery_entry.window(), "Cancel");
+    t.idle().await;
+    rest().await;
 }
 
 pub async fn the_main_window_has_everything_that_the_menu_has() {

@@ -1,6 +1,6 @@
 //! Linux's passkey window, with a security key in software. What the key itself does has its own tests, in filekey-passkeys.
 
-use crate::wait::{a_moment, until};
+use crate::wait::{a_moment, rest, until};
 use crate::{close, has_buttons, press, says, shows, type_into};
 use filekey_app::computer::{Later, Passkey, Prompt, Wanted};
 use filekey_app::system::Passkeys;
@@ -108,6 +108,7 @@ pub async fn a_security_keys_pin_is_asked_for() {
     assert_eq!((&answer.credential_id, answer.via), (&id, Via::SecurityKey));
     assert_eq!(answer.key[..], key.expected(&id, &prf_input())[..]);
     assert!(!panel.is_open() && desk.moved.get() > before);
+    rest().await;
 }
 
 pub async fn a_keys_last_tries_are_counted() {

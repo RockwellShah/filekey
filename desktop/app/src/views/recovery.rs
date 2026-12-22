@@ -442,6 +442,7 @@ impl RecoveryEntry {
         self.window.set_status("".into());
         self.window.set_detail("".into());
         self.set_ready(false);
+        self.window.invoke_focus_keys();
         let _ = self.window.hide();
         self.closed.tell(how);
         let _ = waiting.send(result);

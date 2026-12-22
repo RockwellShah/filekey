@@ -202,6 +202,7 @@ scenarios! {
         the_first_launch_welcomes_once,
         a_first_launch_with_something_to_do_does_that,
         opening_filekey_again_shows_what_waits,
+        an_idle_filekey_never_wakes_up,
         the_main_window_has_everything_that_the_menu_has,
     }
     stops {

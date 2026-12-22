@@ -236,6 +236,7 @@ impl Panel {
             now.state = "";
         }
         self.window.set_pin(SharedString::new());
+        self.window.invoke_focus_keys();
         self.give(Choice::Cancel);
         self.closed.tell(how);
     }
