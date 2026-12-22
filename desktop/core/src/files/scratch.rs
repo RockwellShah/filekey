@@ -186,11 +186,12 @@ impl<'a> Staged<'a> {
                 first_free(files, dest, cancel, name, |to| rename.to(to, cancel))
             }
         };
-        if placed.is_ok()
-            && let Some(temp) = self.temp.take()
-            && let Some(entry) = temp.entry
-        {
-            entry.strike();
+        if placed.is_ok() {
+            // It's the person's now, and Windows lets nobody else have what's open here.
+            self.file = None;
+            if let Some(entry) = self.temp.take().and_then(|temp| temp.entry) {
+                entry.strike();
+            }
         }
         placed
     }

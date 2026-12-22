@@ -1737,7 +1737,7 @@ fn a_recovery_file_is_checked_before_its_named() {
     stopped.cancel();
     let mut staged = folder.stage(&main, &backup).unwrap();
     assert_eq!(code(staged.publish(&stopped)), "cancelled");
-    assert_eq!(dir.names().len(), 2);
+    assert_eq!(dir.names().iter().filter(|name| !super::scratch::is_scratch_name(name.as_ref())).count(), 2);
     // One that couldn't have its name can be tried again.
     assert_eq!(name(&staged.publish(&CancelFlag::new()).unwrap()), "FileKey recovery code (3).txt.filekey");
 }

@@ -59,6 +59,7 @@ windows = { version = "0.62.2", features = [
 windows-registry = "0.101.0"
 
 [build-dependencies]
+embed-resource = "3.0.12"
 slint-build = "1.19.1"
 
 [dev-dependencies]

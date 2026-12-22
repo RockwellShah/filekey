@@ -7,7 +7,7 @@ use filekey_app::computer::{Choosing, Computer};
 use filekey_app::errand::Errand;
 use filekey_app::job::Mode;
 use filekey_app::system::{self, Desktop, OnlyCopy, claim};
-use filekey_app::tasks;
+use filekey_app::tasks::{self, within};
 use filekey_app::wording::StopReason;
 use std::ffi::{OsStr, OsString, c_void};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use std::{env, fs, thread};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -110,14 +111,26 @@ impl Dialog {
         unsafe { PostMessageW(Some(self.0), WM_COMMAND, WPARAM(button.0 as usize), LPARAM(0)) }.unwrap();
     }
 
-    /// Type names, and press the button that takes them.
-    fn take(&self, names: &str) {
-        // The box for them is below the ones for a search and for the folder.
-        let name = *children(self.0, "Edit").last().unwrap();
+    /// Type names, and press the button that takes them. A chooser that's still looking through its folder takes nothing yet.
+    async fn take(&self, names: &str) {
         let text: Vec<u16> = names.encode_utf16().chain([0]).collect();
-        // SAFETY: The text is there until the box has it.
-        unsafe { SendMessageW(name, WM_SETTEXT, None, Some(LPARAM(text.as_ptr() as isize))) };
-        self.press(IDOK);
+        for _ in 0..20 {
+            // The box for them is below the ones for a search and for the folder.
+            let Some(name) = children(self.0, "Edit").pop() else { break };
+            // SAFETY: The text is there until the box has it.
+            unsafe { SendMessageW(name, WM_SETTEXT, None, Some(LPARAM(text.as_ptr() as isize))) };
+            self.press(IDOK);
+            if within(Duration::from_millis(500), until("the chooser to close", || !self.is_open())).await.is_some() {
+                break;
+            }
+        }
+    }
+
+    fn place(&self) -> (i32, i32) {
+        let mut place = RECT::default();
+        // SAFETY: It writes where it's told to, which is there.
+        unsafe { GetWindowRect(self.0, &mut place) }.unwrap();
+        (place.left, place.top)
     }
 }
 
@@ -145,7 +158,9 @@ pub async fn files_are_chosen_in_windows_own_window() {
         (Choosing::Folder, "one", &["one"]),
     ] {
         let chooser = Chosen::new(&desktop, what, Some(&path));
-        Dialog::new().await.take(names);
+        let dialog = Dialog::new().await;
+        assert_ne!(dialog.place(), (0, 0), "it's in the corner");
+        dialog.take(names).await;
         let mut paths = chooser.paths().await.unwrap();
         paths.sort_by_key(|path| chosen.iter().position(|name| path.ends_with(name)));
         assert_eq!(paths, chosen.iter().map(|name| path.join(name)).collect::<Vec<_>>(), "{what:?}");
@@ -167,7 +182,7 @@ pub async fn a_chooser_closes_once_its_let_go() {
     until("the chooser to close", || !dialog.is_open()).await;
     // Even one that hasn't come up yet.
     Chosen::new(&desktop, Choosing::Files, None).let_go();
-    tasks::sleep(std::time::Duration::from_millis(500)).await;
+    tasks::sleep(Duration::from_millis(500)).await;
     until("the chooser to close", || find(w!("#32770"), w!("Choose files")).is_none()).await;
 }
 

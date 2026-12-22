@@ -360,12 +360,12 @@ impl App {
     pub(super) fn choose_to_lock(self: &Rc<Self>, folders: bool) {
         let (title, what) =
             if folders { ("Choose folders to encrypt", Choosing::Folders) } else { ("Choose files to encrypt", Choosing::Files) };
-        self.choose_then(Mode::Lock, Chooser { title, button: "Encrypt", what, start: None, over: None });
+        self.choose_then(Mode::Lock, Chooser { title, button: "Encrypt", what, start: None, over: self.home.in_use() });
     }
 
     pub(super) fn choose_to_unlock(self: &Rc<Self>) {
-        let title = "Choose .filekey files to decrypt";
-        self.choose_then(Mode::Unlock, Chooser { title, button: "Decrypt", what: Choosing::LockedFiles, start: None, over: None });
+        let (title, over) = ("Choose .filekey files to decrypt", self.home.in_use());
+        self.choose_then(Mode::Unlock, Chooser { title, button: "Decrypt", what: Choosing::LockedFiles, start: None, over });
     }
 
     /// Decrypt with Recovery Code…: the files, and then the window that takes the code. While that waits for one, this brings it
@@ -374,27 +374,27 @@ impl App {
         if self.entering_code.get() {
             return self.recovery_entry.bring_forward();
         }
-        let app = self.clone();
+        let (app, over) = (self.clone(), self.home.in_use());
         tasks::start(async move {
             let title = "Choose .filekey files to decrypt with your recovery code";
-            let paths = app.choose(Chooser { title, button: "Continue", what: Choosing::LockedFiles, start: None, over: None }).await;
+            let paths = app.choose(Chooser { title, button: "Continue", what: Choosing::LockedFiles, start: None, over }).await;
             app.process(Request { mode: Mode::Unlock, paths, route: Route::Menu }, From::TypedCode);
         });
     }
 
     /// Decrypt with Backup Key…: the files, then the recovery file, and then the prompt for the backup key.
     pub(super) fn choose_for_backup_key(self: &Rc<Self>) {
-        let app = self.clone();
+        let (app, over) = (self.clone(), self.home.in_use());
         tasks::start(async move {
             let title = "Choose .filekey files to decrypt with your backup key";
-            let paths = app.choose(Chooser { title, button: "Continue", what: Choosing::LockedFiles, start: None, over: None }).await;
+            let paths = app.choose(Chooser { title, button: "Continue", what: Choosing::LockedFiles, start: None, over }).await;
             if paths.is_empty() {
                 return;
             }
             let title = "Now choose your recovery file";
             // Where the last one was saved from here, if one was.
             let start = app.settings.get(|saved| saved.recovery_folder.clone());
-            let recovery_file = app.choose(Chooser { title, button: "Choose", what: Choosing::LockedFile, start, over: None }).await;
+            let recovery_file = app.choose(Chooser { title, button: "Choose", what: Choosing::LockedFile, start, over }).await;
             if let Some(file) = recovery_file.into_iter().next() {
                 let from = From::BackupKey(app.line.place(), file);
                 app.process(Request { mode: Mode::Unlock, paths, route: Route::Menu }, from);

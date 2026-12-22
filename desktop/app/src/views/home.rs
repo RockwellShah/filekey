@@ -1,7 +1,9 @@
 //! FileKey's main window, with everything that the menu has.
 
 use super::{Told, prepare, show};
+use crate::system;
 use crate::ui::{HomeWindow, Menus, Pick};
+use slint::winit_030::WinitWindowAccessor;
 use slint::{CloseRequestResponse, ComponentHandle};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -43,6 +45,12 @@ impl Home {
 
     pub fn window(&self) -> &HomeWindow {
         &self.window
+    }
+
+    /// Its number, for a chooser to go over it, if this is where the person is. They may have come from the icon's menu instead.
+    pub fn in_use(&self) -> Option<isize> {
+        let has_focus = self.window.window().with_winit_window(|window| window.has_focus());
+        if has_focus == Some(true) { system::handle(self.window.window()) } else { None }
     }
 
     pub fn set_menus(&self, menus: Menus) {

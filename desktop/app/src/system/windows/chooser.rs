@@ -7,14 +7,17 @@ use filekey_core::files::CancelFlag;
 use filekey_core::{Error, Result};
 use std::cell::RefCell;
 use std::path::PathBuf;
-use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
+use windows::Win32::Foundation::{ERROR_CANCELLED, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FOS_ALLOWMULTISELECT, FOS_DONTADDTORECENT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS,
     FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
 };
-use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, HCBT_ACTIVATE, KillTimer, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_CBT,
+};
 use windows::core::{HSTRING, w};
 
 /// How often an open chooser looks whether it's been let go, in milliseconds.
@@ -68,7 +71,9 @@ fn show(chooser: &Chooser, stop: CancelFlag) -> windows::core::Result<Vec<PathBu
         }
         OPEN.set(Some((dialog.clone(), stop)));
         let timer = SetTimer(None, 0, LOOK, Some(look));
+        let hook = SetWindowsHookExW(WH_CBT, Some(place), None, GetCurrentThreadId());
         let shown = dialog.Show(chooser.over.map(|over| HWND(over as *mut _)));
+        let _ = hook.and_then(|hook| UnhookWindowsHookEx(hook));
         let _ = KillTimer(None, timer);
         OPEN.take();
         match shown {
@@ -80,6 +85,15 @@ fn show(chooser: &Chooser, stop: CancelFlag) -> windows::core::Result<Vec<PathBu
         let path = |i| chosen.GetItemAt(i)?.GetDisplayName(SIGDN_FILESYSPATH).map(|path| super::taken(path).into());
         (0..chosen.GetCount()?).map(path).collect()
     }
+}
+
+/// The first chooser that goes over no other window comes up in the corner of the screen. Windows remembers where the person moves it.
+unsafe extern "system" fn place(what: i32, window: WPARAM, more: LPARAM) -> LRESULT {
+    if what == HCBT_ACTIVATE as i32 {
+        super::out_of_the_corner(HWND(window.0 as *mut _));
+    }
+    // SAFETY: It's all as Windows gave it.
+    unsafe { CallNextHookEx(None, what, window, more) }
 }
 
 /// Only its own thread can close a chooser, and that runs nothing but this until it's closed.

@@ -30,6 +30,9 @@ pub fn handle(_window: &slint::Window) -> Option<isize> {
     None
 }
 
+/// A window's icon is that of the program's entry among the applications.
+pub fn dress(_window: &slint::Window) {}
+
 fn home() -> Option<PathBuf> {
     env::home_dir().filter(|home| home.is_absolute())
 }

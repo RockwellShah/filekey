@@ -14,19 +14,25 @@ pub use window::Said;
 use slint::PhysicalPosition;
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
-use std::process;
-use windows::Win32::Foundation::{POINT, RECT};
+use std::{process, ptr};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
-use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, GetSystemMetricsForDpi, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::{FOLDERID_Documents, FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SPI_GETSCREENREADER, SystemParametersInfoW};
-use windows::core::{BOOL, GUID, PWSTR};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetCursorPos, GetWindowRect, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, SM_CXICON, SM_CXSMICON,
+    SPI_GETSCREENREADER, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowPos, SystemParametersInfoW, WM_SETICON,
+};
+use windows::core::{BOOL, GUID, PCWSTR, PWSTR};
 use windows_registry::CURRENT_USER;
 
 /// Answer in the terminal that FileKey was started in. A program with windows has none here by itself.
@@ -49,6 +55,27 @@ pub fn handle(window: &slint::Window) -> Option<isize> {
     match handle? {
         Some(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get()),
         _ => None,
+    }
+}
+
+thread_local!(static ICONS: RefCell<HashMap<i32, Option<HICON>>> = RefCell::default());
+
+/// Give a window FileKey's icon as it was drawn for each size: a small one for its title bar, and a large one for the taskbar.
+pub fn dress(window: &slint::Window) {
+    let Some(window) = handle(window).map(|window| HWND(window as *mut _)) else { return };
+    // SAFETY: The icon is number 1 of the program's own, and stays for as long as that runs.
+    let load = |size| unsafe {
+        let program = GetModuleHandleW(None)?.into();
+        LoadImageW(Some(program), PCWSTR(ptr::without_provenance(1)), IMAGE_ICON, size, size, LR_DEFAULTCOLOR).map(|icon| HICON(icon.0))
+    };
+    for (which, size) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
+        // SAFETY: These only ask about the window, and tell it of an icon that stays.
+        unsafe {
+            let size = GetSystemMetricsForDpi(size, GetDpiForWindow(window));
+            if let Some(icon) = ICONS.with_borrow_mut(|icons| *icons.entry(size).or_insert_with(|| load(size).ok())) {
+                SendMessageW(window, WM_SETICON, Some(WPARAM(which as usize)), Some(LPARAM(icon.0 as isize)));
+            }
+        }
     }
 }
 
@@ -112,6 +139,22 @@ pub fn middle_of_screen(width: f32, height: f32) -> Option<PhysicalPosition> {
     let (area, scale) = screen()?;
     let middle = |from: i32, to: i32, size: f32| from + ((to - from - (size * scale) as i32) / 2).max(0);
     Some(PhysicalPosition::new(middle(area.left, area.right, width), middle(area.top, area.bottom, height + TITLE_BAR)))
+}
+
+/// Bring a window that Windows put into the corner of the screen to the middle.
+fn out_of_the_corner(window: HWND) {
+    let mut at = RECT::default();
+    // SAFETY: It writes to where it's told, and moves nothing but the window.
+    unsafe {
+        if GetWindowRect(window, &mut at).is_err() || (at.left, at.top) != (0, 0) {
+            return;
+        }
+        if let Some((area, _)) = screen() {
+            let middle = |from: i32, to: i32, size: i32| from + ((to - from - size) / 2).max(0);
+            let (x, y) = (middle(area.left, area.right, at.right), middle(area.top, area.bottom, at.bottom));
+            let _ = SetWindowPos(window, None, x, y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
+        }
+    }
 }
 
 /// How tall the screen in use is, less what the taskbar takes.

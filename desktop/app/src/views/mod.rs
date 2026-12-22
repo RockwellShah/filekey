@@ -145,16 +145,17 @@ fn bring_forward<W: ComponentHandle + 'static>(window: &W) {
     let forward = async move {
         let Some(window) = weak.upgrade() else { return };
         // There's none in the tests.
-        let Ok(system) = window.window().winit_window().await else { return };
-        system.set_minimized(false);
-        system.focus_window();
-        drop(system);
+        let Ok(its) = window.window().winit_window().await else { return };
+        system::dress(window.window());
+        its.set_minimized(false);
+        its.focus_window();
+        drop(its);
         let weak = window.as_weak();
         Timer::single_shot(Duration::from_millis(400), move || {
             let Some(window) = weak.upgrade().filter(|window| window.window().is_visible()) else { return };
-            window.window().with_winit_window(|system| {
-                if !system.has_focus() {
-                    system.request_user_attention(Some(UserAttentionType::Informational));
+            window.window().with_winit_window(|its| {
+                if !its.has_focus() {
+                    its.request_user_attention(Some(UserAttentionType::Informational));
                 }
             });
         });
