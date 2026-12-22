@@ -44,6 +44,10 @@ fn no_prf() -> Error {
     Error::new("no_prf", "This passkey doesn't work with FileKey. Try one saved somewhere else")
 }
 
+fn unreadable() -> Error {
+    Error::new("phone_reply", "Your phone sent an answer FileKey can't read")
+}
+
 /// What the phone said no with.
 fn refused(status: u8) -> Error {
     match status {
@@ -99,15 +103,7 @@ impl Session<'_> {
         let message = [&[command][..], &request.encode()].concat();
         let answer = runtime.block_on(self.exchange(&mut phone, &mut heard, code, message));
         say_goodbye(runtime, phone);
-        let answer = answer?;
-        let (status, body) = answer.split_first().ok_or_else(malformed)?;
-        if *status != 0 {
-            return Err(refused(*status));
-        }
-        let mut body = Cbor::decode(body)?;
-        let result = read(&body);
-        body.wipe();
-        result
+        understand(&answer?, read)
     }
 
     /// Show the code, wait for a phone, send it the request, and give its answer.
@@ -171,6 +167,19 @@ fn say_goodbye(runtime: Runtime, mut phone: TunnelHandle) {
             sleep(Duration::from_millis(500)).await;
         });
     });
+}
+
+/// The phone's answer: a status, and then what `read` makes of the rest.
+fn understand<T>(answer: &[u8], read: impl FnOnce(&Cbor) -> Result<T>) -> Result<T> {
+    let (status, body) = answer.split_first().ok_or_else(unreadable)?;
+    if *status != 0 {
+        return Err(refused(*status));
+    }
+    let mut body = Cbor::decode(body).map_err(|_| unreadable())?;
+    let result = read(&body);
+    body.wipe();
+    // What isn't as it should be is said to come from a security key, as most of it does.
+    result.map_err(|e| if e == malformed() { unreadable() } else { e })
 }
 
 /// WebAuthn's PRF, as phones take it: with the salt that a security key would get.
@@ -303,6 +312,21 @@ mod tests {
         // Another passkey than the one that was asked for.
         assert_eq!(code(signed_in(&answer(&ok, results(&[5; 32])), SITE, &[&[4, 4]])), "security_key_reply");
         assert_eq!(code(signed_in(&answer(&ok, results(&[5; 32])), SITE, &[&[1, 2, 3]])), "ok");
+    }
+
+    #[test]
+    fn what_a_phone_sends_is_said_to_come_from_it() {
+        let ok = answer(&auth_data(SITE, 0x05, &[]), results(&[5; 32])).encode();
+        let understood = |status: u8, body: &[u8], allow: &[&[u8]]| {
+            let sent = [&[status], body].concat();
+            understand(&sent, |answer| signed_in(answer, SITE, allow)).err().map_or("ok".into(), |e| e.message)
+        };
+        assert_eq!(understood(0, &ok, &[]), "ok");
+        assert_eq!(understood(0x2E, &[], &[]), "There's no FileKey passkey on your phone");
+        for (body, allow) in [(&ok[..], &[&[4, 4][..]][..]), (&ok[1..], &[]), (&[], &[]), (&map! {}.encode(), &[])] {
+            assert_eq!(understood(0, body, allow), "Your phone sent an answer FileKey can't read");
+        }
+        assert_eq!(code(understand(&[], |_| Ok(()))), "phone_reply");
     }
 
     #[test]
