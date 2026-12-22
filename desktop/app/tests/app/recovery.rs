@@ -256,7 +256,7 @@ pub async fn one_code_is_typed_at_a_time() {
     assert!(!t.app.recovery_entry.is_open() && t.listing().len() == 2);
     t.logged("Stopped 1 job waiting for a recovery code.");
 
-    // Two choices whose files are still being checked when the first gets its window.
+    // Two choices whose files are still being checked when the first gets its window: whichever that is.
     let mut setup = Setup::default();
     setup.switches.slow_list = Duration::from_millis(1);
     let t = setup.start();
@@ -268,8 +268,9 @@ pub async fn one_code_is_typed_at_a_time() {
     }
     until("the window for the code", || t.app.recovery_entry.is_open()).await;
     until("the other to be turned away", || t.app.progress.is_open()).await;
-    let line = "because the recovery code window is open for other files. Finish or cancel it first.";
-    assert_eq!(t.report(), [format!("Didn't decrypt “two.txt.filekey” {line}")]);
+    let report = t.report().join("\n");
+    let line = "” because the recovery code window is open for other files. Finish or cancel it first.";
+    assert!(["one", "two"].iter().any(|name| report == format!("Didn't decrypt “{name}.txt.filekey{line}")), "{report}");
     press(t.app.progress.window(), "OK");
     assert!(t.app.recovery_entry.is_open());
     press(t.app.recovery_entry.window(), "Cancel");

@@ -366,9 +366,6 @@ impl Power {
 pub async fn the_computer_stays_awake_for_as_long_as_its_told() {
     let (copy, session, power) = (this_copy().await, Session::default(), Power::default());
     let desktop = Desktop::new(&copy);
-    // Some desktops have neither, and work goes on all the same.
-    drop(desktop.keep_awake("FileKey is encrypting"));
-
     let program = Program::new("org.freedesktop.PowerManagement", "/org/freedesktop/PowerManagement/Inhibit", power.clone()).await;
     let awake = desktop.keep_awake("FileKey is encrypting");
     assert_eq!(power.0.next("KDE to be asked").await, "FileKey: FileKey is encrypting");
@@ -386,6 +383,10 @@ pub async fn the_computer_stays_awake_for_as_long_as_its_told() {
     assert!(power.0.is_empty());
     program.ends().await;
     other.ends().await;
+
+    // Some desktops have neither, and work goes on all the same.
+    drop(desktop.keep_awake("FileKey is encrypting"));
+    a_moment().await;
     copy.name().release();
 }
 
