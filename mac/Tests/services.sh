@@ -218,6 +218,12 @@ if screen_locked; then
   echo "services: the screen is locked; unlock it and run again"
   exit 2
 fi
+# Nor while another account has the screen (fast user switching): nothing of this one's comes to the front then.
+if [ "$(stat -f %u /dev/console)" != "$(id -u)" ]; then
+  rm -rf "$W"
+  echo "services: another account is on the screen; switch to this one and run again"
+  exit 2
+fi
 # Nobody touches the Mac during a run, so the screen saver can come on partway and lock the screen, which fails the
 # checks after it. Holding the display awake (as a playing video does) keeps the screen saver off until this script
 # ends; caffeinate goes with it.

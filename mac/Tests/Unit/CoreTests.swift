@@ -1197,8 +1197,7 @@ private func cloudTests() {
 
 // MARK: A folder looked at again
 
-/// What counts as a change between two looks at a folder, on made-up states: macOS has no disk of its own that gives a
-/// folder another size with nothing in it changed.
+/// What counts as a change between two looks at a folder, on made-up states.
 private func folderLookTests() {
     var first = stat()
     first.st_ino = 7

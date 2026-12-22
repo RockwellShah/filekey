@@ -63,20 +63,21 @@ extension FileOps {
         let leaf: [UInt8]
     }
 
-    /// What a walk found: a digest of every item (its zip name, type and permissions, identity (device and inode),
-    /// size and modification time), the total size of the files in it, which zipping counts up to, and how many items
-    /// there are, the top folder included. The status-change time isn't in the digest: iCloud Drive sets it when it
-    /// downloads a file that was only in the cloud, which zipping does, so every such folder would seem to change.
-    /// Zipping goes by each file's status-change time from once it's here instead (see `zipFolder`).
+    /// What a walk found: a digest of every item (its zip name and what `digestLine` has of it), the total size of the
+    /// files in it, which zipping counts up to, and how many items there are, the top folder included. The status-change
+    /// time isn't in the digest: iCloud Drive sets it when it downloads a file that was only in the cloud, which zipping
+    /// does, so every such folder would seem to change. Zipping goes by each file's status-change time from once it's
+    /// here instead (see `zipFolder`).
     struct FolderSummary: Equatable {
         var digest = Data()
         var bytes: UInt64 = 0
         var items = 0
     }
 
-    /// What goes into the digest for an item, after its zip name. A folder's own size stays out: that's the disk's affair,
-    /// and what's in the folder is in the digest anyway. NTFS-3G gives another size for the same folder once it has read
-    /// it again, so a folder nobody had touched looked changed.
+    /// What goes into the digest for an item, after its zip name: its type and permissions, identity (device and inode),
+    /// size and modification time. A folder's own size stays out: that's the disk's affair, and what's in the folder is
+    /// in the digest anyway. NTFS-3G gives another size for the same folder once it has read it again, so a folder nobody
+    /// had touched looked changed. On FAT and exFAT it stays as large as it was at its fullest.
     static func digestLine(_ kind: FolderItem.Kind, _ st: stat) -> String {
         let size = kind == .folder ? 0 : st.st_size
         return "\u{0}\(st.st_mode)\u{0}\(st.st_dev)\u{0}\(st.st_ino)\u{0}\(size)\u{0}\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec)\n"
