@@ -78,7 +78,8 @@ public enum FileOps {
     /// Test only (fkcli): a pause at each name while a folder being locked is listed, as on a slow disk.
     static var testSlowListMs: UInt32 = 0
     /// Test only (unit): disks are taken for network disks, where the disk itself decides who may read a fork, and which
-    /// may say one is 0 bytes long when they couldn't look (as they say here, whatever's there).
+    /// may say one is 0 bytes long when they couldn't look (as they say here, whatever's there), and whose server keeps
+    /// the times.
     static var testRemoteDisk = false
 
     // MARK: Lock
@@ -238,8 +239,9 @@ public enum FileOps {
 
     /// The kind of disk (as `diskKind` names it) the file or folder open as `fd` is on, when it's attached to this Mac:
     /// there macOS itself decides who may read a fork, so a length it gives for one is sure (on APFS, HFS+, exFAT and
-    /// FAT, even when FileKey isn't allowed to read it). nil for a network disk, where the disk decides.
-    private static func localDiskKind(_ fd: Int32) -> String? {
+    /// FAT, even when FileKey isn't allowed to read it). nil for a network disk, where the disk decides (and where a
+    /// file's times are the server's, see `FileSource.init(fd:)`).
+    static func localDiskKind(_ fd: Int32) -> String? {
         var s = statfs()
         guard !testRemoteDisk, fstatfs(fd, &s) == 0, s.f_flags & UInt32(MNT_LOCAL) != 0 else { return nil }
         return withUnsafeBytes(of: s.f_fstypename) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }

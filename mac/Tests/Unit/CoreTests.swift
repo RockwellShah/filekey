@@ -21,6 +21,7 @@ func coreTests() {
     forkLateTests()
     lockEdgeTests()
     folderTripTests()
+    networkZipTests()
     progressTests()
     stopTests()
     cloudTests()
@@ -915,6 +916,59 @@ private func folderTripTests() {
                fileMode == 0o600 && st.st_mode & 0o7777 == 0o700)
     } catch {
         expect("LK-16", "a folder locks and unlocks in a temp folder (\(error))", false)
+    }
+}
+
+/// A folder's zip on a network disk: file servers settle the time of a file's last write up to seconds after it, so the
+/// zip's moves while FileKey reads it back. Here the Mac's own disk plays one, and the test moves the zip's time.
+private func networkZipTests() {
+    let dir = scratchFolder("network")
+    let folder = dir.appendingPathComponent("Fo"), ledger = dir.appendingPathComponent("ledger")
+    /// Lock the folder with its zip in a temp folder, as on a disk that doesn't clone files, and move the zip's time once
+    /// some of it has been read back.
+    func lock(remote: Bool) -> (locked: URL?, code: String?, moved: Bool) {
+        FileOps.scratchLedger = ledger // where to find the temp folder
+        FileOps.testNoClone = true
+        FileOps.testRemoteDisk = remote
+        defer {
+            FileOps.scratchLedger = nil
+            FileOps.testNoClone = false
+            FileOps.testRemoteDisk = false
+        }
+        var locked: URL?, moved = false
+        let code = errorCode {
+            locked = try FileOps.lock(folder, identity: alice, progress: { p in
+                guard p.stage == .working, p.done > 0, !moved else { return }
+                let later = timeval(tv_sec: time(nil) + 2, tv_usec: 0)
+                for entry in try FileManager.default.contentsOfDirectory(at: ledger, includingPropertiesForKeys: nil) {
+                    guard let record = FileOps.LedgerEntry(try String(contentsOf: entry, encoding: .utf8)) else { continue }
+                    if utimes(record.path + "/folder.zip", [later, later]) == 0 { moved = true }
+                }
+            })
+        }
+        return (locked, code, moved)
+    }
+    do {
+        try FileManager.default.createDirectory(at: ledger, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("sub"), withIntermediateDirectories: true)
+        try Data(repeating: 0x61, count: 3 * FK.chunkSize).write(to: folder.appendingPathComponent("sub/x.bin"))
+        let before = tree(folder)
+        let local = lock(remote: false)
+        let nothing = (try FileManager.default.contentsOfDirectory(atPath: dir.path)).sorted() == ["Fo", "ledger"]
+        let remote = lock(remote: true)
+        var back: URL?
+        if let locked = remote.locked {
+            try FileManager.default.moveItem(at: folder, to: dir.appendingPathComponent("original"))
+            back = try FileOps.unlock(locked, namespaces: [site], resolveIdentity: { _ in alice }).output
+        }
+        expect("LK-41", "a folder locks on a network disk, whose server settles the time of its zip's last write while FileKey reads the zip back, and unlocks whole",
+               remote.moved && remote.code == nil && back.map { tree($0) == before } == true)
+        expect("LK-41", "...while on a disk attached to the Mac, where only a change moves it, the same is refused, with nothing saved",
+               local.moved && local.code == "source_changed" && local.locked == nil && nothing)
+        let left = try FileManager.default.contentsOfDirectory(atPath: ledger.path)
+        expect("LK-41", "...and no temp folder is left either way", left.isEmpty)
+    } catch {
+        expect("LK-41", "a folder can be locked with its zip in a temp folder (\(error))", false)
     }
 }
 
