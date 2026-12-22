@@ -14,11 +14,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  install-on-windows:
+  try:
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, windows-11-arm]
+        what: [installer, look]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -29,7 +30,7 @@ jobs:
           path: built
           run-id: 51078926518
           github-token: ${{ github.token }}
-      - run: ./.github/try/photos.ps1 photos { ./.github/try/look.ps1 built/FileKey-Setup.exe }
+      - run: ./.github/try/photos.ps1 photos { ./.github/try/${{ matrix.what }}.ps1 built/FileKey-Setup.exe }
       - if: ${{ !cancelled() }}
         name: Print the pictures
         run: |
