@@ -1,0 +1,224 @@
+; FileKey's installer for Windows. Whoever runs it installs FileKey for themselves, so it never asks for an administrator. A newer one
+; updates FileKey. make-installer.sh makes it, and gives VERSION, NUMBERS, X64, ARM64 and OUT.
+
+Unicode true
+SetCompressor /SOLID lzma
+RequestExecutionLevel user
+ManifestDPIAware true
+ManifestSupportedOS Win10
+
+!include FileFunc.nsh
+!include LogicLib.nsh
+!include MUI2.nsh
+!include WinVer.nsh
+!include x64.nsh
+
+Name "FileKey"
+OutFile "${OUT}"
+InstallDir "$LOCALAPPDATA\Programs\FileKey"
+BrandingText " "
+AllowSkipFiles off
+AutoCloseWindow true
+ShowInstDetails nevershow
+ShowUninstDetails nevershow
+
+VIProductVersion "${NUMBERS}"
+VIAddVersionKey "FileDescription" "Installs FileKey"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "LegalCopyright" "FileKey. GPL-3.0-or-later."
+VIAddVersionKey "ProductName" "FileKey"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+
+; It has nothing to ask. Once it's done, FileKey itself opens.
+!define MUI_ICON "filekey.ico"
+!define MUI_UNICON "filekey.ico"
+!insertmacro MUI_PAGE_INSTFILES
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "This removes FileKey and its settings. Your files and your passkeys stay as they are: whatever is still encrypted opens on filekey.app, or once FileKey is installed again."
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+
+!define CLASSES "Software\Classes"
+!define KIND "FileKey.EncryptedFile"
+!define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\FileKey"
+!define APP_PATH "Software\Microsoft\Windows\CurrentVersion\App Paths\FileKey.exe"
+; FileKey turns these on and off itself, for Open at Login.
+!define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
+!define RUN_APPROVED "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+; The two items of the right-click menu, as explorer/src/lib.rs has them.
+!define ENCRYPT "{e7fa040e-48e8-4f06-bcd5-15fda973ba97}"
+!define DECRYPT "{42b65e5a-1e46-4e3a-983b-ff641985f2d6}"
+
+Var WasRunning
+
+; Files and folders have the item. Explorer asks the library whether it fits what's selected.
+!macro ADD_ITEM NAME CLASS
+  WriteRegStr HKCU "${CLASSES}\CLSID\${CLASS}" "" "${NAME} with FileKey"
+  WriteRegStr HKCU "${CLASSES}\CLSID\${CLASS}\InprocServer32" "" "$INSTDIR\filekey_explorer.dll"
+  WriteRegStr HKCU "${CLASSES}\CLSID\${CLASS}\InprocServer32" "ThreadingModel" "Apartment"
+  WriteRegStr HKCU "${CLASSES}\AllFilesystemObjects\shell\FileKey.${NAME}" "" "${NAME} with FileKey"
+  WriteRegStr HKCU "${CLASSES}\AllFilesystemObjects\shell\FileKey.${NAME}" "ExplorerCommandHandler" "${CLASS}"
+  WriteRegStr HKCU "${CLASSES}\AllFilesystemObjects\shell\FileKey.${NAME}" "MultiSelectModel" "Player"
+  WriteRegStr HKCU "${CLASSES}\AllFilesystemObjects\shell\FileKey.${NAME}" "NeverDefault" ""
+!macroend
+
+!macro REMOVE_ITEM NAME CLASS
+  DeleteRegKey HKCU "${CLASSES}\AllFilesystemObjects\shell\FileKey.${NAME}"
+  DeleteRegKey /ifempty HKCU "${CLASSES}\AllFilesystemObjects\shell"
+  DeleteRegKey /ifempty HKCU "${CLASSES}\AllFilesystemObjects"
+  DeleteRegKey HKCU "${CLASSES}\CLSID\${CLASS}"
+!macroend
+
+!macro FOR_BOTH UN INIT
+; Explorer finds the classes only where 64-bit programs look for them.
+Function ${INIT}
+  SetRegView 64
+  ; One at a time. The first one's window comes forward instead.
+  System::Call 'kernel32::CreateMutex(p 0, i 0, t "app.filekey.installer") p .r0 ?e'
+  Pop $0
+  ${If} $0 = 183
+    FindWindow $0 "#32770" "$(^SetupCaption)"
+    ${If} $0 = 0
+      FindWindow $0 "#32770" "$(^UninstallCaption)"
+    ${EndIf}
+    System::Call "user32::SetForegroundWindow(p r0)"
+    Abort
+  ${EndIf}
+!if "${UN}" == ""
+  ${IfNot} ${AtLeastWin10}
+  ${OrIfNot} ${RunningX64}
+    MessageBox MB_ICONSTOP "FileKey needs a 64-bit Windows 11." /SD IDOK
+    Abort
+  ${EndIf}
+  ${IfNot} ${AtLeastBuild} 22621
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION "This version of Windows can't use passkeys with FileKey. It needs Windows 11, version 22H2 or later. Without that, FileKey can only decrypt files with a recovery code.$\n$\nInstall it anyway?" /SD IDYES IDYES go_on
+    Abort
+    go_on:
+  ${EndIf}
+!endif
+FunctionEnd
+
+; Quit the FileKey that runs, and wait until it's gone: once its file can be written to.
+Function ${UN}Quit
+  StrCpy $WasRunning ""
+  ${IfNot} ${FileExists} "$INSTDIR\FileKey.exe"
+    Return
+  ${EndIf}
+  FindWindow $0 "app.filekey.FileKey"
+  ${If} $0 <> 0
+    StrCpy $WasRunning "yes"
+    ExecWait '"$INSTDIR\FileKey.exe" --quit'
+  ${EndIf}
+  again:
+  ${For} $1 1 100
+    ClearErrors
+    FileOpen $0 "$INSTDIR\FileKey.exe" a
+    ${IfNot} ${Errors}
+      FileClose $0
+      Return
+    ${EndIf}
+    Sleep 100
+  ${Next}
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "FileKey is still running. Quit it, and then try again." /SD IDCANCEL IDRETRY again
+  Abort
+FunctionEnd
+
+; Explorer holds on to the library that it has loaded, so that can't be replaced or removed. But it can move out of the way, and what
+; was moved before goes now, if Explorer has let go of it.
+Function ${UN}RemoveLibrary
+  Delete "$INSTDIR\*.old"
+  Delete "$INSTDIR\filekey_explorer.dll"
+  ${If} ${FileExists} "$INSTDIR\filekey_explorer.dll"
+!if "${UN}" == ""
+    GetTempFileName $0 "$INSTDIR"
+!else
+    GetTempFileName $0
+!endif
+    Delete "$0"
+    Rename "$INSTDIR\filekey_explorer.dll" "$0.old"
+  ${EndIf}
+FunctionEnd
+!macroend
+!insertmacro FOR_BOTH "" ".onInit"
+!insertmacro FOR_BOTH "un." "un.onInit"
+
+Section
+  Call Quit
+  SetOutPath "$INSTDIR"
+  Call RemoveLibrary
+  ${If} ${IsNativeARM64}
+!ifdef ARM64
+    File "/oname=FileKey.exe" "${ARM64}\filekey.exe"
+    File "${ARM64}\filekey_explorer.dll"
+!else
+    MessageBox MB_ICONSTOP "This installer isn't for computers with an ARM processor." /SD IDOK
+    Abort
+!endif
+  ${Else}
+    File "/oname=FileKey.exe" "${X64}\filekey.exe"
+    File "${X64}\filekey_explorer.dll"
+  ${EndIf}
+  File "/oname=License.txt" "..\..\LICENSE"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\FileKey.lnk" "$INSTDIR\FileKey.exe"
+
+  WriteRegStr HKCU "${CLASSES}\${KIND}" "" "FileKey encrypted file"
+  WriteRegStr HKCU "${CLASSES}\${KIND}\DefaultIcon" "" '"$INSTDIR\FileKey.exe",-2'
+  WriteRegStr HKCU "${CLASSES}\${KIND}\shell\open\command" "" '"$INSTDIR\FileKey.exe" "%1"'
+  WriteRegStr HKCU "${CLASSES}\.filekey" "" "${KIND}"
+  WriteRegStr HKCU "${CLASSES}\.filekey" "Content Type" "application/x-filekey"
+  WriteRegStr HKCU "${CLASSES}\.filekey\OpenWithProgids" "${KIND}" ""
+  !insertmacro ADD_ITEM "Encrypt" "${ENCRYPT}"
+  !insertmacro ADD_ITEM "Decrypt" "${DECRYPT}"
+  WriteRegStr HKCU "${APP_PATH}" "" "$INSTDIR\FileKey.exe"
+
+  WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "FileKey"
+  WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNINSTALL}" "DisplayIcon" "$INSTDIR\FileKey.exe"
+  WriteRegStr HKCU "${UNINSTALL}" "Publisher" "FileKey"
+  WriteRegStr HKCU "${UNINSTALL}" "URLInfoAbout" "https://filekey.app"
+  WriteRegStr HKCU "${UNINSTALL}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNINSTALL}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKCU "${UNINSTALL}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
+  WriteRegDWORD HKCU "${UNINSTALL}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINSTALL}" "NoRepair" 1
+  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  WriteRegDWORD HKCU "${UNINSTALL}" "EstimatedSize" $0
+
+  ; Explorer looks again at what it knows about files.
+  System::Call "shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)"
+
+  ; An update that nobody sees leaves FileKey as it was.
+  ${IfNot} ${Silent}
+    Exec '"$INSTDIR\FileKey.exe"'
+  ${ElseIf} $WasRunning != ""
+    Exec '"$INSTDIR\FileKey.exe" --at-login'
+  ${EndIf}
+SectionEnd
+
+Section "Uninstall"
+  Call un.Quit
+  Call un.RemoveLibrary
+  Delete "$INSTDIR\FileKey.exe"
+  Delete "$INSTDIR\License.txt"
+  Delete "$INSTDIR\Uninstall.exe"
+  RMDir "$INSTDIR"
+  Delete "$SMPROGRAMS\FileKey.lnk"
+  ; Its settings, and its record of what it was writing.
+  Delete "$LOCALAPPDATA\FileKey\settings.json"
+  RMDir /r "$LOCALAPPDATA\FileKey\Scratch"
+  RMDir "$LOCALAPPDATA\FileKey"
+
+  ReadRegStr $0 HKCU "${CLASSES}\.filekey" ""
+  ${If} $0 == "${KIND}"
+    DeleteRegKey HKCU "${CLASSES}\.filekey"
+  ${EndIf}
+  DeleteRegKey HKCU "${CLASSES}\${KIND}"
+  !insertmacro REMOVE_ITEM "Encrypt" "${ENCRYPT}"
+  !insertmacro REMOVE_ITEM "Decrypt" "${DECRYPT}"
+  DeleteRegKey HKCU "${APP_PATH}"
+  DeleteRegValue HKCU "${RUN}" "FileKey"
+  DeleteRegValue HKCU "${RUN_APPROVED}" "FileKey"
+  DeleteRegKey HKCU "${UNINSTALL}"
+  System::Call "shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)"
+SectionEnd

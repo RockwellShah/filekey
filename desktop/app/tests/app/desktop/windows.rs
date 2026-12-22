@@ -125,15 +125,15 @@ impl Dialog {
         }
     }
 
-    /// Type names, and press the button that takes them. A chooser that's still looking through its folder takes nothing yet.
+    /// Type names, and press the button that takes them. A folder that's typed is one to look into first, and pressing the button
+    /// again takes it.
     async fn take(&self, names: &str) {
         let text: Vec<u16> = names.encode_utf16().chain([0]).collect();
-        for _ in 0..20 {
-            let Some(name) = self.names() else { return };
-            // SAFETY: The text is there until the box has it.
-            unsafe { SendMessageW(name, WM_SETTEXT, None, Some(LPARAM(text.as_ptr() as isize))) };
+        // SAFETY: The text is there until the box has it.
+        unsafe { SendMessageW(self.names().unwrap(), WM_SETTEXT, None, Some(LPARAM(text.as_ptr() as isize))) };
+        for _ in 0..5 {
             self.press(IDOK);
-            if within(Duration::from_millis(500), until("the chooser to close", || !self.is_open())).await.is_some() {
+            if within(Duration::from_secs(2), until("the chooser to close", || !self.is_open())).await.is_some() {
                 return;
             }
         }

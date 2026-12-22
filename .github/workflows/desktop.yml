@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v6
       - if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -yqq dbus libdbus-1-dev libfontconfig1-dev
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast
 
   # The same file handling on other kinds of disks.
   disks:
@@ -72,26 +72,70 @@ jobs:
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo
 
-  # While this is being built: what FileKey looks like on a real Windows.
-  look:
+  # What people install, as it's released.
+  build-windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, processor: x64 }
+          - { os: windows-11-arm, processor: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - run: cargo build --release --locked -p filekey -p filekey-explorer
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows-${{ matrix.processor }}
+          path: |
+            desktop/target/release/filekey.exe
+            desktop/target/release/filekey_explorer.dll
+          retention-days: 7
+
+  windows-installer:
+    needs: build-windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo apt-get update -qq && sudo apt-get install -yqq nsis
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: windows-*
+          path: desktop/built
+      - run: ./windows/make-installer.sh built/FileKey-Setup.exe built/windows-x64 built/windows-arm64
+      - uses: actions/upload-artifact@v6
+        with:
+          name: FileKey-for-Windows
+          path: desktop/built/FileKey-Setup.exe
+
+  install-on-windows:
+    needs: windows-installer
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
-      - run: ./tests/photos.ps1 photos-of-choosers { cargo test -p filekey --locked --test app desktop::files desktop::a_chooser }
+      - uses: actions/download-artifact@v7
+        with:
+          name: FileKey-for-Windows
+          path: desktop/built
+      - run: ./tests/photos.ps1 photos { ./tests/installer.ps1 built/FileKey-Setup.exe }
       - if: ${{ !cancelled() }}
-        run: cargo build -p filekey --locked
+        uses: actions/upload-artifact@v6
+        with:
+          name: installer-${{ matrix.os }}
+          path: desktop/photos
+          retention-days: 7
       - if: ${{ !cancelled() }}
-        run: ./tests/photos.ps1 photos { ./tests/look.ps1 }
-      - if: ${{ !cancelled() }}
-        name: Print the pictures
+        name: Print the pictures (while this is being built)
         run: |
           Add-Type -AssemblyName System.Drawing
-          foreach ($file in Get-ChildItem photos/*.png, photos-of-choosers/*.png | Select-Object -First 60) {
+          foreach ($file in Get-ChildItem photos/*.png | Select-Object -First 90) {
             $picture = [System.Drawing.Image]::FromFile($file.FullName)
             $jpeg = [System.IO.MemoryStream]::new()
             $picture.Save($jpeg, [System.Drawing.Imaging.ImageFormat]::Jpeg)
