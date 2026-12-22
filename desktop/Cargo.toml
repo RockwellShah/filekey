@@ -1,0 +1,26 @@
+# FileKey for Windows and Linux: one app, in Rust, for both. README.md says what's where.
+[workspace]
+resolver = "3"
+members = ["core"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-only"
+repository = "https://github.com/RockwellShah/filekey"
+homepage = "https://filekey.app"
+publish = false
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+unused_must_use = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+# The encryption is unusably slow without optimization, in a debug build too.
+[profile.dev.package."*"]
+opt-level = 2
