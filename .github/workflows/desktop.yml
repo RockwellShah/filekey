@@ -57,13 +57,23 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - if: runner.os == 'Windows'
-        run: ./tests/photos.ps1 photos cargo test -p filekey-passkeys --locked --lib '--' --ignored --nocapture
+        run: ./tests/photos.ps1 photos { cargo test -p filekey-passkeys --locked --lib -- --ignored --nocapture }
       - if: runner.os == 'Windows' && !cancelled()
         uses: actions/upload-artifact@v6
         with:
           name: passkeys-${{ matrix.os }}
           path: desktop/photos
           retention-days: 7
+      - if: runner.os == 'Windows' && !cancelled()
+        name: Print the pictures (while this is being built)
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($file in Get-ChildItem photos/*.png | Select-Object -First 24) {
+            $picture = [System.Drawing.Image]::FromFile($file.FullName)
+            $jpeg = [System.IO.MemoryStream]::new()
+            $picture.Save($jpeg, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            "PICTURE $($file.Name) " + [Convert]::ToBase64String($jpeg.ToArray())
+          }
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq && sudo apt-get install -yqq libdbus-1-dev

@@ -1,6 +1,6 @@
-# Runs a program, and takes a picture of the screen each time it changes, for looking at what a person would see:
-#   ./tests/photos.ps1 FOLDER PROGRAM ARGUMENT...
-param([Parameter(Mandatory)] [string] $Folder, [Parameter(Mandatory)] [string] $Program, [Parameter(ValueFromRemainingArguments)] [string[]] $Rest)
+# Runs something, and takes a picture of the screen each time it changes, for looking at what a person would see:
+#   ./tests/photos.ps1 FOLDER { cargo test }
+param([Parameter(Mandatory)] [string] $Folder, [Parameter(Mandatory)] [scriptblock] $Run)
 $ErrorActionPreference = "Stop"
 $Folder = (New-Item -ItemType Directory -Force $Folder).FullName
 $camera = Start-ThreadJob -ArgumentList $Folder {
@@ -20,7 +20,7 @@ $camera = Start-ThreadJob -ArgumentList $Folder {
         }
     }
 }
-& $Program @Rest
+& $Run
 $result = $LASTEXITCODE
 Receive-Job $camera -ErrorAction Continue
 Stop-Job $camera
