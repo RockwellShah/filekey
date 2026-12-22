@@ -8,6 +8,8 @@ mod folder;
 mod ledger;
 pub mod names;
 mod recovery_file;
+#[cfg(not(windows))]
+mod rename;
 mod scratch;
 mod source;
 #[cfg(test)]
@@ -16,7 +18,9 @@ mod unpack;
 mod zip;
 
 pub use ledger::Sweep;
-pub use recovery_file::{RECOVERY_FILE_NAME, RecoveryFileContents, RecoveryFolder, StagedRecoveryFile, is_recovery_file, recovery_file_bytes};
+pub use recovery_file::{
+    RECOVERY_FILE_NAME, RecoveryFileContents, RecoveryFolder, StagedRecoveryFile, is_recovery_file, recovery_file_bytes,
+};
 pub use unpack::ZipReason;
 
 use crate::bytes::ByteSource;
@@ -213,7 +217,7 @@ impl Files {
         if check_lockable(&path)? == Kind::Folder {
             return self.lock_folder(&path, name, stored, identity, job);
         }
-        let source = FileSource::open(&path)?;
+        let source = FileSource::open_to_lock(self, &path)?;
         let dest = self.open_destination(&path, source.opened())?;
         self.wait_out_coarse_times(source.file(), source.opened(), job.cancel)?;
         let mime = mime_guess::from_path(&stored).first_raw().unwrap_or("application/octet-stream");
@@ -237,17 +241,19 @@ impl Files {
         job.report(Stage::Zipping, 0, before.bytes);
         let zipped = self.zip_folder(&folder, &root, staged.file(), before.bytes, job)?;
         // The folder still has what the first walk found, and each file is as it was once it was read.
-        let mut changes = zipped.changes.iter();
+        let shown = display(&folder);
+        let mut reader = folder::Reader::new(&shown, job.cancel);
+        let mut reads = zipped.reads.iter();
         let mut kept = true;
         let after = self.walk(&folder, &root, job.cancel, false, &mut |item| {
-            if item.stat.kind == Kind::File {
-                kept &= changes.next() == Some(&item.stat.changed);
+            if kept && item.stat.kind == Kind::File {
+                kept = reads.next().map_or(Ok(false), |read| reader.is_kept(item, read))?;
             }
             Ok(())
         })?;
         // And what was picked still leads to it, in the folder it's in (wherever that is by now).
         let there = dest.dir.follow(name).is_ok_and(|now| now.id == held.id);
-        if zipped.summary != before || after != before || !kept || changes.next().is_some() || !there {
+        if zipped.summary != before || after != before || !kept || reads.next().is_some() || !there {
             return Err(folder::changed(&display(path)));
         }
         let source = FileSource::written(self, staged.file())?;
@@ -274,7 +280,8 @@ impl Files {
         identity: &Identity,
         job: &mut Job,
     ) -> Result<PathBuf> {
-        let changed = || Error::new("source_changed", format!("{shown} changed while it was being encrypted. Try again once it's finished saving"));
+        let changed =
+            || Error::new("source_changed", format!("{shown} changed while it was being encrypted. Try again once it's finished saving"));
         let staged = Staged::new(self, dest, false)?;
         let mut out = staged.writer();
         let total = source.size();
@@ -395,7 +402,9 @@ fn check_lockable(path: &Path) -> Result<Kind> {
     if kind == Kind::File {
         let shown = display(path);
         match format::classify(&read_head(path)?, &shown) {
-            FileKind::Locked { .. } | FileKind::Unsupported(_) => return Err(Error::new("already_locked", format!("{shown} is already encrypted"))),
+            FileKind::Locked { .. } | FileKind::Unsupported(_) => {
+                return Err(Error::new("already_locked", format!("{shown} is already encrypted")));
+            }
             FileKind::VaultPackage => return Err(Error::new("vault_package", format!("{shown} is a FileKey Vault package"))),
             FileKind::LegacyV1 => return Err(Error::new("legacy_v1", format!("{shown} was encrypted with the original FileKey"))),
             FileKind::Plain => {}

@@ -104,11 +104,6 @@ impl Dir {
         self.new_file(name)
     }
 
-    /// A hidden folder that only this user can open, to build a result in.
-    pub fn new_scratch_dir(&self, name: &OsStr) -> io::Result<()> {
-        self.new_dir(name)
-    }
-
     /// A new file with no name: nothing else can open it, and a crash leaves nothing of it. `None` on a disk without them.
     pub fn new_unnamed_file(&self) -> io::Result<Option<File>> {
         match unix::openat(self, c".", OFlags::TMPFILE | OFlags::RDWR | OFlags::CLOEXEC, PRIVATE_FILE) {
@@ -134,6 +129,12 @@ impl Dir {
         Ok(unix::mkdirat(self, name, Mode::RWXU)?)
     }
 
+    /// The same, whoever may open what's in this one, which is Windows' concern. There a hidden one is marked as that too.
+    /// Here the dot its name starts with does it.
+    pub fn new_private_dir(&self, name: &OsStr, _hidden: bool) -> io::Result<()> {
+        self.new_dir(name)
+    }
+
     pub fn new_link(&self, target: &[u8], name: &OsStr) -> io::Result<()> {
         Ok(unix::symlinkat(target, self, name)?)
     }
@@ -150,6 +151,11 @@ impl Dir {
     /// Remove an empty folder.
     pub fn remove_dir(&self, name: &OsStr) -> io::Result<()> {
         Ok(unix::unlinkat(self, name, AtFlags::REMOVEDIR)?)
+    }
+
+    /// Remove a temp file. `file` is that, while it's still open.
+    pub fn discard(&self, name: &OsStr, _file: Option<File>) -> io::Result<()> {
+        self.remove_file(name)
     }
 
     /// Rename `from` to `to` in the folder `into`, unless something has that name.
@@ -319,7 +325,7 @@ pub fn close_one_of_many(file: File) -> io::Result<()> {
     close(file)
 }
 
-/// How a disk, or an old Linux, says that it has no rename that fails when the name is taken.
+/// How a disk, or an old Linux, says that it can't do something at all: rename unless the name is taken, or make a link.
 pub fn is_unsupported(e: &io::Error) -> bool {
     matches!(Errno::from_io_error(e), Some(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP))
 }
@@ -393,7 +399,8 @@ impl Disk {
             grain: tick,
         };
         let windows = Self { keeps_modes: false, names: NameRules::WINDOWS, ..own };
-        let network = Self { local: false, keeps_modes: false, ..own };
+        // Some servers give times to the second (SFTP, WebDAV), and a server's own disk can be a FAT one.
+        let network = Self { local: false, keeps_modes: false, grain: Duration::from_secs(2), ..own };
         #[allow(clippy::unnecessary_cast)]
         Ok(match s.f_type as u32 {
             // ext2 to ext4, XFS, Btrfs, Bcachefs, F2FS, ZFS, tmpfs, overlay, eCryptfs, ReiserFS, JFS, NILFS2, UBIFS
@@ -407,17 +414,24 @@ impl Disk {
             0x7366_746E | 0x5346_544E => windows,
             // Windows shares
             0x517B | 0xFF53_4D42 | 0xFE53_4D42 => Self { links_first: true, ..network },
-            // FUSE: a program shows a disk, or whatever it likes, as one. Only for a real disk does Linux say so.
-            0x6573_5546 => match mount_of(&item) {
-                Some(m) if m.kind == "fuseblk" || m.kind.starts_with("fuseblk.") => {
-                    let fat = m.kind.contains("exfat") || m.kind.contains("fat");
-                    Self { grain: if fat { Duration::from_secs(2) } else { tick }, ..windows }
-                }
+            // FUSE: a program shows a disk, or whatever it likes, as one. Linux says when it's a real disk, but not of which
+            // kind: it's NTFS or exFAT then.
+            0x6573_5546 => match mount_of(&item).map(|m| m.kind) {
+                Some(kind) if kind.starts_with("fuseblk") => Self { grain: Duration::from_secs(2), ..windows },
+                // GNOME's file manager reaches servers through one of these. A Windows share has Windows' rules for names there:
+                // some can't be made, and others come out as something else. (Linux itself has a way around that.)
+                Some(kind) if kind == "fuse.gvfsd-fuse" && is_gvfs_share(&item) => Self { names: NameRules::WINDOWS, ..network },
                 _ => network,
             },
             _ => network,
         })
     }
+}
+
+/// Whether something GNOME's file manager shows is on a Windows share: ".../gvfs/smb-share:server=nas,share=files/Folder".
+fn is_gvfs_share(item: impl AsFd) -> bool {
+    let path = std::fs::read_link(format!("/proc/self/fd/{}", item.as_fd().as_raw_fd())).unwrap_or_default();
+    path.components().any(|part| part.as_os_str().as_bytes().starts_with(b"smb-share:"))
 }
 
 /// What tells a disk from another one mounted in its place later, and stays the same when it's plugged in again: its

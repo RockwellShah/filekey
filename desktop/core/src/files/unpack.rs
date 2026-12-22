@@ -11,7 +11,7 @@ use super::scratch::{Destination, ScratchFolder};
 use super::source::write_at;
 use super::zip::{ZipEntry, ZipFile, read_folder_zip};
 use super::{Files, Job, Stage, write_failure};
-use crate::error::Error;
+use crate::error::{Error, os_message};
 use crate::format::Metadata;
 use crate::sys::{self, Dir, Kind};
 use std::collections::HashMap;
@@ -44,7 +44,14 @@ impl ZipReason {
     pub(super) const UNSAFE_NAME: Self = Self::new("unsafe_name", "a name in it isn't safe to use");
     pub(super) const SAME_NAME: Self = Self::new("same_name", "two of the items in it would have the same name here");
     pub(super) const LINKS: Self = Self::new("links", "it came from someone else and has links in it");
-    pub(super) const NO_LINKS_HERE: Self = Self::new("no_links_here", "it has links in it, which FileKey can't make on Windows");
+    pub(super) const NO_LINKS_HERE: Self = Self::new(
+        "no_links_here",
+        if cfg!(windows) {
+            "it has links in it, which FileKey can't make on Windows"
+        } else {
+            "it has links in it, which this disk can't hold"
+        },
+    );
     pub(super) const NOT_UNPACKABLE: Self = Self::new("not_unpackable", "FileKey can't unpack this kind of zip");
     pub(super) const CHECKSUM: Self = Self::new("checksum", "part of it is damaged");
     pub(super) const DISK_NAME: Self = Self::new("disk_name", "this disk can't hold one of the names in it");
@@ -153,7 +160,14 @@ fn build_tree<'z>(entries: &'z [ZipEntry], most: usize, job: &Job) -> Result<(No
 impl Files {
     /// Build the folder a decrypted zip holds, and put it in the destination as `base`, or `base (2)` and so on. Gives where
     /// it is, and whether everything in it is marked as downloaded.
-    pub(super) fn unpack_folder(&self, zip: &File, dest: &Destination, base: &str, foreign: bool, job: &mut Job) -> Result<(PathBuf, bool)> {
+    pub(super) fn unpack_folder(
+        &self,
+        zip: &File,
+        dest: &Destination,
+        base: &str,
+        foreign: bool,
+        job: &mut Job,
+    ) -> Result<(PathBuf, bool)> {
         let zip = ZipFile::new(zip)?;
         let most = self.most_zip_entries();
         let entries = read_folder_zip(&zip, foreign, most, job.cancel)?;
@@ -174,18 +188,8 @@ impl Files {
             Err(e) => return Err(ZipReason::NO_FOLDERS.with(e.to_string()).into()),
         };
         let total = entries.iter().map(|e| e.size).sum();
-        let mut unpacker = Unpacker {
-            files: self,
-            zip: &zip,
-            dest,
-            scratch: &scratch,
-            foreign,
-            job,
-            total,
-            done: 0,
-            unmarked: 0,
-            buf: vec![0; 1 << 20],
-        };
+        let mut unpacker =
+            Unpacker { files: self, zip: &zip, dest, scratch: &scratch, foreign, job, total, done: 0, unmarked: 0, buf: vec![0; 1 << 20] };
         match unpacker.build(&tree, &entries, items) {
             Ok(built) => {
                 let marked = unpacker.unmarked == 0;
@@ -229,7 +233,9 @@ impl Unpacker<'_, '_, '_> {
         }
         self.check_room(entries, items)?;
         self.report();
-        let built = self.new_folder(self.scratch.dir(), OsStr::new(FOLDER))?;
+        // On Windows a folder that's moved keeps the rules it got where it was made, so this one has its own.
+        let made = self.scratch.dir().new_private_dir(OsStr::new(FOLDER), false);
+        let built = self.open_new(made, self.scratch.dir(), OsStr::new(FOLDER))?;
         self.fill(tree, &built)?;
         self.finish_folder(&built, tree.entry);
         if self.foreign && self.unmarked > 0 {
@@ -262,7 +268,7 @@ impl Unpacker<'_, '_, '_> {
                 let name = file_name(name)?;
                 match (child.kind, child.entry) {
                     (Kind::Folder, entry) => {
-                        let inner = self.new_folder(dir, &name)?;
+                        let inner = self.open_new(dir.new_dir(&name), dir, &name)?;
                         self.fill(child, &inner)?;
                         self.finish_folder(&inner, entry);
                     }
@@ -275,8 +281,9 @@ impl Unpacker<'_, '_, '_> {
         Ok(())
     }
 
-    fn new_folder(&mut self, dir: &Dir, name: &OsStr) -> Result<Dir> {
-        dir.new_dir(name).map_err(|e| self.failure(&e, "can't make a folder"))?;
+    /// Open the folder `name` in `dir`, which was just `made`.
+    fn open_new(&self, made: io::Result<()>, dir: &Dir, name: &OsStr) -> Result<Dir> {
+        made.map_err(|e| self.cannot_make(&e, "can't make a folder"))?;
         let made = dir.dir(name).map_err(|e| write_failure(&e, "can't open a folder it made"))?;
         self.files.set_mode(&made, &self.dest.disk, 0o700).map_err(|e| write_failure(&e, "can't set a folder's permissions"))?;
         Ok(made)
@@ -294,7 +301,7 @@ impl Unpacker<'_, '_, '_> {
     }
 
     fn new_file(&mut self, dir: &Dir, name: &OsStr, entry: &ZipEntry) -> Result<()> {
-        let file = dir.new_file(name).map_err(|e| self.failure(&e, "can't make a file"))?;
+        let file = dir.new_file(name).map_err(|e| self.cannot_make(&e, "can't make a file"))?;
         let mut crc = crc32fast::Hasher::new();
         let mut at = 0;
         while at < entry.size {
@@ -341,13 +348,21 @@ impl Unpacker<'_, '_, '_> {
         if target.contains(&0) {
             return Err(ZipReason::UNSAFE_NAME.with("a link to a name with NUL in it").into());
         }
-        dir.new_link(&target, name).map_err(|e| self.failure(&e, "can't make a link"))?;
+        // The folder it's in is FileKey's own and takes files, so it's the links the disk can't hold. (Each says so its own way.)
+        dir.new_link(&target, name).map_err(|e| {
+            if sys::is_full(&e) { self.failure(&e, "can't make a link") } else { ZipReason::NO_LINKS_HERE.with(os_message(&e)).into() }
+        })?;
         if let Some(at) = entry.modified() {
             let _ = dir.set_link_modified(name, at);
         }
         self.done += entry.size;
         self.report();
         Ok(())
+    }
+
+    /// Some disks say of a name they can't hold that there's no such thing.
+    fn cannot_make(&self, e: &io::Error, what: &str) -> Stop {
+        if sys::is_gone(e) { ZipReason::DISK_NAME.with(format!("{what}: {e}")).into() } else { self.failure(e, what) }
     }
 
     /// What a failure to make or write something means. A name the disk took for one it has, one it can't hold, and no room

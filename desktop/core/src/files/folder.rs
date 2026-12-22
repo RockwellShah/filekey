@@ -10,11 +10,11 @@
 
 use super::names::{display_name, display_os_name};
 use super::scratch::is_scratch_name;
-use super::source::read_at;
+use super::source::{Trust, read_at};
 use super::zip::{self, MAX_DEPTH, MAX_DIRECTORY, MAX_LINK, MAX_NAME, ZipWriter};
 use super::{CancelFlag, Files, Job, Stage, display};
 use crate::error::{Error, Result, os_message};
-use crate::sys::{self, Dir, Disk, Kind, Stat, Time};
+use crate::sys::{self, Dir, Disk, Kind, Reading, Stat, Time};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -31,6 +31,8 @@ pub(super) struct Item<'a> {
     pub stat: Stat,
     /// The folder it's in, and its name there. The top folder has neither.
     pub place: Option<(&'a Dir, &'a OsStr)>,
+    /// It's on a disk of this computer.
+    pub local: bool,
 }
 
 pub(super) type Visit<'v> = &'v mut dyn FnMut(&Item) -> Result<()>;
@@ -46,9 +48,62 @@ pub(super) struct Summary {
 
 pub(super) struct Zipped {
     pub summary: Summary,
-    /// When each file last changed, once it was read, in the order they were found. A look through the folder afterwards
-    /// must find the same: so a file changed after it was read is caught, even with its other times put back.
-    pub changes: Vec<Time>,
+    /// Each file as it went in the zip, in the order they were found.
+    pub reads: Vec<Read>,
+}
+
+/// A file that was read: its times then, one of which nobody can set back, and the checksum of what was in it.
+pub(super) struct Read {
+    modified: Time,
+    changed: Time,
+    sum: u32,
+}
+
+/// Reads the files of the folder called `shown`.
+pub(super) struct Reader<'a> {
+    shown: &'a str,
+    cancel: &'a CancelFlag,
+    buf: Vec<u8>,
+}
+
+impl<'a> Reader<'a> {
+    pub fn new(shown: &'a str, cancel: &'a CancelFlag) -> Self {
+        Self { shown, cancel, buf: vec![0u8; 1 << 20] }
+    }
+
+    /// Give `take` the file's `size` bytes, piece by piece. Gives their checksum.
+    fn read(&mut self, file: &File, name: &OsStr, size: u64, take: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<u32> {
+        let mut sum = crc32fast::Hasher::new();
+        let mut at = 0;
+        while at < size {
+            self.cancel.check()?;
+            let want = usize::try_from(size - at).unwrap_or(usize::MAX).min(self.buf.len());
+            let n = read_at(file, at, &mut self.buf[..want]).map_err(|e| item_failure(&e, name, self.shown))?;
+            if n < want {
+                return Err(changed(self.shown)); // it got shorter
+            }
+            sum.update(&self.buf[..n]);
+            take(&self.buf[..n])?;
+            at += n as u64;
+        }
+        Ok(sum.finalize())
+    }
+
+    fn reads_as(&mut self, file: &File, name: &OsStr, size: u64, sum: u32) -> Result<bool> {
+        Ok(self.read(file, name, size, &mut |_| Ok(()))? == sum)
+    }
+
+    /// Whether a file found after it was read is still as it was then: so a change is caught whenever it was made, even with
+    /// the file's other time put back.
+    pub fn is_kept(&mut self, item: &Item, read: &Read) -> Result<bool> {
+        if (item.stat.modified, item.stat.changed) == (read.modified, read.changed) {
+            return Ok(true);
+        }
+        // A server may have settled its times since, so there it's read again.
+        let Some((dir, name)) = item.place.filter(|_| !item.local) else { return Ok(false) };
+        let reading = dir.read_file(name).map_err(|e| item_failure(&e, name, self.shown))?;
+        self.reads_as(&reading.file, name, item.stat.size, read.sum)
+    }
 }
 
 impl Files {
@@ -90,7 +145,8 @@ impl Files {
             local: HashMap::new(),
         };
         let path = [name, b"/"].concat();
-        walk.add(&Item { zip_name: &path, stat: top, place: None }, root)?;
+        let local = walk.is_local(top.id.disk, root);
+        walk.add(&Item { zip_name: &path, stat: top, place: None, local })?;
         walk.inside(root, &path, None, 2)?;
         cancel.check()?;
         Ok(Summary { digest: walk.hash.finalize().into(), bytes: walk.bytes, items: walk.items })
@@ -100,23 +156,23 @@ impl Files {
     /// last byte is in.
     pub(super) fn zip_folder(&self, folder: &Path, root: &Dir, file: &File, total: u64, job: &mut Job) -> Result<Zipped> {
         let shown = display(folder);
-        let mut out = ZipWriter::new(file);
-        let mut changes = Vec::new();
-        let mut buf = vec![0u8; 1 << 20];
-        let mut done = 0;
         let cancel = job.cancel;
+        let mut out = ZipWriter::new(file);
+        let mut reader = Reader::new(&shown, cancel);
+        let mut reads = Vec::new();
+        let mut done = 0;
         let summary = self.walk(folder, root, cancel, false, &mut |item| {
             let Some((dir, name)) = item.place else { return out.add_folder(item) };
             match item.stat.kind {
                 Kind::File => {
                     out.start_file(item)?;
-                    let change = self.copy_file(dir, name, &item.stat, &shown, cancel, &mut buf, &mut |bytes| {
+                    let read = self.copy_file(dir, name, item, &mut reader, &mut |bytes| {
                         out.write(bytes)?;
                         done += bytes.len() as u64;
                         job.report(Stage::Zipping, done, total);
                         Ok(())
                     })?;
-                    changes.push(change);
+                    reads.push(read);
                     out.finish_file()
                 }
                 Kind::Link => {
@@ -131,64 +187,36 @@ impl Files {
             }
         })?;
         out.finish()?;
-        Ok(Zipped { summary, changes })
+        Ok(Zipped { summary, reads })
     }
 
     /// Read a file that was found, piece by piece. It must be the very one, as it was then, from before its first byte is
-    /// read until after its last. Gives when it last changed.
-    #[allow(clippy::too_many_arguments)]
+    /// read until after its last.
     fn copy_file(
         &self,
         dir: &Dir,
         name: &OsStr,
-        found: &Stat,
-        shown: &str,
-        cancel: &CancelFlag,
-        buf: &mut [u8],
+        found: &Item,
+        reader: &mut Reader,
         write: &mut dyn FnMut(&[u8]) -> Result<()>,
-    ) -> Result<Time> {
-        let reading = dir.read_file(name).map_err(|e| item_failure(&e, name, shown))?;
-        let opened = sys::stat(&reading.file).map_err(|e| item_failure(&e, name, shown))?;
-        if opened.kind != Kind::File || opened.id != found.id || opened.mode != found.mode || !opened.same_state(found) {
+    ) -> Result<Read> {
+        let shown = reader.shown;
+        let failure = |e: io::Error| item_failure(&e, name, shown);
+        let Reading { file, in_use } = dir.read_file(name).map_err(failure)?;
+        let opened = sys::stat(&file).map_err(failure)?;
+        let trust = Trust { local: found.local, in_use };
+        // (Nothing is read yet, so when its times don't tell there's nothing to compare, and nothing to mix up.)
+        let same = trust.is_unchanged(&found.stat, &opened) != Some(false);
+        if opened.kind != Kind::File || opened.id != found.stat.id || opened.mode != found.stat.mode || !same {
             return Err(changed(shown));
         }
-        self.wait_out_coarse_times(&reading.file, &opened, cancel)?;
-        let mut hash = reading.in_use.then(Sha256::new);
-        let mut read = |take: &mut dyn FnMut(&[u8]) -> Result<()>| -> Result<()> {
-            let mut at = 0;
-            while at < opened.size {
-                cancel.check()?;
-                let want = usize::try_from(opened.size - at).unwrap_or(usize::MAX).min(buf.len());
-                let n = read_at(&reading.file, at, &mut buf[..want]).map_err(|e| item_failure(&e, name, shown))?;
-                if n < want {
-                    return Err(changed(shown)); // it got shorter
-                }
-                take(&buf[..n])?;
-                at += n as u64;
-            }
-            Ok(())
-        };
-        read(&mut |bytes| {
-            if let Some(hash) = &mut hash {
-                hash.update(bytes);
-            }
-            write(bytes)
-        })?;
-        // Another program has it open to write in, so its times may not show a change yet. It must read the same again.
-        if let Some(hash) = hash {
-            let mut second = Sha256::new();
-            read(&mut |bytes| {
-                second.update(bytes);
-                Ok(())
-            })?;
-            if hash.finalize() != second.finalize() {
-                return Err(changed(shown));
-            }
+        self.wait_out_coarse_times(&file, &opened, reader.cancel)?;
+        let sum = reader.read(&file, name, opened.size, write)?;
+        let end = sys::stat(&file).map_err(|_| changed(shown))?;
+        if !trust.is_unchanged(&opened, &end).map_or_else(|| reader.reads_as(&file, name, opened.size, sum), Ok)? {
+            return Err(changed(shown));
         }
-        match sys::stat(&reading.file) {
-            Ok(end) if end.same_state(&opened) => Ok(end.changed),
-            _ => Err(changed(shown)),
-        }
+        Ok(Read { modified: end.modified, changed: end.changed, sum })
     }
 }
 
@@ -211,7 +239,7 @@ struct Walk<'a> {
 }
 
 impl Walk<'_> {
-    fn add(&mut self, item: &Item, dir: &Dir) -> Result<()> {
+    fn add(&mut self, item: &Item) -> Result<()> {
         let st = &item.stat;
         let size = if st.kind == Kind::Folder { 0 } else { st.size };
         let sizes = zip::entry_sizes(item.zip_name.len(), size, self.offset);
@@ -223,11 +251,13 @@ impl Walk<'_> {
         }
         self.hash.update(item.zip_name);
         self.hash.update([0]);
-        for field in [u64::from(st.mode), st.size, st.modified.seconds as u64, st.modified.nanos.into()] {
-            self.hash.update(field.to_le_bytes());
-        }
-        // A network disk may number an item anew whenever it's asked.
-        if self.is_local(st.id.disk, dir) {
+        // Not a folder's size: that's the disk's own affair, and NTFS-3G says another one once it has read it again.
+        self.hash.update(u64::from(st.mode).to_le_bytes());
+        self.hash.update(size.to_le_bytes());
+        // A server may still settle these times, and may number an item anew whenever it's asked.
+        if item.local {
+            self.hash.update(st.modified.seconds.to_le_bytes());
+            self.hash.update(st.modified.nanos.to_le_bytes());
             self.hash.update(st.id.disk.to_le_bytes());
             self.hash.update(st.id.item.to_le_bytes());
         }
@@ -283,16 +313,16 @@ impl Walk<'_> {
             if self.check && st.kind != Kind::Link {
                 dir.may_read(name, st.kind == Kind::Folder).map_err(failure)?;
             }
-            let item = Item { zip_name: &path, stat: st, place: Some((dir, name)) };
+            let item = Item { zip_name: &path, stat: st, place: Some((dir, name)), local: self.is_local(st.id.disk, dir) };
             if st.kind == Kind::Folder {
                 let inner = dir.dir(name).map_err(failure)?;
                 if inner.stat().map_err(failure)?.id != st.id {
                     return Err(changed(shown));
                 }
-                self.add(&item, dir)?;
+                self.add(&item)?;
                 self.inside(&inner, &path, Some(name), parts + 1)?;
             } else {
-                self.add(&item, dir)?;
+                self.add(&item)?;
             }
         }
         Ok(())

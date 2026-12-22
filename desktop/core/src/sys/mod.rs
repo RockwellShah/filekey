@@ -66,13 +66,6 @@ pub struct Stat {
     pub mine: bool,
 }
 
-impl Stat {
-    /// Whether an item is as it was: the same size and times.
-    pub fn same_state(&self, was: &Stat) -> bool {
-        self.size == was.size && self.modified == was.modified && self.changed == was.changed
-    }
-}
-
 pub fn is_denied(e: &io::Error) -> bool {
     e.kind() == ErrorKind::PermissionDenied
 }

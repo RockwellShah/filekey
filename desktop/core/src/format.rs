@@ -285,9 +285,7 @@ fn check_public_key(raw: &[u8], what: &str) -> Result<()> {
     if raw[0] != 0x04 {
         return Err(Error::new("pk_prefix", format!("{what} leading byte != 0x04")));
     }
-    p256::PublicKey::from_sec1_bytes(raw)
-        .map(|_| ())
-        .map_err(|_| Error::new("pk_invalid", format!("{what} is not a valid P-256 point")))
+    p256::PublicKey::from_sec1_bytes(raw).map(|_| ()).map_err(|_| Error::new("pk_invalid", format!("{what} is not a valid P-256 point")))
 }
 
 // Metadata (SPEC 5.4.1)
@@ -489,13 +487,7 @@ pub type Progress<'a> = &'a mut dyn FnMut(u64) -> Result<()>;
 pub type Write<'a> = &'a mut dyn FnMut(&[u8]) -> Result<()>;
 
 /// Encrypt `source` for `identity` itself. `metadata`'s size is taken from the source, whatever it says.
-pub fn self_encrypt(
-    identity: &Identity,
-    source: &dyn ByteSource,
-    metadata: &Metadata,
-    progress: Progress,
-    write: Write,
-) -> Result<()> {
+pub fn self_encrypt(identity: &Identity, source: &dyn ByteSource, metadata: &Metadata, progress: Progress, write: Write) -> Result<()> {
     self_encrypt_with_salt(identity, source, metadata, random()?, progress, write)
 }
 

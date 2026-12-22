@@ -4,7 +4,6 @@ use super::{CancelFlag, Files, display, open_failure};
 use crate::bytes::ByteSource;
 use crate::error::{Error, Result, os_message};
 use crate::sys::{self, Dir, Kind, Stat, Time};
-use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::ffi::OsStr;
 use std::fs::File;
@@ -17,16 +16,38 @@ pub(super) struct FileSource {
     file: File,
     /// As it was when it was opened.
     opened: Stat,
-    /// Whether its times are gone by.
-    timed: bool,
-    /// Another program had it open to write in when it was opened. Windows may show a change of its only once that program
-    /// closes it, so what's read is hashed on the way, and read again at the end to compare.
+    trust: Trust,
+    /// A checksum of what has been read so far, for a file whose times alone can't tell whether it changed.
     seen: Option<RefCell<Seen>>,
 }
 
+#[derive(Default)]
 struct Seen {
     upto: u64,
-    hash: Sha256,
+    sum: crc32fast::Hasher,
+}
+
+/// How far a file's times can be gone by.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Trust {
+    /// It's on a disk of this computer. A server settles the time of a file's last write seconds after it (Windows and Samba
+    /// both put that off), so there it can move although nobody touched the file.
+    pub local: bool,
+    /// Another program had it open to write in when it was opened. Windows may show a change of its only once that program
+    /// closes it.
+    pub in_use: bool,
+}
+
+impl Trust {
+    /// Whether a file that was `was` is as it was, now that it's `now`. A program that writes in it changes its size or
+    /// times. (One of the times nobody can set back.) `None`: they don't tell, so it has to be read again.
+    pub fn is_unchanged(self, was: &Stat, now: &Stat) -> Option<bool> {
+        let same_times = now.modified == was.modified && now.changed == was.changed;
+        if now.size != was.size || self.local && !same_times {
+            return Some(false);
+        }
+        (same_times && !self.in_use).then_some(true)
+    }
 }
 
 impl FileSource {
@@ -37,16 +58,24 @@ impl FileSource {
         if opened.kind != Kind::File {
             return Err(Error::new("not_a_file", format!("{} isn't a regular file", display(path))));
         }
-        let seen = reading.in_use.then(|| RefCell::new(Seen { upto: 0, hash: Sha256::new() }));
-        Ok(Self { file: reading.file, opened, timed: true, seen })
+        Ok(Self { file: reading.file, opened, trust: Trust { local: true, in_use: reading.in_use }, seen: None })
     }
 
-    /// A file FileKey has just written itself. On a network disk only its size is gone by: a server settles the time of a
-    /// file's last write seconds after it (Windows and Samba both put that off), so it moves although nobody touched it.
+    /// The same, to lock it: it has to stay as it is until it's all read.
+    pub fn open_to_lock(files: &Files, path: &Path) -> Result<Self> {
+        let mut source = Self::open(path)?;
+        source.trust.local = files.disk(&source.file).map_err(|e| open_failure(&e, path))?.local;
+        if !source.trust.local || source.trust.in_use {
+            source.seen = Some(RefCell::default());
+        }
+        Ok(source)
+    }
+
+    /// A file FileKey has just written itself. On a network disk only its size is gone by.
     pub fn written(files: &Files, file: &File) -> Result<Self> {
         let failed = |e: io::Error| Error::new("read_failed", format!("can't read it back: {}", os_message(&e)));
-        let timed = files.disk(file).map_err(failed)?.local;
-        Ok(Self { file: file.try_clone().map_err(failed)?, opened: sys::stat(file).map_err(failed)?, timed, seen: None })
+        let trust = Trust { local: files.disk(file).map_err(failed)?.local, in_use: false };
+        Ok(Self { file: file.try_clone().map_err(failed)?, opened: sys::stat(file).map_err(failed)?, trust, seen: None })
     }
 
     pub fn file(&self) -> &File {
@@ -57,32 +86,32 @@ impl FileSource {
         &self.opened
     }
 
-    /// Whether the file is as it was when it was opened, so what was read is all of one version of it. A program that
-    /// writes in it changes its size or times. (One of the times nobody can set back.) One that saves over it puts another
-    /// file in its place, which its name then leads to: `named` is the folder it's in, and its name there.
+    /// Whether the file is as it was when it was opened, so what was read is all of one version of it. A program that saves
+    /// over it puts another file in its place, which its name then leads to: `named` is the folder it's in, and its name
+    /// there.
     pub fn is_unchanged(&self, named: Option<(&Dir, &OsStr)>, cancel: &CancelFlag) -> Result<bool> {
         let Ok(now) = sys::stat(&self.file) else { return Ok(false) };
-        let same = if self.timed { now.same_state(&self.opened) } else { now.size == self.opened.size };
-        let there = named.is_none_or(|(dir, name)| dir.follow(name).is_ok_and(|item| item.id == self.opened.id));
-        Ok(same && there && self.reads_the_same(cancel)?)
+        if !named.is_none_or(|(dir, name)| dir.follow(name).is_ok_and(|item| item.id == self.opened.id)) {
+            return Ok(false);
+        }
+        self.trust.is_unchanged(&self.opened, &now).map_or_else(|| self.reads_the_same(cancel), Ok)
     }
 
     fn reads_the_same(&self, cancel: &CancelFlag) -> Result<bool> {
         let Some(seen) = &self.seen else { return Ok(true) };
-        let mut again = Sha256::new();
+        let mut again = Seen::default();
         let mut buf = vec![0u8; 1 << 20];
-        let mut at = 0;
-        while at < self.opened.size {
+        while again.upto < self.opened.size {
             cancel.check()?;
-            let n = self.fill(at, &mut buf)?;
+            let n = self.fill(again.upto, &mut buf)?;
             if n == 0 {
                 return Ok(false);
             }
-            again.update(&buf[..n]);
-            at += n as u64;
+            again.sum.update(&buf[..n]);
+            again.upto += n as u64;
         }
         let seen = seen.borrow();
-        Ok(seen.upto == at && seen.hash.clone().finalize() == again.finalize())
+        Ok(seen.upto == again.upto && seen.sum.clone().finalize() == again.sum.finalize())
     }
 
     fn fill(&self, offset: u64, buf: &mut [u8]) -> Result<usize> {
@@ -103,7 +132,7 @@ impl ByteSource for FileSource {
         if let Some(seen) = &self.seen {
             let mut seen = seen.borrow_mut();
             if offset == seen.upto {
-                seen.hash.update(&buf[..n]);
+                seen.sum.update(&buf[..n]);
                 seen.upto += n as u64;
             }
         }
@@ -154,8 +183,7 @@ impl Files {
         if !times.into_iter().any(recent) {
             return Ok(());
         }
-        let Ok(disk) = self.disk(item) else { return Ok(()) };
-        if disk.local { wait_until_later(&times, disk.grain, cancel) } else { Ok(()) }
+        self.disk(item).map_or(Ok(()), |disk| wait_until_later(&times, disk.grain, cancel))
     }
 }
 

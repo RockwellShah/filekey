@@ -204,10 +204,7 @@ pub fn entry(text: &str, namespaces: &[Namespace]) -> Entry {
     let lower = Zeroizing::new(text.nfkd().collect::<String>().to_lowercase());
     // No BIP39 word starts with "fk", so that's a fkeyrec1… code on its way.
     let compact: Zeroizing<String> = Zeroizing::new(
-        lower
-            .chars()
-            .filter(|c| !c.is_whitespace() && !is_js_whitespace(*c) && c.general_category() != GeneralCategory::Format)
-            .collect(),
+        lower.chars().filter(|c| !c.is_whitespace() && !is_js_whitespace(*c) && c.general_category() != GeneralCategory::Format).collect(),
     );
     if compact.starts_with("fk") {
         let len = compact.chars().count();
@@ -215,9 +212,7 @@ pub fn entry(text: &str, namespaces: &[Namespace]) -> Entry {
             return EntryState::CodeLength(len).into();
         }
         return match from_code(&compact, namespaces) {
-            Ok((master_prk, namespace)) => {
-                Entry { state: EntryState::Valid, master_prk: Some(master_prk), namespace: Some(namespace) }
-            }
+            Ok((master_prk, namespace)) => Entry { state: EntryState::Valid, master_prk: Some(master_prk), namespace: Some(namespace) },
             Err(e) => match e.code {
                 "wrong_namespace" => EntryState::WrongSite.into(),
                 "rec_version" => EntryState::NewerVersion.into(),

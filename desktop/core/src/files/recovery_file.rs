@@ -68,7 +68,12 @@ pub fn is_recovery_file(opened: &OpenedFile) -> bool {
 
 /// Read what a recovery file holds into memory, and check it: at most 4 KiB, UTF-8 with no carriage return, a strict code
 /// for this file's own site in the extra, and that code's 24 words on exactly one line. Anything else is damage.
-pub(super) fn read(source: &dyn ByteSource, opened: &OpenedFile, namespaces: &[Namespace], cancel: &CancelFlag) -> Result<RecoveryFileContents> {
+pub(super) fn read(
+    source: &dyn ByteSource,
+    opened: &OpenedFile,
+    namespaces: &[Namespace],
+    cancel: &CancelFlag,
+) -> Result<RecoveryFileContents> {
     let code = opened.metadata.extra(KEY).and_then(decode_utf8_strict).ok_or_else(damaged)?;
     let strict = code.len() == recovery::CODE_LEN && code.starts_with("fkeyrec1") && !code.contains(|c: char| c.is_ascii_uppercase());
     if !strict || opened.metadata.original_size > LIMIT as u64 {
@@ -126,7 +131,13 @@ pub struct StagedRecoveryFile<'a>(Staged<'a>);
 impl Files {
     /// Open a recovery file in memory with `identity`, a backup key's, and give the code it holds. It fails as `decrypt`
     /// would when that isn't the file's key, and with `not_recovery_file` when it's another kind of file.
-    pub fn open_recovery_file(&self, path: &Path, namespaces: &[Namespace], identity: &Identity, cancel: &CancelFlag) -> Result<RecoveryFileContents> {
+    pub fn open_recovery_file(
+        &self,
+        path: &Path,
+        namespaces: &[Namespace],
+        identity: &Identity,
+        cancel: &CancelFlag,
+    ) -> Result<RecoveryFileContents> {
         cancel.check()?;
         let path = full(path)?;
         require_locked(&path)?;
@@ -181,9 +192,7 @@ impl StagedRecoveryFile<'_> {
         match contents {
             Ok(held) if bool::from(held.identity.master_prk().ct_eq(main.master_prk())) => Ok(()),
             Ok(_) => Err(Error::new("recovery_check", "the file holds another passkey's code")),
-            Err(e) => {
-                Err(Error::new("recovery_check", format!("the backup key's answer doesn't open the file just written ({})", e.code)))
-            }
+            Err(e) => Err(Error::new("recovery_check", format!("the backup key's answer doesn't open the file just written ({})", e.code))),
         }
     }
 

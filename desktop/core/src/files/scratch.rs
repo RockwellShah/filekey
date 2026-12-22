@@ -9,11 +9,13 @@
 //! A folder is built in a hidden scratch folder of FileKey's own, which is in the record too, and renamed into place.
 
 use super::ledger::{Entry, FOLDER, empty_scratch_folder, remove_tree};
-use super::source::write_at;
 use super::names::NameRules;
+#[cfg(not(windows))]
+use super::rename::Rename;
+use super::source::write_at;
 use super::{CancelFlag, Files, leaf, open_failure, write_failure};
 use crate::error::{Error, Result};
-use crate::sys::{self, Dir, Disk, Id, Stat};
+use crate::sys::{self, Dir, Disk, Stat};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io;
@@ -52,10 +54,12 @@ fn cannot_save(e: &io::Error, path: &Path) -> Error {
 }
 
 /// Why a result didn't get a name.
-enum Miss {
+pub(super) enum Miss {
     /// Something has it already.
     Taken,
-    /// FileKey's own empty item had it, and then another program changed that. It's that program's now.
+    /// FileKey's own empty item had it, and then another program changed that. It's that program's now. (Windows needs no
+    /// such item: a rename there never replaces anything.)
+    #[cfg_attr(windows, expect(dead_code))]
     Lost,
     Cancelled,
     Failed(io::Error),
@@ -90,7 +94,9 @@ fn first_free(
             }
             Err(Miss::Taken) => {}
             Err(Miss::Lost) if lost < MOST_LOST_NAMES => lost += 1,
-            Err(Miss::Lost) => return Err(Error::new("write_failed", format!("{}: another program keeps taking its name", path.display()))),
+            Err(Miss::Lost) => {
+                return Err(Error::new("write_failed", format!("{}: another program keeps taking its name", path.display())));
+            }
             Err(Miss::Cancelled) => cancel.check()?,
             Err(Miss::Failed(e)) => return Err(write_failure(&e, path.display())),
         }
@@ -160,18 +166,18 @@ impl<'a> Staged<'a> {
         let (files, dest) = (self.files, self.dest);
         self.file().sync_all().map_err(|e| write_failure(&e, dest.path.display()))?;
         files.set_mode(self.file(), &dest.disk, mode).map_err(|e| write_failure(&e, "can't set permissions"))?;
-        let placed = match (&self.temp, cfg!(windows)) {
-            (None, _) => {
+        let placed = match &self.temp {
+            None => {
                 let file = self.file();
                 first_free(files, dest, cancel, name, |to| Ok(dest.dir.name_file(file, to)?))
             }
             #[cfg(windows)]
-            (Some(_), _) => {
+            Some(_) => {
                 let file = self.file();
                 first_free(files, dest, cancel, name, |to| Ok(sys::rename_temp_file(file, &dest.dir, to)?))
             }
             #[cfg(not(windows))]
-            (Some(temp), _) => {
+            Some(temp) => {
                 let made = sys::stat(self.file()).map_err(|e| write_failure(&e, dest.path.display()))?;
                 // A network disk may say only when a file is closed that something didn't get there.
                 let file = self.file.take().expect("it's open until it's named");
@@ -193,8 +199,7 @@ impl<'a> Staged<'a> {
 impl Drop for Staged<'_> {
     fn drop(&mut self) {
         let Some(temp) = self.temp.take() else { return };
-        let removed = self.dest.dir.remove_file(&temp.name);
-        drop(self.file.take());
+        let removed = self.dest.dir.discard(&temp.name, self.file.take());
         // One that couldn't be removed (a disk that went away) stays in the record, for the next launch.
         if let Some(entry) = temp.entry
             && removed.map_or_else(|e| sys::is_gone(&e), |()| true)
@@ -234,7 +239,7 @@ impl<'a> ScratchFolder<'a> {
     /// The outer error is the unlock's. The inner one says that the destination takes no new folders.
     pub fn new(files: &'a Files, dest: &'a Destination) -> Result<Result<Self, io::Error>> {
         let name = scratch_name()?;
-        match dest.dir.new_scratch_dir(&name) {
+        match dest.dir.new_private_dir(&name, true) {
             Err(e) if sys::is_denied(&e) => return Ok(Err(e)),
             made => made.map_err(|e| cannot_save(&e, &dest.path))?,
         }
@@ -260,6 +265,18 @@ impl<'a> ScratchFolder<'a> {
     }
 
     /// Give the folder built in it, `built`, its first free name in the destination.
+    #[cfg(windows)]
+    pub fn publish(&self, built: Dir, cancel: &CancelFlag, name: &dyn Fn(u32) -> String) -> Result<PathBuf> {
+        // Windows renames nothing that's open.
+        drop(built);
+        let stop = || cancel.is_cancelled();
+        first_free(self.files, self.dest, cancel, name, |to| {
+            let renamed = sys::rename_folder(self.dir(), OsStr::new(FOLDER), &self.dest.dir, to, &stop);
+            renamed.map_err(|e| if stop() { Miss::Cancelled } else { e.into() })
+        })
+    }
+
+    #[cfg(not(windows))]
     pub fn publish(&self, built: Dir, cancel: &CancelFlag, name: &dyn Fn(u32) -> String) -> Result<PathBuf> {
         let what = built.stat().map_err(|e| write_failure(&e, self.dest.path.display()))?;
         drop(built);
@@ -281,117 +298,6 @@ impl Drop for ScratchFolder<'_> {
         if gone && let Some(entry) = self.entry.take() {
             entry.strike();
         }
-    }
-}
-
-/// A finished item that's given its name by renaming it.
-struct Rename<'a> {
-    files: &'a Files,
-    from_dir: &'a Dir,
-    from: &'a OsStr,
-    id: Id,
-    dest: &'a Destination,
-    folder: bool,
-}
-
-#[cfg(windows)]
-impl Rename<'_> {
-    /// Windows renames without ever replacing anything, on every disk.
-    fn to(&self, to: &OsStr, cancel: &CancelFlag) -> Result<(), Miss> {
-        sys::rename_folder(self.from_dir, self.from, &self.dest.dir, to, &|| cancel.is_cancelled()).map_err(|e| {
-            if cancel.is_cancelled() { Miss::Cancelled } else { e.into() }
-        })
-    }
-}
-
-#[cfg(not(windows))]
-impl Rename<'_> {
-    /// Rename it to `to`, never in anything's place. Three ways, for what the disk has:
-    ///
-    /// - A rename that fails when the name is taken.
-    /// - For a file, a second name made for it, which fails when that's taken too, and then the first one removed. On a
-    ///   Windows share that goes first: the rename there only looks before it goes.
-    /// - An empty file or folder of FileKey's own takes the name, and the rename replaces that, once it's checked to be
-    ///   still FileKey's and still empty. Between those two another program can still get in, and a crash there leaves it.
-    fn to(&self, to: &OsStr, cancel: &CancelFlag) -> Result<(), Miss> {
-        let disk = &self.dest.disk;
-        let links_first = disk.links_first && !self.folder;
-        for link in [links_first, !links_first] {
-            let done = match link {
-                true if !self.folder && !self.files.switches.no_links => self.link(to),
-                false if !self.files.switches.no_exclusive_rename => self.from_dir.rename_new(self.from, &self.dest.dir, to),
-                _ => continue,
-            };
-            match done {
-                Ok(()) => return Ok(()),
-                // The answer to a request that did go through can get lost on the way from a server.
-                Err(_) if self.is_at(to) => return Ok(()),
-                Err(e) if sys::is_taken(&e) => return Err(Miss::Taken),
-                Err(e) if link || sys::is_unsupported(&e) => {}
-                Err(e) => return Err(Miss::Failed(e)),
-            }
-        }
-        self.to_placeholder(to, cancel)
-    }
-
-    fn link(&self, to: &OsStr) -> io::Result<()> {
-        self.from_dir.link(self.from, &self.dest.dir, to)?;
-        let _ = self.from_dir.remove_file(self.from);
-        Ok(())
-    }
-
-    /// Whether this very item has the name `to` now. If it still has its first one as well, that goes.
-    fn is_at(&self, to: &OsStr) -> bool {
-        let is = |dir: &Dir, name: &OsStr| dir.look(name).is_ok_and(|now| now.id == self.id);
-        if !is(&self.dest.dir, to) {
-            return false;
-        }
-        if !self.folder && is(self.from_dir, self.from) {
-            let _ = self.from_dir.remove_file(self.from);
-        }
-        true
-    }
-
-    fn to_placeholder(&self, to: &OsStr, cancel: &CancelFlag) -> Result<(), Miss> {
-        let (dir, folder) = (&self.dest.dir, self.folder);
-        let remove = || if folder { dir.remove_dir(to) } else { dir.remove_file(to) };
-        if folder { dir.new_dir(to)? } else { drop(dir.new_file(to)?) }
-        let placeholder = dir.look(to).map_err(|e| {
-            let _ = remove();
-            Miss::Failed(e)
-        })?;
-        // What a server says of a file just made can change once it's closed (a WebDAV share then gives it another
-        // number), so on a network disk an empty item of the same kind is taken for it.
-        let still_ours = || {
-            dir.look(to).is_ok_and(|now| {
-                now.kind == placeholder.kind && (folder || now.size == 0) && (!self.dest.disk.local || now.id == placeholder.id)
-            })
-        };
-        let _ = self.files.checkpoint("placeholder", &self.dest.path.join(to));
-        if cancel.is_cancelled() {
-            if still_ours() {
-                let _ = remove();
-            }
-            return Err(Miss::Cancelled);
-        }
-        if !still_ours() {
-            return Err(Miss::Lost);
-        }
-        let rename = || self.from_dir.rename_over(self.from, dir, to);
-        let refused = folder && self.files.switches.keeps_folders;
-        let e = match if refused { Err(io::ErrorKind::PermissionDenied.into()) } else { rename() } {
-            Ok(()) => return Ok(()),
-            Err(_) if self.is_at(to) => return Ok(()),
-            Err(e) => e,
-        };
-        // Take it away again while it's still FileKey's. (A folder only goes while it's empty.)
-        let free = still_ours() && remove().is_ok();
-        // A server that won't put a folder in an empty one's place (Windows won't) takes it once the name is free.
-        if folder && free && (rename().is_ok() || self.is_at(to)) {
-            return Ok(());
-        }
-        // Something was put in the folder meanwhile, or in its place: that has the name now.
-        Err(if sys::is_occupied(&e) { Miss::Lost } else { Miss::Failed(e) })
     }
 }
 

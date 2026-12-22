@@ -4,8 +4,8 @@
 //! keeps that locked for as long as it's in use. A lock ends with the program that holds it, however it ends. So one that
 //! isn't locked is a leftover, and the next launch removes what it names.
 
-use super::scratch::is_scratch_name;
 use super::Files;
+use super::scratch::is_scratch_name;
 use crate::bytes::{from_hex, hex};
 use crate::error::{Error, Result, os_message};
 use crate::sys::{self, Dir, Kind, Stat};
@@ -123,7 +123,8 @@ impl Files {
             failed(e)
         })?;
         let mut entry = Entry { files: self, path: at, _held: made_file };
-        let text = Record { folder: made.kind == Kind::Folder, item: made.id.item, disk: disk.unwrap_or_default(), path: path.to_owned() }.to_text();
+        let text = Record { folder: made.kind == Kind::Folder, item: made.id.item, disk: disk.unwrap_or_default(), path: path.to_owned() }
+            .to_text();
         // A disk without locks (some network disks) does without: then two copies of FileKey can't tell each other's apart.
         let _ = entry._held.try_lock();
         match entry._held.write_all(text.as_bytes()).and_then(|()| entry._held.sync_all()) {
@@ -289,7 +290,7 @@ fn remove_contents(dir: &Dir) -> io::Result<()> {
     failed.map_or(Ok(()), Err)
 }
 
-fn names_in(dir: &Dir) -> io::Result<Vec<OsString>> {
+pub(super) fn names_in(dir: &Dir) -> io::Result<Vec<OsString>> {
     let mut names = Vec::new();
     dir.list(|name| {
         names.push(name);
@@ -309,7 +310,9 @@ mod tests {
             let r = Record { folder, item: u128::MAX, disk: "cifs //nas/My Share".into(), path: PathBuf::from(path) };
             let text = r.to_text();
             assert_eq!(Record::parse(&text), Some(r));
-            for bad in [&text[..text.len() - 1], &text[..text.len() / 2], &format!("{} x\n", text.trim_end()), &text.replacen('1', "2", 1), ""] {
+            for bad in
+                [&text[..text.len() - 1], &text[..text.len() / 2], &format!("{} x\n", text.trim_end()), &text.replacen('1', "2", 1), ""]
+            {
                 assert_eq!(Record::parse(bad), None, "{bad:?}");
             }
         }

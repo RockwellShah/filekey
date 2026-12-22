@@ -588,8 +588,7 @@ fn check_data(z: &ZipFile, directory: &Directory, entries: &mut [ZipEntry], canc
             } else {
                 &d[..]
             };
-            let (packed, size) =
-                if wide.is_some() { (le64(d, 4), le64(d, 12)) } else { (u64::from(le32(d, 4)), u64::from(le32(d, 8))) };
+            let (packed, size) = if wide.is_some() { (le64(d, 4), le64(d, 12)) } else { (u64::from(le32(d, 4)), u64::from(le32(d, 8))) };
             if le32(d, 0) != e.crc || packed != e.size || size != e.size {
                 return bad("a checksum or sizes after it that disagree");
             }
@@ -681,7 +680,9 @@ mod tests {
             let t = Local.from_local_datetime(&NaiveDate::from_ymd_opt(y, mo, d).unwrap().and_hms_opt(h, mi, s).unwrap()).unwrap();
             Time { seconds: t.timestamp(), nanos: 5 }
         };
-        for (y, mo, d, h, mi, s) in [(1980, 1, 1, 0, 0, 0), (2025, 12, 31, 23, 59, 58), (2024, 2, 29, 12, 30, 2), (2107, 12, 31, 23, 59, 58)] {
+        for (y, mo, d, h, mi, s) in
+            [(1980, 1, 1, 0, 0, 0), (2025, 12, 31, 23, 59, 58), (2024, 2, 29, 12, 30, 2), (2107, 12, 31, 23, 59, 58)]
+        {
             let t = at(y, mo, d, h, mi, s);
             assert_eq!(from_dos_time(to_dos_time(t)), Some(Time { nanos: 0, ..t }));
         }
