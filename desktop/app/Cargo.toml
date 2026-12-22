@@ -1,0 +1,32 @@
+[package]
+name = "filekey"
+description = "FileKey for Windows and Linux: encrypt and decrypt files with a filekey.app passkey"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[lib]
+name = "filekey_app"
+
+[[bin]]
+name = "filekey"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+filekey-core = { path = "../core" }
+filekey-passkeys = { path = "../passkeys" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+slint = { version = "1.19.1", default-features = false, features = ["accessibility", "backend-winit", "compat-1-2", "renderer-software", "std", "system-tray", "unstable-winit-030"] }
+tokio = { version = "1.55.0", default-features = false, features = ["sync"] }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls", "platform-verifier"] }
+
+[build-dependencies]
+slint-build = "1.19.1"

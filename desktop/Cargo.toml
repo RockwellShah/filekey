@@ -1,7 +1,7 @@
 # FileKey for Windows and Linux: one app, in Rust, for both. README.md says what's where.
 [workspace]
 resolver = "3"
-members = ["core", "passkeys"]
+members = ["app", "core", "passkeys"]
 
 [workspace.package]
 version = "1.0.0"
@@ -20,6 +20,17 @@ lto = "thin"
 codegen-units = 1
 strip = "symbols"
 
-# The encryption is unusably slow without optimization, in a debug build too.
-[profile.dev.package."*"]
-opt-level = 2
+# Encryption is unusably slow without optimization, in a debug build too.
+[profile.dev.package]
+aes = { opt-level = 3 }
+aes-gcm = { opt-level = 3 }
+cipher = { opt-level = 3 }
+crc32fast = { opt-level = 3 }
+crypto-bigint = { opt-level = 3 }
+ctr = { opt-level = 3 }
+ghash = { opt-level = 3 }
+p256 = { opt-level = 3 }
+polyval = { opt-level = 3 }
+primeorder = { opt-level = 3 }
+sha2 = { opt-level = 3 }
+universal-hash = { opt-level = 3 }

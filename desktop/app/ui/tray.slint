@@ -1,0 +1,67 @@
+// FileKey's icon by the clock, and its menu. Where there's no room for such an icon, a window has the same menu.
+import { Button, Palette } from "std-widgets.slint";
+import { Detail, Keys, Look } from "common.slint";
+
+export enum Pick {
+    prompt, enter-code, progress, stop,
+    encrypt-files, encrypt-folder, decrypt-files,
+    create-passkey, logs, check-match,
+    set-up-backup-key, show-recovery-code, decrypt-with-code, decrypt-with-backup-key,
+    website, updates, contact, open-at-login, quit,
+}
+
+/// What the menu has just now, besides what it always has.
+export struct Menus {
+    /// The passkey is being asked for: what brings that window forward is called.
+    prompt: string,
+    enters-code: bool,
+    working: bool,
+    shows-progress: bool,
+    /// Check Passkey Match…, which few need.
+    checks-match: bool,
+    opens-at-login: bool,
+}
+
+export component Tray inherits SystemTrayIcon {
+    in property <Menus> menus;
+    in property <bool> waiting;
+    in property <string> label: "FileKey";
+    callback pick(Pick);
+    callback opened();
+
+    icon: root.waiting ? @image-url("icons/tray-waiting.png") : @image-url("icons/tray.png");
+    tooltip: root.label;
+    title: "FileKey";
+    clicked => { root.opened(); }
+
+    Menu {
+        if root.menus.prompt != "": MenuItem { title: root.menus.prompt; activated => { root.pick(Pick.prompt); } }
+        if root.menus.enters-code: MenuItem { title: "Enter Recovery Code"; activated => { root.pick(Pick.enter-code); } }
+        if root.menus.prompt != "" || root.menus.enters-code: MenuSeparator { }
+        if root.menus.working: MenuItem { title: "Working…"; enabled: false; }
+        if root.menus.working && root.menus.shows-progress: MenuItem { title: "Show Progress"; activated => { root.pick(Pick.progress); } }
+        if root.menus.working: MenuItem { title: "Stop"; activated => { root.pick(Pick.stop); } }
+        if root.menus.working: MenuSeparator { }
+        MenuItem { title: "Encrypt Files…"; activated => { root.pick(Pick.encrypt-files); } }
+        MenuItem { title: "Encrypt Folder…"; activated => { root.pick(Pick.encrypt-folder); } }
+        MenuItem { title: "Decrypt Files…"; activated => { root.pick(Pick.decrypt-files); } }
+        MenuSeparator { }
+        MenuItem { title: "Create Passkey…"; activated => { root.pick(Pick.create-passkey); } }
+        MenuItem { title: "Logs"; activated => { root.pick(Pick.logs); } }
+        if root.menus.checks-match: MenuItem { title: "Check Passkey Match…"; activated => { root.pick(Pick.check-match); } }
+        Menu {
+            title: "Recovery";
+            MenuItem { title: "Set Up a Backup Key…"; activated => { root.pick(Pick.set-up-backup-key); } }
+            MenuItem { title: "Show Recovery Code…"; activated => { root.pick(Pick.show-recovery-code); } }
+            MenuItem { title: "Decrypt with Recovery Code…"; activated => { root.pick(Pick.decrypt-with-code); } }
+            MenuItem { title: "Decrypt with Backup Key…"; activated => { root.pick(Pick.decrypt-with-backup-key); } }
+        }
+        MenuSeparator { }
+        MenuItem { title: "Open filekey.app"; activated => { root.pick(Pick.website); } }
+        MenuItem { title: "Check for Updates…"; activated => { root.pick(Pick.updates); } }
+        MenuItem { title: "Contact Us"; activated => { root.pick(Pick.contact); } }
+        MenuSeparator { }
+        MenuItem { title: "Open at Login"; checkable: true; checked: root.menus.opens-at-login; activated => { root.pick(Pick.open-at-login); } }
+        MenuItem { title: "Quit FileKey"; activated => { root.pick(Pick.quit); } }
+    }
+}

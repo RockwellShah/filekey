@@ -1,0 +1,87 @@
+// How far slow work has got, and what didn't happen.
+import { ProgressIndicator, ScrollView } from "std-widgets.slint";
+import { ButtonRow, Detail, Keys, Look, Note, Press } from "common.slint";
+
+/// One request at work: what it's doing, and how far it has got.
+export struct ProgressRow {
+    text: string,
+    fraction: float,
+    /// There's no telling how far yet.
+    busy: bool,
+}
+
+export component ProgressWindow inherits Window {
+    in property <[ProgressRow]> rows;
+    in property <[string]> report;
+    in property <string> request;
+    in property <[Press]> buttons;
+    in property <int> preferred: -1;
+    /// What fits on the screen. More than that scrolls.
+    in property <length> tallest: 640px;
+    callback pressed(int);
+    public function focus-keys() { keys.focus(); }
+
+    icon: Look.icon;
+    width: 480px;
+    height: keys.preferred-height;
+    forward-focus: keys;
+
+    keys := Keys {
+        preferred: root.preferred;
+        pressed(i) => { root.pressed(i); }
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 16px;
+            if root.rows.length > 0 || root.report.length > 0: ScrollView {
+                height: min(body.preferred-height, root.tallest);
+                content-width: self.visible-width;
+                content-height: body.preferred-height;
+                body := VerticalLayout {
+                    width: 440px;
+                    alignment: start;
+                    spacing: 16px;
+                    if root.rows.length > 0: VerticalLayout {
+                        spacing: 12px;
+                        for row in root.rows: VerticalLayout {
+                            spacing: 6px;
+                            Detail {
+                                text: row.text;
+                                wrap: no-wrap;
+                                overflow: elide;
+                            }
+                            ProgressIndicator {
+                                progress: row.fraction;
+                                indeterminate: row.busy;
+                                accessible-label: row.text;
+                            }
+                        }
+                    }
+                    if root.report.length > 0: VerticalLayout {
+                        // Clear of the scroll bar.
+                        padding-right: 16px;
+                        spacing: 6px;
+                        for line in root.report: Detail { text: line; }
+                    }
+                }
+            }
+            if root.request != "": Rectangle {
+                background: Look.tint;
+                border-radius: 8px;
+                VerticalLayout {
+                    padding: 8px;
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    Note {
+                        text: root.request;
+                        color: Look.text;
+                    }
+                }
+            }
+            if root.buttons.length > 0: ButtonRow {
+                buttons: root.buttons;
+                pressed(i) => { root.pressed(i); }
+            }
+        }
+    }
+}

@@ -1,0 +1,87 @@
+// What Check for Updates found.
+import { Spinner } from "std-widgets.slint";
+import { ButtonRow, Detail, Headline, Keys, Look, Press } from "common.slint";
+
+export component UpdatesWindow inherits Window {
+    in property <string> headline;
+    in property <string> detail;
+    in property <[string]> changes;
+    in property <bool> busy;
+    in property <[Press]> buttons;
+    in property <int> preferred: -1;
+    in property <int> cancels: -1;
+    callback pressed(int);
+    public function focus-keys() { keys.focus(); }
+
+    title: "FileKey Updates";
+    icon: Look.icon;
+    width: 440px;
+    height: keys.preferred-height;
+    forward-focus: keys;
+
+    keys := Keys {
+        preferred: root.preferred;
+        cancels: root.cancels;
+        pressed(i) => { root.pressed(i); }
+
+        HorizontalLayout {
+            padding: 20px;
+            spacing: 14px;
+            VerticalLayout {
+                alignment: start;
+                Image {
+                    source: Look.icon;
+                    width: 56px;
+                    height: 56px;
+                    accessible-role: none;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 8px;
+                Headline { text: root.headline; }
+                Detail {
+                    text: root.detail;
+                    color: Look.gray;
+                }
+                if root.changes.length > 0: VerticalLayout {
+                    padding-top: 6px;
+                    spacing: 5px;
+                    Detail {
+                        text: "What's new";
+                        font-weight: 600;
+                    }
+                    for change in root.changes: HorizontalLayout {
+                        Detail {
+                            width: 12px;
+                            text: "•";
+                            color: Look.gray;
+                            accessible-role: none;
+                        }
+                        Detail {
+                            horizontal-stretch: 1;
+                            text: change;
+                            color: Look.gray;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    padding-top: 6px;
+                    spacing: 8px;
+                    if root.busy: VerticalLayout {
+                        alignment: center;
+                        Spinner {
+                            width: 18px;
+                            height: 18px;
+                            indeterminate: true;
+                        }
+                    }
+                    ButtonRow {
+                        buttons: root.buttons;
+                        pressed(i) => { root.pressed(i); }
+                    }
+                }
+            }
+        }
+    }
+}

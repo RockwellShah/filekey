@@ -1,0 +1,244 @@
+// One thing at a time: a headline, a few words, and the buttons that answer it. FileKey's welcome, passkey setup, backup key and
+// passkey windows are each one of these, and show what they're handed.
+import { Button, ComboBox, LineEdit, Palette, Spinner } from "std-widgets.slint";
+import { ButtonRow, Detail, Headline, Keys, Look, Note, Press } from "common.slint";
+
+export enum Symbol { document, click, lock }
+
+/// A row of a welcoming screen: one thing to know.
+export struct PanelRow {
+    symbol: Symbol,
+    title: string,
+    text: string,
+}
+
+export component PanelWindow inherits Window {
+    in property <string> headline;
+    in property <string> detail;
+    in property <string> note;
+    in property <[Press]> buttons;
+    in property <int> preferred: -1;
+    in property <int> cancels: -1;
+    /// Its buttons can't be pressed, and it can't be closed: it waits for something else.
+    in property <bool> waiting;
+    /// Something's under way that shows nowhere else.
+    in property <bool> busy;
+    /// A welcoming screen: the icon on top, the headline and detail centered under it, then the rows, and wide buttons.
+    in property <bool> centered;
+    in property <[PanelRow]> rows;
+    /// A code for a phone's camera.
+    in property <image> code;
+    in property <bool> shows-name;
+    in-out property <string> name;
+    in property <string> usual-name;
+    in property <bool> shows-pin;
+    in-out property <string> pin;
+    in property <[string]> choices;
+    in-out property <int> choice;
+    callback pressed(int);
+    callback name-edited(string);
+    public function focus-keys() { keys.focus(); }
+    public function focus-pin() { root.pin-focus += 1; }
+    property <int> pin-focus;
+    property <bool> has-code: root.code.width > 0;
+
+    icon: Look.icon;
+    width: root.centered ? 480px : 520px;
+    height: keys.preferred-height;
+    forward-focus: keys;
+
+    keys := Keys {
+        preferred: root.waiting ? -1 : root.preferred;
+        cancels: root.waiting ? -1 : root.cancels;
+        pressed(i) => { root.pressed(i); }
+
+        VerticalLayout {
+            alignment: start;
+            if !root.centered: VerticalLayout {
+                padding: 20px;
+                spacing: 20px;
+
+                HorizontalLayout {
+                    spacing: 16px;
+                    VerticalLayout {
+                        alignment: start;
+                        Image {
+                            source: Look.icon;
+                            width: 64px;
+                            height: 64px;
+                            accessible-role: none;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 8px;
+                        alignment: start;
+                        Headline { text: root.headline; }
+                        if root.detail != "": Detail { text: root.detail; }
+                        if root.has-code: HorizontalLayout {
+                            alignment: start;
+                            padding-top: 4px;
+                            padding-bottom: 4px;
+                            // A phone's camera wants it dark on light, whatever the window's colors are.
+                            Rectangle {
+                                background: white;
+                                border-radius: 8px;
+                                border-width: 1px;
+                                border-color: Look.line;
+                                width: 236px;
+                                height: 236px;
+                                Image {
+                                    source: root.code;
+                                    width: 212px;
+                                    height: 212px;
+                                    image-rendering: pixelated;
+                                    accessible-role: image;
+                                    accessible-label: "QR code";
+                                }
+                            }
+                        }
+                        if root.note != "": Note { text: root.note; }
+                        if root.shows-name: HorizontalLayout {
+                            spacing: 8px;
+                            Detail {
+                                text: "Passkey name:";
+                                wrap: no-wrap;
+                                vertical-alignment: center;
+                            }
+                            LineEdit {
+                                horizontal-stretch: 1;
+                                text <=> root.name;
+                                placeholder-text: root.usual-name;
+                                enabled: !root.waiting;
+                                accessible-label: "Passkey name";
+                                edited(text) => { root.name-edited(text); }
+                                accepted => { keys.press-preferred(); }
+                            }
+                        }
+                        if root.shows-pin: HorizontalLayout {
+                            spacing: 8px;
+                            Detail {
+                                text: "PIN:";
+                                wrap: no-wrap;
+                                vertical-alignment: center;
+                            }
+                            pin-box := LineEdit {
+                                property <int> wanted: root.pin-focus;
+                                horizontal-stretch: 1;
+                                input-type: password;
+                                text <=> root.pin;
+                                enabled: !root.waiting;
+                                accessible-label: "Security key PIN";
+                                accepted => { keys.press-preferred(); }
+                                changed wanted => { self.focus(); }
+                                init => { self.focus(); }
+                            }
+                        }
+                        if root.choices.length > 0: HorizontalLayout {
+                            spacing: 8px;
+                            Detail {
+                                text: "Passkey:";
+                                wrap: no-wrap;
+                                vertical-alignment: center;
+                            }
+                            ComboBox {
+                                horizontal-stretch: 1;
+                                model: root.choices;
+                                current-index <=> root.choice;
+                                enabled: !root.waiting;
+                                accessible-label: "Passkey on the security key";
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    if root.busy: VerticalLayout {
+                        alignment: center;
+                        Spinner {
+                            width: 18px;
+                            height: 18px;
+                            indeterminate: true;
+                        }
+                    }
+                    ButtonRow {
+                        buttons: root.buttons;
+                        pressed(i) => { root.pressed(i); }
+                    }
+                }
+            }
+            if root.centered: VerticalLayout {
+                padding-top: 24px;
+                padding-left: 46px;
+                padding-right: 46px;
+                padding-bottom: 30px;
+                HorizontalLayout {
+                    alignment: center;
+                    Image {
+                        source: Look.icon;
+                        width: 72px;
+                        height: 72px;
+                        accessible-role: none;
+                    }
+                }
+                Text {
+                    text: root.headline;
+                    font-size: 26px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Rectangle { height: root.detail == "" ? 26px : 8px; }
+                if root.detail != "": Detail {
+                    text: root.detail;
+                    color: Look.gray;
+                    horizontal-alignment: center;
+                }
+                if root.detail != "": Rectangle { height: 26px; }
+                VerticalLayout {
+                    spacing: 20px;
+                    for row in root.rows: HorizontalLayout {
+                        spacing: 14px;
+                        Rectangle {
+                            width: 50px;
+                            Image {
+                                width: 34px;
+                                height: 34px;
+                                source: row.symbol == Symbol.document ? @image-url("icons/document-lock.svg") : row.symbol == Symbol.click ? @image-url("icons/click.svg") : @image-url("icons/lock.svg");
+                                colorize: Palette.accent-background;
+                                // Only a picture of what the lines beside it say.
+                                accessible-role: none;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Detail {
+                                text: row.title;
+                                font-weight: 600;
+                            }
+                            Detail {
+                                text: row.text;
+                                color: Look.gray;
+                            }
+                        }
+                    }
+                }
+                Rectangle { height: 32px; }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    for button[i] in root.buttons: Button {
+                        text: button.title;
+                        primary: button.preferred;
+                        enabled: !button.disabled;
+                        min-width: 250px;
+                        min-height: 36px;
+                        clicked => { root.pressed(i); }
+                    }
+                }
+            }
+        }
+    }
+}
