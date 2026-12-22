@@ -57,9 +57,10 @@ enum Wording {
     }
 
     /// One request's row: the file (and which of its files it is), what's being done to it, and how far that
-    /// has got.
-    static func progressRow(_ s: WorkProgress.Snapshot, mode: Mode) -> ProgressWindow.Row {
-        let file = "“\(s.name)”" + (s.count > 1 ? " (\(s.index) of \(s.count))" : "")
+    /// has got. `named` is false once the screen has locked: then it says all that without the file's name.
+    static func progressRow(_ s: WorkProgress.Snapshot, mode: Mode, named: Bool = true) -> ProgressWindow.Row {
+        let unnamed = s.stage == .zipping || s.stage == .unpacking ? "a folder" : "a file"
+        let file = (named ? "“\(s.name)”" : unnamed) + (s.count > 1 ? " (\(s.index) of \(s.count))" : "")
         let verb = mode == .lock ? "Encrypting" : "Decrypting"
         let size = { (n: UInt64) in ByteCountFormatter.string(fromByteCount: Int64(clamping: n), countStyle: .file) }
         switch s.stage {

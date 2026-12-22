@@ -65,8 +65,8 @@ final class Job {
     var workingSince: Date?
     /// Whether the progress window has shown this request's row.
     var progressShown = false
-    /// The screen locked while it was underway: its row, if it still has one while its stop finishes (a slow disk can
-    /// keep a read or write going), names nothing, as nothing FileKey shows does after a screen lock.
+    /// The screen locked while it was underway: from then on nothing FileKey shows of it names a file, its row
+    /// included, as nothing FileKey shows does after a screen lock.
     var nameless = false
     /// Whether this request's work has had its turn to bring the progress window up (once it had gone on for a
     /// second): it gets one, so a window the person closed stays closed.
@@ -823,11 +823,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func willSleep(_ note: Notification) { systemStop(.sleep, test: false) }
     @objc private func screenLocked(_ note: Notification) { systemStop(.screen, test: false) }
 
-    /// Sleep and a screen lock stop everything, as Stop does. A screen lock first clears what FileKey has shown
-    /// since it started, the Logs window and the progress window's report, since both name files. It keeps the
-    /// notes about what sleep or an earlier lock stopped, which name none (a lid closed in the middle of a job
-    /// sleeps first, then locks), and then says what this lock stopped, if anything. `test` marks the stand-ins
-    /// test builds use for the system's notices, in the log event only.
+    /// Sleep stops everything, as Stop does. A screen lock stops whatever still needs the person (a passkey sheet, a
+    /// code, files still being checked), while work that has its key goes on: a big job is mostly left alone, and a Mac
+    /// left alone locks its screen. A screen lock first clears what FileKey has shown since it started, the Logs window
+    /// and the progress window's report, since both name files. It keeps the notes about what sleep or an earlier lock
+    /// stopped, which name none (a lid closed in the middle of a job sleeps first, then locks), and then says what this
+    /// lock stopped, if anything. `test` marks the stand-ins test builds use for the system's notices, in the log event
+    /// only.
     private func systemStop(_ reason: StopReason, test: Bool) {
         // A recovery code on screen or on the clipboard goes first, as an unattended Mac's would.
         let by = "\(test ? "test-" : "")\(reason.rawValue)"
@@ -856,17 +858,25 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Stop everything: close the open passkey sheet, drop the requests waiting for theirs, and stop work at
-    /// its next chunk (its partial output is removed). There is no key to forget: each request's key goes
-    /// when its work ends. Nothing requested before this runs.
+    /// its next chunk (its partial output is removed), except that a screen lock leaves work already under way to go
+    /// on. There is no key to forget: each request's key goes when its work ends. Nothing else requested before this
+    /// runs.
     private func stopAll(_ reason: StopReason, test: Bool = false) {
         generation += 1
         lastStop = reason
         var working = 0
+        var goingOn = 0
         var checking = 0
         var waiting = 0
         var waitingForCode = 0
         for job in jobs.values where !job.cancel.isCancelled {
-            if job.state == .working { working += 1 }
+            if job.state == .working {
+                if reason == .screen {
+                    goingOn += 1
+                    continue
+                }
+                working += 1
+            }
             if job.state == .checking { checking += 1 }
             if job.state == .waitingForKey {
                 if job.keySource == .recoveryCode { waitingForCode += 1 } else { waiting += 1 }
@@ -887,7 +897,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         backupPanel?.cancel(nil)
         backupWindow.close(by: by)
         event("stop by=\(by) jobs=\(working) waiting=\(waiting)\(waitingForCode > 0 ? " recovery=\(waitingForCode)" : "")"
-            + (checking > 0 ? " checking=\(checking)" : ""))
+            + (checking > 0 ? " checking=\(checking)" : "") + (goingOn > 0 ? " going-on=\(goingOn)" : ""))
         guard working + checking + waiting + waitingForCode > 0 else { return }
         // One still checking its files is in progress too, as far as the person can tell.
         let line = Wording.stopLine(reason, inProgress: working + checking, waiting: waiting, waitingForCode: waitingForCode)
@@ -2656,7 +2666,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var locked: [String] = []
         defer { if job.createdPasskey != nil { setupFinished(job, wanted: urls, locked: locked, failure: nil) } }
         for (i, url) in work.enumerated() {
-            guard current() else { break }
+            guard !flag.isCancelled else { break }
             let name = display(url)
             meter.start(name, index: i + 1, count: work.count)
             #if FILEKEY_TEST_HOOKS
@@ -2686,21 +2696,25 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }.value
             let secs = String(format: "%.1fs", Date().timeIntervalSince(started))
-            // A screen lock while this file was being saved (it stops the request) cleared every name FileKey had
-            // shown, so what became of the file is told without its name, in lines a later lock keeps too.
+            // A screen lock since the request began cleared every name FileKey had shown, so what became of the file is
+            // told without its name, in lines a later lock keeps too.
             let named = locks == screenLocks
             switch result {
             case .success(let outcome) where outcome.recovery != nil:
                 // A recovery file: nothing was written, and its code shows in a window, unless the request was
-                // stopped meanwhile (a stop, sleep, a screen lock), which then never puts the code up.
+                // stopped meanwhile, or the screen locked, which then never puts the code up.
                 let contents = outcome.recovery!
-                if current(), named {
+                if flag.isCancelled {
+                    say("A recovery file was opened just as FileKey stopped, so its code isn't shown.")
+                } else if named {
                     say("\(name) is a recovery file. It holds the recovery code for passkey code \(contents.identity.fingerprint.display).")
                     showRecoveryFile(contents)
                 } else {
-                    say("A recovery file was opened just as FileKey stopped, so its code isn't shown.")
+                    let line = "A recovery file's code wasn't shown, since the screen locked. Decrypt the file again to see it."
+                    say(line)
+                    reportLines([line], keep: true)
                 }
-                event("done mode=unlock recovery-file=\(current() && named ? "shown" : "dropped")")
+                event("done mode=unlock recovery-file=\(named && !flag.isCancelled ? "shown" : "dropped")")
             case .success(let outcome):
                 let out = outcome.out, quarantined = outcome.quarantined
                 // FileKey checks for a stop right up to the moment the finished file is renamed into place; one
@@ -2712,10 +2726,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if named {
                     say("\(done) \(name) → \(FileOps.displayName(out)) (\(secs))\(flag.isCancelled ? " (finished anyway, since it was almost done)" : "")")
                     if flag.isCancelled { reportLines(["\(done) \(name) anyway, since it was almost done."]) }
-                } else {
-                    let line = "\(done) a file anyway, since it was almost done when the screen locked."
+                } else if flag.isCancelled {
+                    let line = "\(done) a file anyway, since it was almost done."
                     say(line)
                     reportLines([line], keep: true)
+                } else {
+                    say("\(done) a file (\(secs))")
                 }
                 if let (held, reason) = outcome.zipReason {
                     let line = named
@@ -2792,7 +2808,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sorted { $0.workingSince! < $1.workingSince! }
         var rows: [ProgressWindow.Row] = []
         for job in working {
-            rows.append(job.nameless ? .init(text: "Stopping…", fraction: nil) : progressRow(job.progress.snapshot, mode: job.mode))
+            // Stopped and nameless, a row still up while its stop finishes (a slow disk can keep a read or write going)
+            // has nothing more to say.
+            rows.append(job.nameless && job.cancel.isCancelled ? .init(text: "Stopping…", fraction: nil)
+                : Wording.progressRow(job.progress.snapshot, mode: job.mode, named: !job.nameless))
             if !job.progressShown {
                 job.progressShown = true
                 event("progress-shown mode=\(job.mode.rawValue)")
@@ -2828,7 +2847,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // What the windows say is worked out in Wording (Wording.swift), where the unit tests check it.
-    private func progressRow(_ s: WorkProgress.Snapshot, mode: Mode) -> ProgressWindow.Row { Wording.progressRow(s, mode: mode) }
     private func display(_ url: URL) -> String { Wording.display(url) }
     private func names(_ urls: [URL]) -> String { Wording.names(urls) }
     private func refusal(_ error: Error, _ url: URL) -> String { Wording.refusal(error, url) }

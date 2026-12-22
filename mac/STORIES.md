@@ -416,7 +416,7 @@ As someone who locks the same file twice at the same moment, I can get two whole
 ## Locking: Stopping a lock
 
 ### LK-45 Stop a lock partway
-As someone who stops a lock (Stop, sleep, a screen lock or Quit), I can count on it stopping soon and leaving nothing so that a stop means nothing was saved.
+As someone who stops a lock (Stop, sleep or Quit), I can count on it stopping soon and leaving nothing so that a stop means nothing was saved.
 - Accept: A stop while a file is encrypted takes effect at the next 64 KiB chunk.
 - Accept: A stop after the last chunk, before the locked copy is renamed into place, still stops it.
 - Accept: Nothing is left beside the file, and the key is freed.
@@ -428,8 +428,8 @@ As someone who stops a lock (Stop, sleep, a screen lock or Quit), I can count on
 As someone who stops a lock just as the locked copy is renamed into place, I can see that it finished anyway so that I'm not surprised to find it.
 - Accept: The locked copy stays, whole, and the next item in the request never starts.
 - Accept: The progress window says "Encrypted <name> anyway, since it was almost done."; the Logs line adds "(finished anyway, since it was almost done)".
-- Accept: After a screen lock, it says so without the file's name: "Encrypted a file anyway, since it was almost done when the screen locked."
-- Tests: services: "a Stop just after a file is renamed into place: it stays, whole, the next file never starts, and the progress window says it finished anyway" | services: "...and a screen lock then: the same, said without the file's name (in the report, after the note about what the lock stopped, and in the Logs window)"
+- Accept: Once the screen has locked, it says so without the file's name: "Encrypted a file anyway, since it was almost done."
+- Tests: services: "a Stop just after a file is renamed into place: it stays, whole, the next file never starts, and the progress window says it finished anyway" | services: "...and once the screen has locked: the same, said without the file's name in the progress window and the Logs window"
 - Gaps: none
 
 ### LK-47 Stop while a folder is listed or zipped
@@ -449,11 +449,11 @@ As someone who stops a request while FileKey is still checking its items, I can 
 - Gaps: The 256-item step while a folder is looked through before the sheet isn't tested (the listing stop is tried only during the lock). Test idea: Stop during a slowed check of a big folder.
 
 ### LK-49 A screen lock or sleep during a lock
-As someone who locks the screen, or lets the Mac sleep, during a lock, I can count on the lock stopping and the window saying why so that nothing goes on with my files while I'm away.
-- Accept: The lock stops: no output, nothing left beside the file, and the key is freed.
-- Accept: The progress window says "The screen locked, so FileKey stopped 1 job in progress." (or "The Mac went to sleep, so FileKey stopped ..."), with OK.
-- Accept: A screen lock clears the Logs window down to that note, keeping one about what sleep stopped just before.
-- Tests: services: "a screen lock during a lock stops it (no output, nothing left beside the file, key freed) and clears the Logs window down to the note about what it stopped, which the progress window shows with OK" | services: "sleep and then a screen lock (a lid closed mid-job): the lock clears the logs but keeps the note about what sleep stopped" | checklist: 12
+As someone who leaves a big lock running, I can count on it going on when the screen locks, and on being told when sleep stopped it, so that it's done when I'm back, or I know to start it again.
+- Accept: A screen lock leaves the lock going: the locked copy appears, whole, and the key is freed once it's done.
+- Accept: From the screen lock on, nothing names the file: its row says "Encrypting a file: 1.2 GB of 4 GB", and the Logs window, cleared, "Encrypted a file (12.3s)" once it's done.
+- Accept: Sleep stops the lock: no output, nothing left beside the file, and the key is freed. The progress window says "The Mac went to sleep, so FileKey stopped 1 job in progress.", with OK, and a screen lock just after keeps that note.
+- Tests: services: "a screen lock during a lock leaves it going: the locked copy appears, whole, and the key is freed" | services: "...and names nothing from then on: its row says only that a file is being encrypted, and the Logs window, cleared, that one was" | services: "sleep and then a screen lock (a lid closed mid-job): the lock clears the logs but keeps the note about what sleep stopped" | checklist: 12 | unit
 - Gaps: The suite uses the test build's stand-ins for the system's sleep and screen-lock notices; a real screen lock is checklist 12 only. Test idea: none beyond check 12.
 
 ### LK-50 "Stopping…" while stopped work finishes
@@ -1054,7 +1054,7 @@ As someone who unlocks on a FAT disk or a network share, I can get the copy ther
 
 ### UL-57 Stop partway through leaves nothing
 As someone who stops an unlock partway, I can count on nothing being left so that no half-unlocked file or folder is lying around.
-- Accept: a stop (Stop, sleep or a screen lock) partway through decrypting a file stops it at its next chunk, and no plaintext appears; one just before the copy would appear still stops it.
+- Accept: a stop (Stop or sleep) partway through decrypting a file stops it at its next chunk, and no plaintext appears; one just before the copy would appear still stops it.
 - Accept: a stop during a copy onto another disk leaves nothing, and both temp folders are removed.
 - Accept: Stop while a folder is unpacked stops it after the file it's on (inside a big file, at its next MiB): no folder appears, the temp folder is removed, and the key is freed; a stop just before the folder would appear still leaves nothing.
 - Tests: interop: "locking FileKey partway through decrypting a file stops it at its next chunk (" | interop: "...the same for an unlock: no plaintext appears" | interop: "locking FileKey during that copy stops it: no plaintext appears, both temp folders removed" | services: "Stop while a folder is unpacked stops it after the file it's on: no folder appears, temp folder removed, key freed" | interop: "locking FileKey while a folder is unpacked stops it after the file it's on: nothing appears" | interop: "...and partway through unpacking a folder's one big file, at its next MiB (" | interop: "...and just before the finished folder would appear: still nothing" | services: "Stop during a file's unlock stops it at the next chunk" | interop: "...and locking FileKey while its placeholder is being made stops a file's unlock, a folder's, and a lock: the placeholder goes, nothing is left" | unit
@@ -1063,16 +1063,17 @@ As someone who stops an unlock partway, I can count on nothing being left so tha
 ### UL-58 A stop that comes too late
 As someone who presses Stop just as an unlock finishes, I can be told it finished anyway so that I'm not surprised to find the copy.
 - Accept: a stop that comes once the copy is renamed into place is too late: the copy stays, whole, the next file never starts, and the progress window says "Decrypted x.filekey anyway, since it was almost done."
-- Accept: after a screen lock it says "Decrypted a file anyway, since it was almost done when the screen locked.", naming no file.
-- Tests: services: "a Stop just after an unlocked file is renamed into place" | services: "...and an unlock the same, after a Stop or a screen lock"
+- Accept: once the screen has locked it says "Decrypted a file anyway, since it was almost done.", naming no file.
+- Tests: services: "a Stop just after an unlocked file is renamed into place" | services: "...and an unlock the same, once the screen has locked too"
 - Gaps: None.
 
 ### UL-59 Screen lock, sleep or Quit during an unlock
-As someone who locks the screen, closes the lid or quits while an unlock runs, I can count on it stopping with nothing left so that no plaintext waits on a locked Mac.
-- Accept: a screen lock or sleep stops an unlock at its next chunk and writes nothing, and the progress window says "The screen locked, so FileKey stopped 1 job in progress." (or "The Mac went to sleep, so FileKey stopped 1 job in progress."), with OK.
+As someone who leaves a big unlock running, I can count on it going on when only the screen locks, and on nothing being left when the lid closes or I quit, so that it's done when I'm back, or never half done.
+- Accept: a screen lock leaves an unlock going: its copy comes out whole, and nothing names it from then on (its row says "Decrypting a file: 1.2 GB of 4 GB").
+- Accept: sleep stops an unlock at its next chunk and writes nothing, and the progress window says "The Mac went to sleep, so FileKey stopped 1 job in progress.", with OK.
 - Accept: a screen lock also clears whatever names files: the Logs window, but for the line saying what it stopped, and any report nobody has seen, with its badge and Dock icon.
 - Accept: Quit stops the unlock and waits up to 5 seconds for what it wrote to be removed, then quits; anything still left is removed at the next launch.
-- Tests: services: "a screen lock clears what nobody has seen yet: the report naming the file goes, and its badge and Dock icon with it, and the Logs window is empty" | services: "...and a screen lock during a file's unlock" | services: "...and sleep during a file's unlock" | services: "Quit during a file's unlock stops it" | services: "Quit while stopped work can't finish in time waits 5 seconds, then quits anyway: what it wrote is left in its recorded temp folder, and nothing is published" | services: "...and the next launch removes it"
+- Tests: unit | services: "a screen lock clears what nobody has seen yet: the report naming the file goes, and its badge and Dock icon with it, and the Logs window is empty" | services: "...while a screen lock during a file's unlock leaves it going" | services: "...and sleep during a file's unlock" | services: "Quit during a file's unlock stops it" | services: "Quit while stopped work can't finish in time waits 5 seconds, then quits anyway: what it wrote is left in its recorded temp folder, and nothing is published" | services: "...and the next launch removes it"
 - Gaps: Only the test build's stand-ins for the system's sleep and screen lock notices are tested (a real screen lock is checklist 12, during a lock).
 
 ### UL-60 A crash leaves no plaintext once FileKey starts again
@@ -1425,8 +1426,8 @@ As someone who is writing to FileKey about a problem, I can press Copy All so th
 ### AP-40 A screen lock clears the log
 As someone who locks the screen, I can trust FileKey's windows to forget my file names so that whoever comes to my Mac can't read them.
 - Accept: A screen lock empties the Logs window and the progress window's report, including a report nobody had seen, with its badge and Dock icon.
-- Accept: Only the notes about what the lock (or sleep just before it) stopped stay, and they name no file, such as "The screen locked, so FileKey stopped 1 job in progress."
-- Tests: services: "a screen lock clears what nobody has seen yet: the report naming the file goes, and its badge and Dock icon with it, and the Logs window is empty" | services: "a screen lock during a lock stops it (no output, nothing left beside the file, key freed) and clears the Logs window down to the note about what it stopped, which the progress window shows with OK" | services: "sleep and then a screen lock (a lid closed mid-job): the lock clears the logs but keeps the note about what sleep stopped" | checklist: 12
+- Accept: Only the notes about what the lock (or sleep just before it) stopped stay, and they name no file, such as "The screen locked, so FileKey stopped 1 job waiting for your passkey." What's said from then on about work still going names none either.
+- Tests: services: "a screen lock clears what nobody has seen yet: the report naming the file goes, and its badge and Dock icon with it, and the Logs window is empty" | services: "...and names nothing from then on: its row says only that a file is being encrypted, and the Logs window, cleared, that one was" | services: "sleep and then a screen lock (a lid closed mid-job): the lock clears the logs but keeps the note about what sleep stopped" | checklist: 12
 - Gaps: The services checks send the test build's stand-in, not macOS's own notice, and checklist 12 wants a run on the current build (README).
 
 ## The app: The welcome window
@@ -1644,20 +1645,23 @@ As someone who puts the Mac to sleep mid-job, I can find out what was stopped so
 - Tests: services: "sleep and then a screen lock (a lid closed mid-job): the lock clears the logs but keeps the note about what sleep stopped" | services: "...and until then macOS was told not to put the Mac to sleep when it's left alone, in words that name no file" | unit
 - Gaps: Only the test build's stand-in is sent, never macOS's own sleep notice (README), and the app's line isn't read back; its words are pinned by Tests/Unit's G-25 checks (Wording.stopLine), which aren't tagged AP-57 yet; a by-hand sleep in the checklist would cover the real notice.
 
-### AP-58 A screen lock stops everything and says so
-As someone who locks the screen mid-job, I can find out what was stopped so that I know nothing half-done was kept.
-- Accept: A screen lock stops everything as Stop does, closing the open sheet and the setup window, and no locked file appears.
-- Accept: The progress window then says "The screen locked, so FileKey stopped 1 job in progress.", with OK.
-- Tests: services: "a screen lock during a lock stops it (no output, nothing left beside the file, key freed) and clears the Logs window down to the note about what it stopped, which the progress window shows with OK" | services: "a screen lock closes the setup window and ends its request: nothing is written, and the progress window says what the lock stopped" | checklist: 12 | unit
-- Gaps: The services checks send the stand-in, not macOS's own screen lock notice, and checklist 12 wants a run on the current build (README).
+### AP-58 A screen lock stops what still needs me, and says so
+As someone who locks the screen with a request still waiting for me, I can find out that it was stopped so that I know to ask again.
+- Accept: A screen lock closes the open sheet, the setup window and the recovery code window, and ends every request that waits for a passkey or a code or is still checking its files; nothing is written for those.
+- Accept: The progress window then says "The screen locked, so FileKey stopped 1 job waiting for your passkey.", with OK (the counts can also be "in progress", for a request still checking its files, and "waiting for a recovery code").
+- Accept: Work that has its key already goes on (LK-49, UL-59), and isn't counted.
+- Tests: services: "...while a request at its passkey sheet then is stopped, and the progress window and the Logs window say so" | services: "a screen lock closes the setup window and ends its request: nothing is written, and the progress window says what the lock stopped" | services: "a screen lock while the passkey sheet is up closes it and writes nothing, and the progress window and the Logs window say it stopped a job waiting for the passkey" | unit
+- Gaps: The services checks send the stand-in, not macOS's own screen lock notice (README), and no request is caught still checking its files.
 
 ### AP-59 After a screen lock, nothing names a file
 As someone who locked the screen while work was finishing, I can trust what FileKey shows afterwards so that no file is named on screen.
-- Accept: A file that was almost done when the screen locked is reported, in both windows, as "Encrypted a file anyway, since it was almost done when the screen locked."
+- Accept: Work still going shows how far it has got without a name, such as "Encrypting a file (2 of 3): 1.2 GB of 4 GB", and each file done is "Encrypted a file (12.3s)" in the Logs window.
+- Accept: A file that was almost done when its work was stopped is reported then, in both windows, as "Encrypted a file anyway, since it was almost done."
 - Accept: A row still up while stopped work finishes says only "Stopping…".
+- Accept: A recovery file opened then never shows its code, and both windows say "A recovery file's code wasn't shown, since the screen locked. Decrypt the file again to see it."
 - Accept: A folder that came back as its zip, or a file its disk couldn't mark as downloaded, is reported then as "A folder came back as a zip because <reason>." or "That file's disk can't mark it as downloaded, so macOS won't warn before it's opened."
-- Tests: services: "...and a screen lock then: the same, said without the file's name (in the report, after the note about what the lock stopped, and in the Logs window)" | services: "a screen lock while stopped work is still finishing (held just before its rename): its row names nothing from then on, it goes once the work ends, and nothing is written"
-- Gaps: The nameless zip and quarantine lines aren't tried; the same held rename on an unlock with FKTestFailQuarantine set, then report_has for the line (needs the app).
+- Tests: unit | services: "...and names nothing from then on: its row says only that a file is being encrypted, and the Logs window, cleared, that one was" | services: "...and once the screen has locked: the same, said without the file's name in the progress window and the Logs window" | services: "a screen lock while stopped work is still finishing (held just before its rename): its row names nothing from then on, it goes once the work ends, and nothing is written"
+- Gaps: The nameless zip, quarantine and recovery file lines aren't tried; the same held rename on an unlock with FKTestFailQuarantine set, then report_has for the line (needs the app).
 
 ### AP-60 Quitting stops work and cleans up first
 As someone who quits FileKey mid-job, I can count on it to clean up before it goes so that no partial file is left.
