@@ -1,4 +1,4 @@
-# Only while FileKey for Windows and Linux is being made: runs one part of desktop.yml.
+# Only while FileKey for Windows and Linux is being made: tries one thing.
 name: try
 
 on:
@@ -18,24 +18,32 @@ defaults:
     working-directory: desktop
 
 jobs:
-  linux:
+  windows:
     strategy:
       fail-fast: false
       matrix:
-        system: ["ubuntu:22.04", "ubuntu:rolling", "debian:stable", "fedora:latest", "opensuse/tumbleweed", "archlinux:latest"]
-    runs-on: ubuntu-latest
+        include:
+          - { os: windows-latest, processor: x64 }
+          - { os: windows-11-arm, processor: arm64 }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
         with:
-          name: FileKey-for-Linux-x64
+          pattern: "{FileKey-for-Windows,windows-${{ matrix.processor }}}"
+          merge-multiple: true
           path: desktop/built
           run-id: 51096092653
           github-token: ${{ github.token }}
-      - run: |
-          cp ../.github/try/linux/packages.sh tests/ && cp ../.github/try/linux/{filekey.spec,install.sh} linux/
-          sudo apt-get update -qq && sudo apt-get install -yqq rpm
-          tar -xzf built/*.tar.gz -C built
-          ./linux/make-packages.sh built/new built/filekey-*/bin/filekey built/filekey-*/share/doc/filekey/licenses.txt
-      - run: docker run --rm -v "$PWD:/desktop:ro" "${{ matrix.system }}" /desktop/tests/packages.sh /desktop/built/new
+      - run: ./tests/photos.ps1 photos { ../.github/try/trial.ps1 }
+      - if: ${{ !cancelled() }}
+        name: Print the pictures
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($file in Get-ChildItem photos/*.png | Select-Object -First 170) {
+            $picture = [System.Drawing.Image]::FromFile($file.FullName)
+            $jpeg = [System.IO.MemoryStream]::new()
+            $picture.Save($jpeg, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            "PICTURE $($file.Directory.Name)-$($file.Name) " + [Convert]::ToBase64String($jpeg.ToArray())
+          }
