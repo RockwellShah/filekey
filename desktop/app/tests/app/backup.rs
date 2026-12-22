@@ -51,7 +51,14 @@ async fn done(t: &Test, main: &Key, backup: &Key) -> PathBuf {
     t.path("Safe").join(FILE)
 }
 
+/// What the person sees in the folder that they chose. On Windows, the file is there before it has its name, but hidden.
 fn safe(t: &Test) -> Vec<String> {
+    let mut names = everything_in_safe(t);
+    names.retain(|name| !name.starts_with("~filekey-"));
+    names
+}
+
+fn everything_in_safe(t: &Test) -> Vec<String> {
     let mut names: Vec<_> = fs::read_dir(t.path("Safe")).unwrap().map(|item| item.unwrap().file_name().into_string().unwrap()).collect();
     names.sort();
     names
@@ -372,7 +379,8 @@ pub async fn a_backup_key_has_to_answer_the_same_twice() {
     press(window, "Cancel");
     until("the window to go", || !t.app.backup.is_open()).await;
     // One that was there before isn't taken for a backup key after that.
-    assert!(!t.saved().is_backup_key(&key(9).id) && t.leaves_nothing() && safe(&t).is_empty());
+    assert!(!t.saved().is_backup_key(&key(9).id) && t.leaves_nothing());
+    until("the file to go", || everything_in_safe(&t).is_empty()).await;
 }
 
 pub async fn another_passkey_doesnt_pass_the_check() {
@@ -500,7 +508,8 @@ pub async fn a_stop_closes_it_and_saves_nothing() {
     t.prompt_after(1).await;
     t.app.pick(Pick::Stop);
     until("it to end", || !t.app.menus().working).await;
-    assert!(!t.app.backup.is_open() && !t.computer.asks() && safe(&t).is_empty() && t.leaves_nothing());
+    assert!(!t.app.backup.is_open() && !t.computer.asks() && t.leaves_nothing());
+    until("the file to go", || everything_in_safe(&t).is_empty()).await;
     t.logged("Set Up a Backup Key didn't use “Half done”. If it was saved, it isn't a backup key");
     // While a folder is chosen, the chooser closes too.
     t.app.pick(Pick::SetUpBackupKey);

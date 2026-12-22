@@ -2,6 +2,7 @@
 //! and shows the key's passkeys when it has several. What it says of the security key is what the Mac app's window for one says.
 
 use crate::computer::{Later, Prompt, Wanted};
+use crate::system::note;
 use crate::ui::PanelWindow;
 use crate::views::{Button, Choice, Panel, Screen};
 use crate::wording;
@@ -59,7 +60,7 @@ impl<T: Send> Prompter for Courier<T> {
     }
 
     fn log(&self, line: &str) {
-        super::note(&format!("passkey: {line}"));
+        note(&format!("passkey: {line}"));
     }
 }
 

@@ -26,10 +26,12 @@ FileKey asks for your passkey in a window of its own.";
 fn main() -> ExitCode {
     let mut arguments = env::args_os().skip(1).peekable();
     if arguments.peek().is_some_and(|first| first == "--version") {
+        system::use_terminal();
         println!("{}", updates::version_line());
         return ExitCode::SUCCESS;
     }
     let Some(errand) = Errand::read(arguments) else {
+        system::use_terminal();
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
@@ -46,7 +48,7 @@ fn main() -> ExitCode {
             system::exit(101);
         }
     }));
-    match run(errand, copy) {
+    match run(copy) {
         // Everything is put away by now but the windows and what still waits, which isn't made to be taken apart.
         Ok(()) => system::exit(0),
         Err(e) => {
@@ -56,7 +58,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(errand: Errand, mut copy: system::OnlyCopy) -> Result<(), PlatformError> {
+fn run(mut copy: system::OnlyCopy) -> Result<(), PlatformError> {
     slint::BackendSelector::new().select()?;
     slint::set_xdg_app_id(system::NAME)?;
     // It's for as long as FileKey runs, and other threads work with it.
@@ -111,12 +113,14 @@ fn run(errand: Errand, mut copy: system::OnlyCopy) -> Result<(), PlatformError> 
     tasks::start({
         let app = app.clone();
         async move {
+            if let Some(errand) = copy.next().await {
+                app.launch(errand, files.keeps_record());
+            }
             while let Some(errand) = copy.next().await {
                 app.take(errand);
             }
         }
     });
-    app.launch(errand, files.keeps_record());
     slint::run_event_loop_until_quit()?;
     desktop.close();
     Ok(())

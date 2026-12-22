@@ -4,7 +4,6 @@
 //! They run one after another on one event loop, as Slint has it. A name, or part of one, runs only those: `cargo test --test app name`.
 
 mod backup;
-#[cfg(target_os = "linux")]
 mod desktop;
 mod menu;
 #[cfg(target_os = "linux")]
@@ -20,8 +19,10 @@ mod wait;
 use filekey_app::app::{App, Request, Route, Times};
 use filekey_app::job::Mode;
 use filekey_app::settings::{Saved, Settings};
+use filekey_app::tasks;
 use filekey_app::views::Panel;
 use filekey_core::files::{CancelFlag, Files, Job, Switches};
+use filekey_core::format::Namespace;
 use filekey_core::{Error, Result};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, ElementRoot};
 use slint::platform::WindowEvent;
@@ -34,10 +35,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Command, ExitCode, Stdio};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::{Arc, Condvar, Mutex};
 use std::task::Poll;
 use std::time::{Duration, Instant};
+use tempfile::TempDir;
 use wait::until;
 
 type Scenario = Pin<Box<dyn Future<Output = ()>>>;
@@ -66,6 +68,22 @@ scenarios! {
         an_address_opens_with_what_the_person_uses,
         it_opens_at_login_by_an_entry_of_its_own,
         a_screen_reader_is_noticed,
+    }
+    desktop if "windows" {
+        files_are_chosen_in_windows_own_window,
+        a_chooser_closes_once_its_let_go,
+        the_computer_stays_awake_for_as_long_as_its_told,
+        sleep_waits_until_whats_being_written_is_gone,
+        a_screen_lock_is_told_of_once,
+        another_copy_hands_over_what_it_was_started_for,
+        files_that_are_opened_together_are_one_errand,
+        a_copy_thats_quitting_leaves_the_rest_to_the_next,
+        signing_out_quits,
+        a_file_is_shown_in_its_folder,
+        an_address_opens_with_what_the_person_uses,
+        it_opens_at_login_unless_windows_says_not_to,
+        a_screen_reader_is_noticed,
+        windows_open_in_the_middle_of_the_screen,
     }
     passkeys if "linux" {
         a_security_keys_pin_is_asked_for,
@@ -216,7 +234,11 @@ fn main() -> ExitCode {
                 continue;
             }
             let started = Instant::now();
-            let passed = passes(scenario()).await;
+            let passed = passes(Box::pin(async move {
+                scenario().await;
+                until("its FileKey to quit", || LAST.with_borrow(|folder| folder.strong_count() == 0)).await;
+            }))
+            .await;
             println!("{} {name} ({:.2}s)", if passed { "PASS" } else { "FAIL" }, started.elapsed().as_secs_f64());
             if !passed {
                 fails.borrow_mut().push(name);
@@ -249,7 +271,12 @@ pub struct Test {
     pub app: Rc<App>,
     pub computer: Rc<Stand>,
     pub gate: Arc<Gate>,
-    folder: tempfile::TempDir,
+    folder: Rc<TempDir>,
+}
+
+thread_local! {
+    /// The folder of the scenario that ended last, for as long as its FileKey takes to quit.
+    static LAST: RefCell<Weak<TempDir>> = RefCell::default();
 }
 
 /// How a scenario's FileKey differs from the usual one.
@@ -289,7 +316,7 @@ impl Setup {
     }
 
     pub fn start(self) -> Test {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = Rc::new(tempfile::tempdir().unwrap());
         for name in ["files", "settings", "ledger"] {
             fs::create_dir(folder.path().join(name)).unwrap();
         }
@@ -308,19 +335,30 @@ impl Setup {
 
 const CRASH: &str = "crash-in";
 
-/// Another FileKey, which is gone in the middle of a file.
+/// Another FileKey, which is gone while it takes a folder's files out. A single file would go with it.
 fn crash_in(folder: &Path) -> ! {
-    let crash = |moment: &str, _: &Path| if moment == "publish" { std::process::abort() } else { Ok(()) };
-    let switches = Switches { no_unnamed_files: true, checkpoint: Some(Box::new(crash)), ..Switches::default() };
+    let crash = |moment: &str, _: &Path| if moment == "unpack" { std::process::abort() } else { Ok(()) };
+    let switches = Switches { checkpoint: Some(Box::new(crash)), ..Switches::default() };
     let files = Files::with_switches(Some(folder.join("ledger")), switches);
+    let (identity, locked) = (stand::key(1).identity(), folder.join("files/photos.zip.filekey"));
     let mut job = Job { cancel: &CancelFlag::new(), progress: &mut |_| {} };
-    let _ = files.lock(&folder.join("files/report.txt"), &stand::key(1).identity(), &mut job);
+    let _ = files.decrypt(&locked, &[Namespace::filekey_app()], &mut |_| Ok(&identity), &mut job);
     unreachable!("it goes before it's done")
 }
 
 impl Drop for Test {
+    /// FileKey quits wherever the scenario left it, and only then its folder goes, since it may have something in there open.
     fn drop(&mut self) {
         self.gate.open();
+        LAST.set(Rc::downgrade(&self.folder));
+        let (app, folder) = (self.app.clone(), self.folder.clone());
+        tasks::start(async move {
+            app.quit();
+            while app.menus().working {
+                tasks::sleep(Duration::from_millis(1)).await;
+            }
+            drop(folder);
+        });
     }
 }
 
@@ -355,9 +393,11 @@ impl Test {
         names
     }
 
-    /// A FileKey that's gone in the middle of locking `report.txt`.
+    /// A FileKey that's gone in the middle of unlocking `photos.zip.filekey`.
     pub fn crash(&self) {
-        self.file("report.txt", "Hello");
+        self.file("photos/one.jpg", "Hello");
+        lock(&self.path("photos"), &stand::key(1));
+        fs::remove_dir_all(self.path("photos")).unwrap();
         let crash = Command::new(std::env::current_exe().unwrap()).arg(CRASH).arg(self.folder.path()).stderr(Stdio::null()).status();
         assert!(!crash.unwrap().success());
     }

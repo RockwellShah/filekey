@@ -17,6 +17,7 @@ pub use updates::{UpdateChoice, UpdateScreen, Updates};
 
 use crate::system;
 use crate::ui::{Look, Press};
+use slint::platform::WindowEvent;
 use slint::winit_030::{WinitWindowAccessor, winit::window::UserAttentionType};
 use slint::{ComponentHandle, Global, ModelRc, Timer, VecModel};
 use std::cell::RefCell;
@@ -123,13 +124,22 @@ where
     window.global::<Look>().set_mono(system::MONOSPACE.into());
 }
 
-/// Show a window: in the middle of the screen in use if it was closed, and in front of the other programs' windows. Where a program
-/// may not put itself there (on Wayland, or on Windows while the person types elsewhere), its button in the taskbar asks for
-/// attention instead.
-fn show<W: ComponentHandle + 'static>(window: &W, was_open: bool, width: f32, height: f32) {
-    if !was_open && let Some(at) = system::middle_of_screen(width, height) {
-        window.window().set_position(at);
+/// Show a window in front: in the middle of the screen in use, if it was closed. `size` is asked once what's in it is laid out.
+fn show<W: ComponentHandle + 'static>(window: &W, was_open: bool, size: impl FnOnce(&W) -> (f32, f32)) {
+    if !was_open {
+        // The pointer isn't on a closed window anyway. Being told so makes it lay out what's in it now.
+        window.window().dispatch_event(WindowEvent::PointerExited);
+        let (width, height) = size(window);
+        if let Some(at) = system::middle_of_screen(width, height) {
+            window.window().set_position(at);
+        }
     }
+    bring_forward(window);
+}
+
+/// Bring a window in front of the other programs'. Where a program may not put itself there (on Wayland, or on Windows while the
+/// person types elsewhere), its button in the taskbar asks for attention instead.
+fn bring_forward<W: ComponentHandle + 'static>(window: &W) {
     let _ = window.show();
     let weak = window.as_weak();
     let forward = async move {

@@ -1,15 +1,15 @@
 //! What a Linux desktop does for FileKey, with stand-ins for its services on a bus of the tests' own.
 
+use super::{Chosen, Stops};
 use crate::wait::{a_moment, until};
 use filekey_app::app::{Request, Route};
-use filekey_app::computer::{Chooser, Choosing, Computer, Later};
+use filekey_app::computer::{Choosing, Computer};
 use filekey_app::errand::Errand;
 use filekey_app::job::Mode;
 use filekey_app::system::{self, Desktop, OnlyCopy, claim};
 use filekey_app::tasks;
 use filekey_app::wording::StopReason;
-use filekey_core::Result;
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::future::poll_fn;
@@ -24,7 +24,6 @@ use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 use std::{env, fs};
-use tokio::sync::oneshot;
 use zbus::Connection;
 use zbus::connection::Builder;
 use zbus::message::Header;
@@ -179,9 +178,10 @@ impl<T> Heard<T> {
     }
 }
 
-/// The one copy.
+/// The one copy, with what it was started for taken.
 async fn this_copy() -> OnlyCopy {
-    let copy = claim(&Errand::Open).expect("no other copy");
+    let mut copy = claim(&Errand::Open).expect("no other copy");
+    assert_eq!(copy.next().await, Some(Errand::Open));
     let bus = copy.bus.clone().unwrap();
     let names = zbus::fdo::DBusProxy::new(&bus).await.unwrap();
     let ends = Instant::now() + Duration::from_secs(20);
@@ -260,36 +260,6 @@ impl Asked {
     }
 }
 
-type Paths = Result<Vec<PathBuf>>;
-
-/// A chooser that's up, and what was chosen in it once something was.
-struct Chosen {
-    chooser: Rc<RefCell<Option<Later<Paths>>>>,
-    paths: Rc<RefCell<Option<Paths>>>,
-}
-
-impl Chosen {
-    fn new(desktop: &Desktop, what: Choosing, start: Option<&str>) -> Self {
-        let chooser = Chooser { title: "Choose files", button: "Take", what, start: start.map(PathBuf::from), over: None };
-        let chosen = Self { chooser: Rc::new(RefCell::new(Some(desktop.choose(chooser)))), paths: Rc::default() };
-        let (chooser, paths) = (chosen.chooser.clone(), chosen.paths.clone());
-        tasks::start(poll_fn(move |context| {
-            let Some(answer) = chooser.borrow_mut().as_mut().map(|chooser| chooser.as_mut().poll(context)) else { return Poll::Ready(()) };
-            answer.map(|answer| *paths.borrow_mut() = Some(answer))
-        }));
-        chosen
-    }
-
-    async fn paths(self) -> Paths {
-        until("the chooser's answer", || self.paths.borrow().is_some()).await;
-        self.paths.take().unwrap()
-    }
-
-    fn let_go(self) {
-        self.chooser.take();
-    }
-}
-
 pub async fn files_are_chosen_in_the_desktops_own_window() {
     let (copy, portal) = (this_copy().await, Portal::default());
     let desktop = Desktop::new(&copy);
@@ -310,7 +280,7 @@ pub async fn files_are_chosen_in_the_desktops_own_window() {
         (Choosing::LockedFiles, true, false),
         (Choosing::LockedFile, false, false),
     ] {
-        let chosen = Chosen::new(&desktop, what, Some("/home/me/Documents"));
+        let chosen = Chosen::new(&desktop, what, Some(Path::new("/home/me/Documents")));
         let asked = portal.asked.next("a chooser").await;
         assert_eq!((asked.option("multiple"), asked.option("directory")), (Some(multiple), Some(directory)), "{what:?}");
         // It's bytes, and ends with a zero.
@@ -456,37 +426,6 @@ struct LoginSession;
 #[zbus::interface(name = "org.freedesktop.login1.Session")]
 impl LoginSession {}
 
-/// What FileKey was told to stop for, and how its last stop ends.
-#[derive(Clone, Default)]
-struct Stops {
-    reasons: Rc<RefCell<Vec<StopReason>>>,
-    over: Rc<Cell<Option<oneshot::Sender<()>>>>,
-}
-
-impl Stops {
-    fn watch(desktop: &Desktop) -> Self {
-        let stops = Self::default();
-        let told = stops.clone();
-        desktop.watch(Rc::new(move |reason| {
-            told.reasons.borrow_mut().push(reason);
-            let (over, waits) = oneshot::channel();
-            told.over.set(Some(over));
-            Box::pin(async move { drop(waits.await) })
-        }));
-        stops
-    }
-
-    async fn next(&self) -> StopReason {
-        until("FileKey to be stopped", || !self.reasons.borrow().is_empty()).await;
-        self.reasons.borrow_mut().remove(0)
-    }
-
-    async fn has_none(&self) {
-        a_moment().await;
-        assert!(self.reasons.borrow().is_empty());
-    }
-}
-
 async fn login() -> (Program, Login) {
     let login = Login::default();
     let program = Program::new(LOGIN, LOGIN_PATH, login.clone()).await.and(SESSION_PATH, LoginSession).await;
@@ -586,7 +525,7 @@ pub async fn another_copy_hands_over_what_it_was_started_for() {
     copy.name().release();
     a_moment().await;
     assert!(claim(&Errand::Quit).is_none());
-    assert_eq!(next.next().await, Some(Errand::Quit));
+    assert_eq!((next.next().await, next.next().await), (Some(Errand::Open), Some(Errand::Quit)));
     let mut more = Box::pin(copy.next());
     assert!(poll_fn(|context| Poll::Ready(more.as_mut().poll(context).is_pending())).await);
     next.name().release();

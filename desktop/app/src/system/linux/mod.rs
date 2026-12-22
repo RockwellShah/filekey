@@ -15,11 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{env, fs};
 
-/// For whoever looks into what went wrong: it goes to the session's log (`journalctl --user`). It never has a file's name in it, or
-/// anything of a passkey's.
-pub fn note(line: &str) {
-    eprintln!("FileKey: {line}");
-}
+/// Answer in the terminal that FileKey was started in, as it does here anyway.
+pub fn use_terminal() {}
 
 /// End FileKey here and now, with nothing more of it run: what still waits in its windows and tasks can wait for each other when it's
 /// taken apart, and then FileKey would never be gone.

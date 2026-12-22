@@ -2,6 +2,7 @@
 //! the computer goes to sleep or the screen locks. Each desktop has some of it its own way.
 
 use crate::computer::{Chooser, Choosing};
+use crate::system::{Stop, note, on_lock};
 use crate::tasks;
 use crate::wording::StopReason;
 use filekey_core::{Error, Result};
@@ -12,7 +13,6 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
 use zbus::export::ordered_stream::OrderedStreamExt;
 use zbus::zvariant::{OwnedFd, OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, Proxy};
@@ -48,7 +48,7 @@ impl Drop for Open {
 /// The desktop's own file chooser.
 pub async fn choose(bus: Connection, chooser: Chooser) -> Result<Vec<PathBuf>> {
     let failed = |e: zbus::Error| {
-        super::note(&format!("chooser: {e}"));
+        note(&format!("chooser: {e}"));
         let why = "this desktop has no file chooser that FileKey can use. Installing xdg-desktop-portal-gtk adds one";
         Error::new("no_chooser", why)
     };
@@ -184,26 +184,13 @@ impl Drop for KeptAwake {
 
 // Screen locks and sleep
 
-/// Told of each, and gives what the computer's sleep should wait for.
-pub type Stop = Rc<dyn Fn(StopReason) -> crate::computer::Later<()>>;
-
 /// Say when the computer goes to sleep, and when the screen locks.
 pub fn watch(session: Option<Connection>, stop: Stop) {
-    let last = Rc::new(Cell::new(None::<Instant>));
-    let locked = Rc::new({
-        let stop = stop.clone();
-        move || {
-            // One lock can be told of in several ways.
-            let now = Instant::now();
-            if last.replace(Some(now)).is_none_or(|last| now - last > Duration::from_secs(5)) {
-                tasks::start(stop(StopReason::Screen));
-            }
-        }
-    });
+    let locked = Rc::new(on_lock(stop.clone()));
     tasks::start({
         let locked = locked.clone();
         async move {
-            let Ok(system) = Connection::system().await else { return super::note("no system bus") };
+            let Ok(system) = Connection::system().await else { return note("no system bus") };
             tasks::start(said(watch_sleep(system.clone(), stop), "sleep"));
             tasks::start(said(watch_lock(system, locked), "screen lock"));
         }
@@ -217,7 +204,7 @@ pub fn watch(session: Option<Connection>, stop: Stop) {
 
 async fn said(watch: impl Future<Output = zbus::Result<()>>, what: &str) {
     if let Err(e) = watch.await {
-        super::note(&format!("{what}: {e}"));
+        note(&format!("{what}: {e}"));
     }
 }
 

@@ -1,6 +1,6 @@
 //! What Check for Updates found.
 
-use super::{Button, Buttons, Role, Told, prepare, show};
+use super::{Button, Buttons, Role, Told, bring_forward, prepare, show};
 use crate::ui::UpdatesWindow;
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
@@ -87,13 +87,13 @@ impl Updates {
         w.set_cancels(buttons.index(Role::Cancel));
         *self.buttons.borrow_mut() = buttons;
         let was_open = self.is_open.replace(true);
-        show(w, was_open, w.get_wide(), w.get_tall());
+        show(w, was_open, |w| (w.get_wide(), w.get_tall()));
         w.invoke_focus_keys();
     }
 
     pub fn bring_forward(&self) {
         if self.is_open() {
-            show(&self.window, true, 0.0, 0.0);
+            bring_forward(&self.window);
         }
     }
 

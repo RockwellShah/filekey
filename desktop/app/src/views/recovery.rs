@@ -4,7 +4,7 @@
 //! disk and not in the Logs window), keeps these windows out of screenshots and screen sharing as far as the system allows, and
 //! empties them when they close.
 
-use super::{Button, Buttons, Role, Told, prepare, show};
+use super::{Button, Buttons, Role, Told, bring_forward, prepare, show};
 use crate::ui::{RecoveryCodeWindow, RecoveryEntryWindow, Tone};
 use crate::wording::{self, Status, Trial};
 use crate::{system, tasks};
@@ -137,14 +137,14 @@ impl RecoveryCode {
             was_open
         };
         self.render();
-        show(&self.window, was_open, self.window.get_wide(), self.window.get_tall());
+        show(&self.window, was_open, |w| (w.get_wide(), w.get_tall()));
         keep_private(self.window.window());
         self.window.invoke_focus_keys();
     }
 
     pub fn bring_forward(&self) {
         if self.is_open() {
-            show(&self.window, true, 0.0, 0.0);
+            bring_forward(&self.window);
         }
     }
 
@@ -318,7 +318,7 @@ impl RecoveryEntry {
         w.set_code("".into());
         w.set_readable(system::has_screen_reader());
         self.evaluate();
-        show(w, false, w.get_wide(), w.get_tall());
+        show(w, false, |w| (w.get_wide(), w.get_tall()));
         keep_private(w.window());
         self.keep_selection_private();
         w.invoke_focus_box();
@@ -327,7 +327,7 @@ impl RecoveryEntry {
 
     pub fn bring_forward(&self) {
         if self.is_open() {
-            show(&self.window, true, 0.0, 0.0);
+            bring_forward(&self.window);
         }
     }
 

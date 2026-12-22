@@ -1,6 +1,7 @@
 //! Check for Updates: only when the person chooses it, never on its own. One request for a small file on filekey.app, sent with
 //! nothing but a plain user agent, which says what the newest FileKey is.
 
+use crate::tasks;
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -69,6 +70,11 @@ impl Failure {
             Self::Http(status) => format!("filekey.app answered with an error ({status}). Try again later."),
         }
     }
+}
+
+/// Ask filekey.app for the newest version, while everything else goes on.
+pub async fn find() -> Found {
+    tasks::background(|| Ok(check())).await.unwrap_or(Found::Failed(Failure::Unreachable))
 }
 
 /// Ask filekey.app for the newest version. It blocks for 15 seconds at most.

@@ -136,7 +136,7 @@ impl Progress {
             self.window.set_tallest((tallest - 220.0).max(120.0));
         }
         let was_open = self.is_open.replace(true);
-        show(&self.window, was_open, self.window.get_wide(), self.window.get_tall());
+        show(&self.window, was_open, |w| (w.get_wide(), w.get_tall()));
         self.window.invoke_focus_keys();
     }
 

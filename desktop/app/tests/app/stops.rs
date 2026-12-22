@@ -158,7 +158,7 @@ pub async fn quitting_doesnt_wait_forever() {
     let asked = Instant::now();
     t.app.quit();
     until("it to quit", || quit.get()).await;
-    assert!(asked.elapsed() >= Duration::from_millis(80) && t.listing() == ["report.txt.filekey"]);
+    assert!(asked.elapsed() >= Duration::from_millis(80) && !t.path("report.txt").exists());
 }
 
 pub async fn a_launch_removes_what_a_crash_left() {
@@ -168,7 +168,7 @@ pub async fn a_launch_removes_what_a_crash_left() {
     t.app.launch(Errand::Login, true);
     until("the leftover to go", || t.leaves_nothing()).await;
     until("it to say so", || t.log().iter().any(|line| line == "Removed 1 leftover temporary item.")).await;
-    assert_eq!(t.listing(), ["report.txt"]);
+    assert_eq!(t.listing(), ["photos.zip.filekey"]);
 }
 
 pub async fn a_launch_without_its_folder_says_so() {

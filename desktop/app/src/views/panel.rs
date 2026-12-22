@@ -1,7 +1,7 @@
 //! One thing at a time: a headline, a few words, and the buttons that answer it. The setup, backup key, welcome and passkey windows
 //! are each one of these.
 
-use super::{Button, Buttons, Role, Told, prepare, show};
+use super::{Button, Buttons, Role, Told, bring_forward, prepare, show};
 use crate::ui::{PanelRow, PanelWindow, Symbol};
 use slint::winit_030::{WinitWindowAccessor, winit::window::WindowButtons};
 use slint::{CloseRequestResponse, ComponentHandle, Image, ModelRc, SharedString, VecModel};
@@ -168,7 +168,7 @@ impl Panel {
             (std::mem::replace(&mut now.is_open, true), std::mem::replace(&mut now.state, screen.state) != screen.state)
         };
         if forward || !was_open {
-            show(&self.window, was_open, self.window.get_wide(), self.window.get_tall());
+            show(&self.window, was_open, |w| (w.get_wide(), w.get_tall()));
         }
         // While it waits, its close button is off too, where a program can say so.
         self.window.window().with_winit_window(|window| {
@@ -217,7 +217,7 @@ impl Panel {
 
     pub fn bring_forward(&self) {
         if self.is_open() {
-            show(&self.window, true, 0.0, 0.0);
+            bring_forward(&self.window);
         }
     }
 

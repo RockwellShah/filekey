@@ -1,7 +1,9 @@
 //! Waiting without holding up the windows: everything that shows runs on the event loop, and anything slow on a thread of its own.
 
 use filekey_core::{Error, Result};
-use std::future::Future;
+use std::future::{Future, poll_fn};
+use std::pin::pin;
+use std::task::Poll;
 use std::thread;
 use std::time::Duration;
 use tokio::sync::oneshot;
@@ -18,6 +20,16 @@ pub async fn sleep(time: Duration) {
         let _ = done.send(());
     });
     let _ = waited.await;
+}
+
+/// What `work` gives, unless that takes longer than `time`. Then it's let go.
+pub async fn within<T>(time: Duration, work: impl Future<Output = T>) -> Option<T> {
+    let (mut over, mut work) = (pin!(sleep(time)), pin!(work));
+    poll_fn(|context| match work.as_mut().poll(context) {
+        Poll::Ready(given) => Poll::Ready(Some(given)),
+        Poll::Pending => over.as_mut().poll(context).map(|()| None),
+    })
+    .await
 }
 
 /// Run `work` on a thread of its own, and wait for what it gives. It fails if the work itself breaks.

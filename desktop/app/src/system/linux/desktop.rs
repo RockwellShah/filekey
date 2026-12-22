@@ -4,7 +4,7 @@ use super::copy::OnlyCopy;
 use super::passkeys::Passkeys;
 use super::{bus, login};
 use crate::computer::{Chooser, Computer, Later, Prompt, Wanted};
-use crate::system::Clipboard;
+use crate::system::{Clipboard, Stop, note};
 use crate::tasks;
 use crate::updates::{self, Found};
 use filekey_core::{Error, Result};
@@ -36,7 +36,7 @@ impl Desktop {
     }
 
     /// Say when the computer goes to sleep, and when the screen locks.
-    pub fn watch(&self, stop: bus::Stop) {
+    pub fn watch(&self, stop: Stop) {
         bus::watch(self.bus.clone(), stop);
         if let Some(bus) = self.bus.clone() {
             tasks::start(async move {
@@ -53,7 +53,7 @@ impl Desktop {
         Box::pin(async move {
             let Some(bus) = bus else { return std::future::pending().await };
             if let Err(e) = bus::tray_host(&bus).await {
-                super::note(&format!("tray: {e}"));
+                note(&format!("tray: {e}"));
                 std::future::pending::<()>().await;
             }
         })
@@ -127,7 +127,7 @@ impl Computer for Desktop {
     }
 
     fn find_newest(&self) -> Later<Found> {
-        Box::pin(async { tasks::background(|| Ok(updates::check())).await.unwrap_or(Found::Failed(updates::Failure::Unreachable)) })
+        Box::pin(updates::find())
     }
 
     fn system_version(&self) -> String {
