@@ -74,8 +74,9 @@ def describe_zip(path, name):
     all = {}
     with zipfile.ZipFile(path) as archive:
         for entry in archive.infolist():
-            inside = composed(entry.filename).removeprefix(f"{name}/")
-            assert inside != entry.filename, f"{entry.filename} isn't in {name}"
+            its_name = entry.orig_filename  # On Windows, `filename` has a slash for every backslash.
+            inside = composed(its_name).removeprefix(f"{name}/")
+            assert inside != its_name, f"{its_name} isn't in {name}"
             for parent in Path(inside.rstrip("/")).parents:
                 all.setdefault(parent.as_posix(), ["folder", "", False, 0])
             mode, data = entry.external_attr >> 16, archive.read(entry)
