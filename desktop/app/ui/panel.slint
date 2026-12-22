@@ -98,9 +98,11 @@ export component PanelWindow inherits Window {
                                 width: 236px;
                                 height: 236px;
                                 Image {
+                                    // Each of its squares is as many whole pixels as fit.
+                                    property <length> size: Math.floor(212 / root.code.width) * root.code.width * 1px;
                                     source: root.code;
-                                    width: 212px;
-                                    height: 212px;
+                                    width: self.size;
+                                    height: self.size;
                                     image-rendering: pixelated;
                                     accessible-role: image;
                                     accessible-label: "QR code";
@@ -246,7 +248,8 @@ export component PanelWindow inherits Window {
                         text: button.title;
                         primary: button.preferred;
                         enabled: !button.disabled;
-                        min-width: 250px;
+                        // Wide, but never wider than their shares of the row.
+                        width: min(250px, (root.width - 92px - 12px * (root.buttons.length - 1)) / root.buttons.length);
                         min-height: 36px;
                         clicked => { root.pressed(i); }
                     }

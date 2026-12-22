@@ -256,7 +256,11 @@ impl App {
                     self.setup.close("done");
                 }
                 // Whoever said no knows.
-                if wording::is_no(&e) { self.say(&line) } else { self.report(line, false) }
+                if wording::is_no(&e) {
+                    self.say(&line)
+                } else {
+                    self.report(line, false)
+                }
                 Err(e)
             }
         }

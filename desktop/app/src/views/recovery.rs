@@ -173,10 +173,9 @@ impl RecoveryCode {
                 "Show your recovery code?",
                 "Anyone with it can open everything encrypted with this passkey. Make sure no one can see or record your screen.".into(),
             ),
-            (false, true) => (
-                "Your recovery code",
-                "Write down these 24 words in order and keep them safe. FileKey doesn't keep a copy.".into(),
-            ),
+            (false, true) => {
+                ("Your recovery code", "Write down these 24 words in order and keep them safe. FileKey doesn't keep a copy.".into())
+            }
             (true, false) => (
                 "This file holds a recovery code",
                 format!(
@@ -204,17 +203,13 @@ impl RecoveryCode {
         // Return never shows the words: showing them is a press of its own.
         let wanted = match (now.revealed, now.from_file) {
             (false, false) => vec![Button::cancel(Press::Cancel), Button::new("Show Recovery Code", Press::Show, Role::Plain)],
-            (false, true) => vec![
-                Button::cancel(Press::Cancel),
-                Button::new("Show Recovery Code", Press::Show, Role::Plain),
-                decrypt(Role::Preferred),
-            ],
+            (false, true) => {
+                vec![Button::cancel(Press::Cancel), Button::new("Show Recovery Code", Press::Show, Role::Plain), decrypt(Role::Preferred)]
+            }
             (true, false) => vec![Button::new("Copy", Press::Copy, Role::Leading), Button::preferred("Done", Press::Done)],
-            (true, true) => vec![
-                Button::new("Copy", Press::Copy, Role::Leading),
-                decrypt(Role::Plain),
-                Button::preferred("Done", Press::Done),
-            ],
+            (true, true) => {
+                vec![Button::new("Copy", Press::Copy, Role::Leading), decrypt(Role::Plain), Button::preferred("Done", Press::Done)]
+            }
         };
         let buttons = Buttons::new(&wanted);
         w.set_preferred(-1);

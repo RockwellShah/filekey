@@ -4,7 +4,11 @@
 //! They run one after another on one event loop, as Slint has it. A name, or part of one, runs only those: `cargo test --test app name`.
 
 mod backup;
+#[cfg(target_os = "linux")]
+mod desktop;
 mod menu;
+#[cfg(target_os = "linux")]
+mod passkeys;
 mod progress;
 mod recovery;
 mod requests;
@@ -20,9 +24,9 @@ use filekey_app::views::Panel;
 use filekey_core::files::{CancelFlag, Files, Job, Switches};
 use filekey_core::{Error, Result};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, ElementRoot};
-use stand::{Key, Open, Stand};
 use slint::platform::WindowEvent;
 use slint::{ComponentHandle, SharedString};
+use stand::{Key, Open, Stand};
 use std::cell::RefCell;
 use std::fs;
 use std::future::{Future, poll_fn};
@@ -39,14 +43,39 @@ use wait::until;
 type Scenario = Pin<Box<dyn Future<Output = ()>>>;
 
 macro_rules! scenarios {
-    ($($file:ident { $($name:ident,)* })*) => {
-        const SCENARIOS: &[(&str, fn() -> Scenario)] = &[$($(
-            (concat!(stringify!($file), "::", stringify!($name)), || Box::pin($file::$name())),
-        )*)*];
+    ($($file:ident $(if $on:literal)? { $($name:ident,)* })*) => {
+        const SCENARIOS: &[&[(&str, fn() -> Scenario)]] = &[$(
+            $(#[cfg(target_os = $on)])?
+            &[$((concat!(stringify!($file), "::", stringify!($name)), || Box::pin($file::$name())),)*],
+        )*];
     };
 }
 
 scenarios! {
+    desktop if "linux" {
+        files_are_chosen_in_the_desktops_own_window,
+        a_chooser_closes_once_its_let_go,
+        a_desktop_without_a_chooser_says_what_to_install,
+        the_computer_stays_awake_for_as_long_as_its_told,
+        sleep_waits_until_whats_being_written_is_gone,
+        a_screen_lock_is_told_of_once,
+        a_screensaver_stops_filekey_only_if_it_locks,
+        another_copy_hands_over_what_it_was_started_for,
+        the_icon_waits_for_a_place_to_be,
+        a_file_is_shown_in_its_folder,
+        an_address_opens_with_what_the_person_uses,
+        it_opens_at_login_by_an_entry_of_its_own,
+        a_screen_reader_is_noticed,
+    }
+    passkeys if "linux" {
+        a_security_keys_pin_is_asked_for,
+        a_keys_last_tries_are_counted,
+        one_of_a_keys_passkeys_is_picked,
+        a_no_closes_the_passkey_window,
+        a_phone_and_a_security_key_are_asked_at_once,
+        a_key_that_cant_be_used_says_why,
+        a_new_passkey_is_saved_on_a_security_key,
+    }
     requests {
         a_lock_and_an_unlock_each_ask_for_the_passkey,
         saying_no_writes_nothing_and_shows_nothing,
@@ -154,8 +183,8 @@ scenarios! {
         a_login_item_that_cant_be_changed_is_explained,
         the_first_launch_welcomes_once,
         a_first_launch_with_something_to_do_does_that,
-        something_begun_before_the_welcome_goes_first,
         opening_filekey_again_shows_what_waits,
+        the_main_window_has_everything_that_the_menu_has,
     }
     stops {
         a_screen_lock_clears_what_named_files,
@@ -176,11 +205,13 @@ fn main() -> ExitCode {
     if let [CRASH, folder] = wanted.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         crash_in(Path::new(folder));
     }
+    #[cfg(target_os = "linux")]
+    let _bare = desktop::Bare::new();
     i_slint_backend_testing::init_integration_test_with_system_time();
     let failed = Rc::new(RefCell::new(Vec::new()));
     let fails = failed.clone();
     let run = async move {
-        for (name, scenario) in SCENARIOS {
+        for (name, scenario) in SCENARIOS.concat() {
             if !wanted.is_empty() && !wanted.iter().any(|part| name.contains(part)) {
                 continue;
             }
@@ -188,7 +219,7 @@ fn main() -> ExitCode {
             let passed = passes(scenario()).await;
             println!("{} {name} ({:.2}s)", if passed { "PASS" } else { "FAIL" }, started.elapsed().as_secs_f64());
             if !passed {
-                fails.borrow_mut().push(*name);
+                fails.borrow_mut().push(name);
             }
         }
         slint::quit_event_loop().unwrap();
@@ -241,7 +272,6 @@ impl Default for Setup {
                 quick_work: long,
                 tick: Duration::from_millis(5),
                 linger: Duration::from_millis(20),
-                welcome: Duration::from_millis(20),
                 clipboard: long,
                 quit: long,
             },
@@ -295,7 +325,7 @@ impl Drop for Test {
 }
 
 impl Test {
-    pub fn new() -> Self {
+    fn new() -> Self {
         Setup::default().start()
     }
 
@@ -320,8 +350,7 @@ impl Test {
 
     /// What's in the folder that everything here is in.
     pub fn listing(&self) -> Vec<String> {
-        let mut names: Vec<_> =
-            fs::read_dir(self.path("")).unwrap().map(|item| item.unwrap().file_name().into_string().unwrap()).collect();
+        let mut names: Vec<_> = fs::read_dir(self.path("")).unwrap().map(|item| item.unwrap().file_name().into_string().unwrap()).collect();
         names.sort();
         names
     }
@@ -485,7 +514,7 @@ fn find_buttons(window: &impl ElementRoot) -> Vec<ElementHandle> {
 
 /// A window's buttons that can be pressed.
 pub fn buttons(window: &impl ElementRoot) -> Vec<String> {
-    let enabled = find_buttons(window).into_iter().filter(|button| button.accessible_enabled() == Some(true));
+    let enabled = find_buttons(window).into_iter().filter(|button| button.accessible_enabled() != Some(false));
     enabled.filter_map(|button| button.accessible_label()).map(String::from).collect()
 }
 
@@ -520,8 +549,11 @@ pub fn type_into(window: &impl ElementRoot, label: &str, text: &str) {
 #[track_caller]
 pub fn press(window: &impl ElementRoot, title: &str) {
     let found = find_buttons(window).into_iter().find(|button| button.accessible_label().is_some_and(|label| label == title));
-    let Some(button) = found.filter(|button| button.accessible_enabled() == Some(true)) else {
+    let Some(button) = found.filter(|button| button.accessible_enabled() != Some(false)) else {
         panic!("{title:?} can't be pressed, of {:?} under {:?}", buttons(window), texts(window));
     };
+    let (whole, size, at) = (window.root_element().size(), button.size(), button.absolute_position());
+    let is_whole = at.x >= 0.0 && at.y >= 0.0 && at.x + size.width <= whole.width && at.y + size.height <= whole.height;
+    assert!(is_whole, "{title:?} is cut off: {size:?} at {at:?} in {whole:?}");
     button.invoke_accessible_default_action();
 }

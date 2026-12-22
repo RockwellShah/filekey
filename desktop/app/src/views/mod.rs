@@ -1,12 +1,14 @@
 //! FileKey's windows, as the rest of the app uses them. Each shows what it's handed, and says which of its buttons was pressed. What
 //! it says, and what comes next, is for others to decide.
 
+mod home;
 mod logs;
 mod panel;
 mod progress;
 mod recovery;
 mod updates;
 
+pub use home::Home;
 pub use logs::Logs;
 pub use panel::{Choice, Panel, Row, Screen, clean_name};
 pub use progress::Progress;

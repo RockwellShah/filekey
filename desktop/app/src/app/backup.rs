@@ -261,12 +261,7 @@ impl App {
 
     /// The passkey to back up. It's never a backup key that FileKey knows of, and after a first lock it has to open the file that was
     /// just encrypted.
-    async fn use_main(
-        self: &Rc<Self>,
-        step: &Rc<Step>,
-        only: Option<Passkey>,
-        file: Option<&Path>,
-    ) -> Result<(Vec<u8>, Arc<Identity>)> {
+    async fn use_main(self: &Rc<Self>, step: &Rc<Step>, only: Option<Passkey>, file: Option<&Path>) -> Result<(Vec<u8>, Arc<Identity>)> {
         loop {
             let wanted = only.clone().map_or_else(|| self.own_passkey(), Wanted::Only);
             let answer = self.touch(step, &main_screen(file), wanted).await?;
@@ -517,7 +512,8 @@ fn save_screen(name: &str) -> Screen {
 }
 
 fn no_key_screen(name: &str) -> Screen {
-    let detail = format!("“{name}” was saved, but it doesn't work with FileKey. Try again and save it somewhere else. You can delete that one.");
+    let detail =
+        format!("“{name}” was saved, but it doesn't work with FileKey. Try again and save it somewhere else. You can delete that one.");
     screen("no-key", "That passkey can't be a backup key", detail, try_again())
 }
 

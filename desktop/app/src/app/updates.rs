@@ -122,7 +122,9 @@ impl App {
     /// It's on from the first launch, so that FileKey's icon is there again after a restart. Once only: after that the person's own
     /// choice stands. A launch that couldn't turn it on leaves it to the next one.
     pub(super) fn open_at_login_by_default(&self) {
-        if !self.settings.get(|saved| saved.open_at_login_set) && self.computer.is_installed() && self.computer.set_open_at_login(true).is_ok()
+        if !self.settings.get(|saved| saved.open_at_login_set)
+            && self.computer.is_installed()
+            && self.computer.set_open_at_login(true).is_ok()
         {
             self.settings.change(|saved| saved.open_at_login_set = true);
         }

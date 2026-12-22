@@ -332,9 +332,11 @@ pub async fn a_recovery_code_thats_on_its_way_doesnt() {
     until("the window to go", || !t.app.setup.is_open()).await;
     t.prompt().await.answer(&key(1));
     until("a code", || t.app.recovery_code.is_open()).await;
-    t.report_is(&["Didn't show the new passkey's recovery code, since another was waiting. Once that one's closed, choose Recovery > Show \
-                   Recovery Code in the FileKey menu."])
-        .await;
+    t.report_is(&[
+        "Didn't show the new passkey's recovery code, since another was waiting. Once that one's closed, choose Recovery > Show \
+                   Recovery Code in the FileKey menu.",
+    ])
+    .await;
     assert_eq!((t.computer.prompts.get(), t.app.recovery_code.window().get_passkey_code().as_str()), (2, key(1).code().as_str()));
 }
 

@@ -14,12 +14,13 @@ pub use requests::{Request, Route};
 
 use crate::computer::Computer;
 use crate::ending::Ending;
+use crate::errand::Errand;
 use crate::job::Mode;
 use crate::settings::Settings;
-use crate::ui::{Menus, Pick};
-use crate::views::{Logs, Panel, Progress, RecoveryCode, RecoveryEntry, Told, Updates};
-use crate::wording::{self, StopReason, Stopped};
 use crate::tasks;
+use crate::ui::{Menus, Pick};
+use crate::views::{Home, Logs, Panel, Progress, RecoveryCode, RecoveryEntry, Told, Updates};
+use crate::wording::{self, StopReason, Stopped};
 use filekey_core::files::{Files, Sweep};
 use filekey_core::format::Namespace;
 use key::{Asking, Holder};
@@ -42,8 +43,6 @@ pub struct Times {
     pub tick: Duration,
     /// The progress window stays this long with nothing in it, for a request right behind the last one.
     pub linger: Duration,
-    /// The first launch waits this long for something to do before it shows the welcome window.
-    pub welcome: Duration,
     /// A recovery code on the clipboard.
     pub clipboard: Duration,
     /// Quitting waits this long for work to remove what it was writing. The next launch removes anything that's left.
@@ -57,7 +56,6 @@ impl Default for Times {
             quick_work: Duration::from_secs(1),
             tick: Duration::from_millis(250),
             linger: Duration::from_millis(300),
-            welcome: Duration::from_secs(1),
             clipboard: Duration::from_secs(30),
             quit: Duration::from_secs(5),
         }
@@ -79,6 +77,8 @@ pub struct App {
     times: Times,
     namespace: Namespace,
 
+    /// Everything that the menu has.
+    pub home: Rc<Home>,
     pub logs: Rc<Logs>,
     /// How far slow work has got, and what didn't happen.
     pub progress: Rc<Progress>,
@@ -141,6 +141,7 @@ impl App {
             settings,
             times,
             namespace: Namespace::filekey_app(),
+            home: Home::new(),
             logs: Logs::new(),
             progress: Progress::new(),
             setup: Panel::new(),
@@ -191,6 +192,7 @@ impl App {
                 }
             }
         }
+        self.home.on_picked(tell(self, Self::pick));
         self.progress.on_stopped(tell(self, |app, ()| app.stop_all(StopReason::Stop)));
         self.progress.on_dismissed(tell(self, |app, how| app.report_seen(how)));
         self.setup.on_closed(tell(self, |app, _| app.setup_owner.set(0)));
@@ -212,25 +214,17 @@ impl App {
         self.quit.set(tell);
     }
 
-    /// FileKey starts, with what it was started for. `can_write` is whether it can keep its records.
-    pub fn launch(self: &Rc<Self>, requests: Vec<Request>, can_write: bool) {
+    /// FileKey starts, for this. `can_write` is whether it can keep its records.
+    pub fn launch(self: &Rc<Self>, errand: Errand, can_write: bool) {
         self.say("FileKey started");
         if !can_write {
             self.say("FileKey can't write to its own folder, so it can't encrypt or decrypt files.");
         }
         self.open_at_login_by_default();
-        let came_with_something = !requests.is_empty();
-        requests.into_iter().for_each(|request| self.request(request));
-        if !self.settings.get(|saved| saved.welcomed) {
-            if came_with_something {
-                self.skip_welcome();
-            } else {
-                let app = self.clone();
-                tasks::start(async move {
-                    tasks::sleep(app.times.welcome).await;
-                    app.show_welcome().await;
-                });
-            }
+        self.refresh();
+        match errand {
+            Errand::Open if !self.settings.get(|saved| saved.welcomed) => self.show_welcome(),
+            errand => self.take(errand),
         }
         // On a thread of its own: a disk that's gone quiet may hold it up. Work can start meanwhile, which it leaves alone.
         let (app, files) = (self.clone(), self.files);
@@ -252,8 +246,18 @@ impl App {
         }
     }
 
-    /// FileKey was opened while it was running: what's waiting for the person comes forward, or else the Logs window.
-    pub fn open_again(self: &Rc<Self>) {
+    /// What FileKey, or another copy of it, was started for.
+    pub fn take(self: &Rc<Self>, errand: Errand) {
+        match errand {
+            Errand::Open => self.show(),
+            Errand::Login => {}
+            Errand::Request(request) => self.request(request),
+            Errand::Quit => self.quit(),
+        }
+    }
+
+    /// The person opened FileKey, or clicked its icon: what's waiting for them comes forward, or else FileKey's main window.
+    pub fn show(self: &Rc<Self>) {
         if self.is_waiting() {
             self.show_what_waits();
         } else if self.setup.is_open() {
@@ -267,8 +271,12 @@ impl App {
         } else if self.welcome.is_open() {
             self.welcome.bring_forward();
         } else {
-            self.logs.show();
+            self.home.show();
         }
+    }
+
+    pub fn is_quitting(&self) -> bool {
+        self.quitting.get()
     }
 
     /// Stop everything, and give what was writing a moment to remove that.
@@ -276,18 +284,25 @@ impl App {
         if self.quitting.replace(true) {
             return;
         }
+        self.changed.tell(());
+        self.home.close();
         self.recovery_code.close("quit");
         self.welcome.close("quit");
         self.clear_copied_code();
         self.stop_all(StopReason::Quit);
         let app = self.clone();
         tasks::start(async move {
-            let ends = Instant::now() + app.times.quit;
-            while app.jobs.borrow().iter().any(|job| job.state.get() == State::Working) && Instant::now() < ends {
-                tasks::sleep(Duration::from_millis(20)).await;
-            }
+            app.settle().await;
             app.quit.tell(());
         });
+    }
+
+    /// Wait until work that was stopped has removed what it was writing, or until that has taken too long.
+    pub async fn settle(&self) {
+        let ends = Instant::now() + self.times.quit;
+        while self.jobs.borrow().iter().any(|job| job.state.get() == State::Working) && Instant::now() < ends {
+            tasks::sleep(Duration::from_millis(20)).await;
+        }
     }
 
     // The menu
@@ -509,6 +524,7 @@ impl App {
     fn refresh(&self) {
         let busy = self.is_progress_busy() || self.is_waiting();
         self.progress.set_buttons(busy, !busy && !self.report.borrow().is_empty());
+        self.home.set_menus(self.menus());
         self.changed.tell(());
     }
 

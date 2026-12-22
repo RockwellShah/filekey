@@ -1776,9 +1776,12 @@ version = "1.0.0"
 dependencies = [
  "arboard",
  "chrono",
+ "enumflags2",
  "filekey-core",
  "filekey-passkeys",
  "i-slint-backend-testing",
+ "libc",
+ "qrcodegen",
  "rustls",
  "serde",
  "serde_json",
@@ -1787,6 +1790,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "ureq",
+ "zbus",
  "zeroize",
 ]
 

@@ -52,8 +52,7 @@ async fn done(t: &Test, main: &Key, backup: &Key) -> PathBuf {
 }
 
 fn safe(t: &Test) -> Vec<String> {
-    let mut names: Vec<_> =
-        fs::read_dir(t.path("Safe")).unwrap().map(|item| item.unwrap().file_name().into_string().unwrap()).collect();
+    let mut names: Vec<_> = fs::read_dir(t.path("Safe")).unwrap().map(|item| item.unwrap().file_name().into_string().unwrap()).collect();
     names.sort();
     names
 }
@@ -101,7 +100,10 @@ pub async fn a_backup_key_and_its_recovery_file() {
     assert_eq!((t.app.backup.state(), &check.asks), ("check", &only(&key(9))));
     check.answer(&key(9));
     shows(&t.app.backup, "done").await;
-    assert_eq!(texts(window)[..2], ["Your backup key is set up", &format!("Keep a copy of “{FILE}” somewhere off this computer, like your email.")]);
+    assert_eq!(
+        texts(window)[..2],
+        ["Your backup key is set up", &format!("Keep a copy of “{FILE}” somewhere off this computer, like your email.")]
+    );
     assert_eq!((safe(&t), t.listing()), (vec![FILE.to_owned()], vec!["Safe".to_owned()]));
     press(window, "Show in Folder");
     until("the window to go", || !t.app.backup.is_open()).await;

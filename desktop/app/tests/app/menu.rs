@@ -2,10 +2,14 @@
 
 use crate::stand::key;
 use crate::wait::{a_moment, until};
-use crate::{Setup, Test, close, has_buttons, press, says, shows, texts};
+use crate::{Setup, Test, buttons, close, has_buttons, key_press, press, says, shows, texts};
+use filekey_app::app::{Request, Route};
 use filekey_app::computer::Choosing;
+use filekey_app::errand::Errand;
+use filekey_app::job::Mode;
 use filekey_app::ui::Pick;
 use filekey_app::updates::{BUILD, Failure, Found, Latest, PAGE, VERSION, WhatsNew, version_line};
+use slint::platform::Key;
 use std::fs;
 
 pub async fn whats_chosen_is_decrypted() {
@@ -82,7 +86,7 @@ pub async fn a_chooser_that_cant_open_is_reported() {
 
 pub async fn the_log_keeps_what_happened() {
     let t = Test::new();
-    t.app.launch(Vec::new(), true);
+    t.app.launch(Errand::Open, true);
     assert!(!t.app.logs.is_open());
     t.app.pick(Pick::Logs);
     let window = t.app.logs.window();
@@ -130,7 +134,11 @@ pub async fn a_check_for_updates_can_be_cancelled() {
         t.app.pick(Pick::Updates);
         a_moment().await;
         assert!(t.computer.update_check.borrow().is_none());
-        if closes { close(window) } else { press(window, "Cancel") }
+        if closes {
+            close(window)
+        } else {
+            press(window, "Cancel")
+        }
         let _ = found.send(Found::Current);
         a_moment().await;
         assert!(!t.app.updates.is_open() && !t.log().iter().any(|line| line.contains("up to date")));
@@ -189,7 +197,8 @@ pub async fn links_go_to_the_browser_and_the_mail_app() {
     let opened = t.computer.opened.take();
     let system = if cfg!(windows) { "Windows" } else { "Linux" };
     assert_eq!(opened[0], "https://filekey.app");
-    let start = format!("mailto:contact@filekey.app?subject=FileKey%20for%20{system}&body=%0D%0A%0D%0A%0D%0AFileKey%20for%20{system}%20{VERSION}");
+    let start =
+        format!("mailto:contact@filekey.app?subject=FileKey%20for%20{system}&body=%0D%0A%0D%0A%0D%0AFileKey%20for%20{system}%20{VERSION}");
     assert!(opened[1].starts_with(&start) && opened[1].ends_with("%29%2C%20Test%20OS%201"), "{}", opened[1]);
     assert!(!t.app.logs.is_open());
     // With nothing to open them, the Logs window says where to go.
@@ -205,12 +214,12 @@ pub async fn it_opens_at_login_unless_told_not_to() {
     let mut setup = Setup::default();
     setup.saved.open_at_login_set = false;
     let t = setup.start();
-    t.app.launch(Vec::new(), true);
+    t.app.launch(Errand::Open, true);
     assert!(t.computer.at_login.get() && t.app.menus().opens_at_login && t.saved().open_at_login_set);
     t.app.pick(Pick::OpenAtLogin);
     assert!(!t.computer.at_login.get() && !t.app.menus().opens_at_login);
     // The next launch leaves it as it is.
-    t.app.launch(Vec::new(), true);
+    t.app.launch(Errand::Open, true);
     assert!(!t.computer.at_login.get());
     t.app.pick(Pick::OpenAtLogin);
     assert!(t.computer.at_login.get() && t.app.menus().opens_at_login && !t.app.logs.is_open());
@@ -220,13 +229,13 @@ pub async fn it_opens_at_login_unless_told_not_to() {
     setup.saved.open_at_login_set = false;
     let t = setup.start();
     t.computer.in_a_temporary_place.set(true);
-    t.app.launch(Vec::new(), true);
+    t.app.launch(Errand::Open, true);
     t.computer.in_a_temporary_place.set(false);
     t.computer.refuses_login.set(true);
-    t.app.launch(Vec::new(), true);
+    t.app.launch(Errand::Open, true);
     assert!(!t.computer.at_login.get() && !t.saved().open_at_login_set && !t.app.logs.is_open());
     t.computer.refuses_login.set(false);
-    t.app.launch(Vec::new(), true);
+    t.app.launch(Errand::Open, true);
     assert!(t.computer.at_login.get());
 }
 
@@ -251,8 +260,7 @@ fn never_welcomed() -> Test {
 
 pub async fn the_first_launch_welcomes_once() {
     let t = never_welcomed();
-    t.app.launch(Vec::new(), true);
-    assert!(!t.app.welcome.is_open());
+    t.app.launch(Errand::Open, true);
     shows(&t.app.welcome, "welcome").await;
     let window = t.app.welcome.window();
     assert_eq!(texts(window)[0], "Welcome to FileKey");
@@ -260,35 +268,35 @@ pub async fn the_first_launch_welcomes_once() {
     says(window, "Double-click to decrypt");
     has_buttons(window, &["Let's Go"]);
     // Opening it again brings that forward.
-    t.app.open_again();
-    assert!(!t.app.logs.is_open());
+    t.app.take(Errand::Open);
+    assert!(!t.app.home.is_open());
+    // Then comes the main window, and from then on it's always that one.
     press(window, "Let's Go");
-    until("the window to go", || !t.app.welcome.is_open()).await;
-    assert!(t.saved().welcomed);
-    t.app.launch(Vec::new(), true);
+    until("the main window", || t.app.home.is_open()).await;
+    assert!(!t.app.welcome.is_open() && t.saved().welcomed);
+    t.app.home.close();
+    t.app.launch(Errand::Open, true);
     a_moment().await;
-    a_moment().await;
-    assert!(!t.app.welcome.is_open());
+    assert!(!t.app.welcome.is_open() && t.app.home.is_open());
 }
 
 pub async fn a_first_launch_with_something_to_do_does_that() {
     let t = never_welcomed();
     let locked = t.locked("report.txt", "Hello", &key(1));
-    let request = filekey_app::app::Request {
-        mode: filekey_app::job::Mode::Unlock,
-        paths: vec![locked],
-        route: filekey_app::app::Route::Opened,
-    };
-    t.app.launch(vec![request], true);
+    t.app.launch(Errand::Request(Request { mode: Mode::Unlock, paths: vec![locked], route: Route::Opened }), true);
     t.prompt().await.answer(&key(1));
     t.idle().await;
+    assert!(!t.app.welcome.is_open() && !t.app.home.is_open() && t.saved().welcomed && t.path("report.txt").exists());
+
+    // At login nothing shows.
+    let t = never_welcomed();
+    t.app.launch(Errand::Login, true);
     a_moment().await;
-    a_moment().await;
-    assert!(!t.app.welcome.is_open() && t.saved().welcomed && t.path("report.txt").exists());
+    assert!(!t.app.welcome.is_open() && !t.app.home.is_open() && !t.saved().welcomed);
 
     // A request while the window is up closes it.
     let t = never_welcomed();
-    t.app.launch(Vec::new(), true);
+    t.app.launch(Errand::Open, true);
     shows(&t.app.welcome, "welcome").await;
     t.unlock(&[&t.locked("report.txt", "Hello", &key(1))]);
     assert!(!t.app.welcome.is_open());
@@ -296,33 +304,20 @@ pub async fn a_first_launch_with_something_to_do_does_that() {
     t.idle().await;
 }
 
-pub async fn something_begun_before_the_welcome_goes_first() {
-    let t = never_welcomed();
-    t.app.launch(Vec::new(), true);
-    t.app.pick(Pick::EncryptFiles);
-    t.computer.chooser().await;
-    a_moment().await;
-    a_moment().await;
-    assert!(!t.app.welcome.is_open() && t.saved().welcomed);
-    t.computer.chooser().await.cancel();
-    a_moment().await;
-    assert!(!t.app.welcome.is_open());
-}
-
 pub async fn opening_filekey_again_shows_what_waits() {
     let t = Test::new();
-    t.app.open_again();
-    assert!(t.app.logs.is_open());
-    t.app.logs.close();
+    t.app.take(Errand::Open);
+    assert!(t.app.home.is_open());
+    t.app.home.close();
     t.gate.close("destination");
     t.lock(&[&t.file("report.txt", "Hello")]);
     let prompt = t.prompt().await;
-    t.app.open_again();
-    assert_eq!((t.computer.brought_forward.get(), t.app.logs.is_open()), (1, false));
+    t.app.take(Errand::Open);
+    assert_eq!((t.computer.brought_forward.get(), t.app.home.is_open()), (1, false));
     prompt.answer(&key(1));
     t.gate.is_reached().await;
-    t.app.open_again();
-    assert!(t.app.progress.is_open() && !t.app.logs.is_open());
+    t.app.take(Errand::Open);
+    assert!(t.app.progress.is_open() && !t.app.home.is_open());
     t.gate.open();
     t.idle().await;
     until("the window to go", || !t.app.progress.is_open()).await;
@@ -330,7 +325,53 @@ pub async fn opening_filekey_again_shows_what_waits() {
     t.app.pick(Pick::DecryptWithCode);
     t.computer.chooser().await.choose(&[&t.path("report.txt.filekey")]);
     until("its window", || t.app.recovery_entry.is_open()).await;
-    t.app.open_again();
-    assert!(!t.app.logs.is_open());
+    t.app.take(Errand::Open);
+    assert!(!t.app.home.is_open());
     fs::remove_file(t.path("report.txt")).unwrap();
+}
+
+pub async fn the_main_window_has_everything_that_the_menu_has() {
+    let t = Test::new();
+    t.app.launch(Errand::Open, true);
+    let window = t.app.home.window();
+    let always = [
+        "Encrypt Files…",
+        "Encrypt Folder…",
+        "Decrypt Files…",
+        "Create Passkey…",
+        "Recovery",
+        "Logs",
+        "Open filekey.app",
+        "Check for Updates…",
+        "Contact Us",
+        "Quit FileKey",
+    ];
+    assert_eq!(buttons(window), always);
+    press(window, "Recovery");
+    until("its page", || buttons(window).contains(&"Back".into())).await;
+    let recovery = ["Back", "Set Up a Backup Key…", "Show Recovery Code…", "Decrypt with Recovery Code…", "Decrypt with Backup Key…"];
+    assert_eq!(buttons(window), recovery);
+    key_press(window, Key::Escape);
+    until("the first page", || buttons(window) == always).await;
+
+    press(window, "Encrypt Files…");
+    let file = t.file("report.txt", "Hello");
+    t.computer.chooser().await.choose(&[&file]);
+    let prompt = t.prompt().await;
+    assert_eq!(buttons(window)[..2], ["Show Passkey Prompt", "Stop"]);
+    press(window, "Show Passkey Prompt");
+    until("the prompt to come forward", || t.computer.brought_forward.get() == 1).await;
+    t.gate.close("destination");
+    prompt.answer(&key(1));
+    t.gate.is_reached().await;
+    until("the work to start", || buttons(window)[..2] == ["Show Progress", "Stop"]).await;
+    says(window, "Working…");
+    press(window, "Stop");
+    t.gate.open();
+    t.idle().await;
+    until("the first page", || buttons(window) == always).await;
+    assert_eq!(t.listing(), ["report.txt"]);
+
+    close(window);
+    assert!(!t.app.home.is_open());
 }

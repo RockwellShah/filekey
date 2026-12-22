@@ -1,0 +1,66 @@
+//! FileKey's main window, with everything that the menu has.
+
+use super::{Told, prepare, show};
+use crate::ui::{HomeWindow, Menus, Pick};
+use slint::{CloseRequestResponse, ComponentHandle};
+use std::cell::Cell;
+use std::rc::Rc;
+
+pub struct Home {
+    window: HomeWindow,
+    is_open: Cell<bool>,
+    picked: Told<Pick>,
+}
+
+impl Home {
+    pub fn new() -> Rc<Self> {
+        let window = HomeWindow::new().expect("a window");
+        prepare(&window);
+        let home = Rc::new(Self { window, is_open: Cell::new(false), picked: Told::default() });
+        let weak = Rc::downgrade(&home);
+        home.window.on_pick(move |pick| {
+            if let Some(home) = weak.upgrade() {
+                home.picked.tell(pick);
+            }
+        });
+        let weak = Rc::downgrade(&home);
+        home.window.window().on_close_requested(move || {
+            if let Some(home) = weak.upgrade() {
+                home.is_open.set(false);
+            }
+            CloseRequestResponse::HideWindow
+        });
+        home
+    }
+
+    pub fn on_picked(&self, tell: impl Fn(Pick) + 'static) {
+        self.picked.set(tell);
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.is_open.get()
+    }
+
+    pub fn window(&self) -> &HomeWindow {
+        &self.window
+    }
+
+    pub fn set_menus(&self, menus: Menus) {
+        self.window.set_menus(menus);
+    }
+
+    /// Show it, and bring it forward.
+    pub fn show(&self) {
+        let was_open = self.is_open.replace(true);
+        if !was_open {
+            self.window.set_shows_recovery(false);
+        }
+        show(&self.window, was_open, self.window.get_wide(), self.window.get_tall());
+        self.window.invoke_focus_keys();
+    }
+
+    pub fn close(&self) {
+        self.is_open.set(false);
+        let _ = self.window.hide();
+    }
+}

@@ -32,10 +32,17 @@ tokio = { version = "1.55.0", default-features = false, features = ["sync"] }
 ureq = { version = "3.6.0", default-features = false, features = ["platform-verifier", "rustls-no-provider", "win-system-proxy"] }
 zeroize = "1.9.2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+enumflags2 = "0.7.12"
+libc = "0.2.192"
+qrcodegen = "1.8.0"
+zbus = "5.19.0"
+
 [build-dependencies]
 slint-build = "1.19.1"
 
 [dev-dependencies]
+filekey-passkeys = { path = "../passkeys", features = ["soft-key"] }
 i-slint-backend-testing = "1.19.1"
 tempfile = "3"
 

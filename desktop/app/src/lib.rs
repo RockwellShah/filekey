@@ -3,6 +3,7 @@
 pub mod app;
 pub mod computer;
 pub mod ending;
+pub mod errand;
 pub mod job;
 pub mod settings;
 pub mod system;

@@ -172,7 +172,11 @@ impl Panel {
         }
         // While it waits, its close button is off too, where a program can say so.
         self.window.window().with_winit_window(|window| {
-            window.set_enabled_buttons(if screen.waiting { WindowButtons::MINIMIZE } else { WindowButtons::MINIMIZE | WindowButtons::CLOSE });
+            window.set_enabled_buttons(if screen.waiting {
+                WindowButtons::MINIMIZE
+            } else {
+                WindowButtons::MINIMIZE | WindowButtons::CLOSE
+            });
         });
         // A new screen starts with nothing typed into: the keyboard goes to its buttons, and not to the name box. The PIN's box gets it
         // every time.

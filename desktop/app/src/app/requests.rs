@@ -404,7 +404,13 @@ impl App {
 }
 
 /// Whether `identity` opens any of `paths`: only the start of each is read, and nothing is written.
-pub(super) async fn opens_any(files: &'static Files, paths: &[PathBuf], identity: &Arc<Identity>, namespace: &Namespace, flow: &Ending) -> Result<bool> {
+pub(super) async fn opens_any(
+    files: &'static Files,
+    paths: &[PathBuf],
+    identity: &Arc<Identity>,
+    namespace: &Namespace,
+    flow: &Ending,
+) -> Result<bool> {
     let (paths, identity, namespaces, stop) = (paths.to_vec(), identity.clone(), [namespace.clone()], flow.flag().clone());
     let look = move || Ok(paths.iter().any(|path| !stop.is_cancelled() && files.trial_open(path, &namespaces, &identity).is_ok()));
     flow.or(tasks::background(look)).await

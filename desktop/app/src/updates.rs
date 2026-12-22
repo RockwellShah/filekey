@@ -98,7 +98,8 @@ fn fetch(address: &str, wait: Duration) -> Result<Vec<u8>, Failure> {
         match answer.status().as_u16() {
             200 => {
                 let body = answer.body_mut().with_config().limit(MOST_BYTES).read_to_vec();
-                return body.map_err(|e| if matches!(e, ureq::Error::BodyExceedsLimit(_)) { Failure::Unreadable } else { Failure::Unreachable });
+                return body
+                    .map_err(|e| if matches!(e, ureq::Error::BodyExceedsLimit(_)) { Failure::Unreadable } else { Failure::Unreachable });
             }
             404 => return Err(Failure::NotListed),
             301 | 302 | 303 | 307 | 308 => {

@@ -1,30 +1,33 @@
 //! Every window of FileKey's with something in it, to see how they look on this system: `cargo run --example gallery -- FOLDER`
-//! saves a picture of each, light and dark, and quits. Nothing else happens, and no passkey is asked for.
+//! saves a picture of each, light and dark, and quits. A name after the folder, or part of one, saves only those. Nothing else happens,
+//! and no passkey is asked for.
 
 use filekey::updates;
 use filekey::views::{
-    Button, Choice, Logs, Panel, Progress, RecoveryCode, RecoveryEntry, Role, Row, Screen, UpdateChoice, UpdateScreen, Updates,
+    Button, Choice, Home, Logs, Panel, Progress, RecoveryCode, RecoveryEntry, Role, Row, Screen, UpdateChoice, UpdateScreen, Updates,
 };
 use filekey_app as filekey;
-use filekey_core::files::Files;
 use filekey_core::format::{Identity, Namespace};
 use slint::ComponentHandle;
 use slint::language::ColorScheme;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
-use filekey::ui::{Palette, Symbol};
+use filekey::ui::{Menus, Palette, Symbol};
 
 struct Gallery {
     folder: PathBuf,
+    only: String,
     dark: bool,
 }
 
 impl Gallery {
     /// Once it's been laid out and drawn, and long enough to see it.
     async fn picture(&self, window: &slint::Window, name: &str) {
+        if !name.contains(&self.only) {
+            return;
+        }
         filekey::tasks::sleep(Duration::from_millis(700)).await;
         let file = self.folder.join(format!("{name}{}.ppm", if self.dark { "-dark" } else { "" }));
         match window.take_snapshot() {
@@ -43,10 +46,11 @@ fn save(file: &Path, picture: &slint::SharedPixelBuffer<slint::Rgba8Pixel>) {
 
 fn main() {
     let folder = PathBuf::from(std::env::args().nth(1).expect("a folder for the pictures"));
+    let only = std::env::args().nth(2).unwrap_or_default();
     fs::create_dir_all(&folder).expect("the folder");
     let tray_free = async move {
         for dark in [false, true] {
-            show_all(&Gallery { folder: folder.clone(), dark }).await;
+            show_all(&Gallery { folder: folder.clone(), only: only.clone(), dark }).await;
         }
         slint::quit_event_loop().expect("the end");
     };
@@ -61,6 +65,17 @@ macro_rules! scheme {
 }
 
 async fn show_all(gallery: &Gallery) {
+    let home = Home::new();
+    scheme!(gallery, home);
+    home.set_menus(Menus { opens_at_login: true, ..Menus::default() });
+    home.show();
+    gallery.picture(home.window().window(), "home").await;
+    home.set_menus(Menus { prompt: "Show Passkey Prompt".into(), working: true, shows_progress: true, ..Menus::default() });
+    gallery.picture(home.window().window(), "home-working").await;
+    home.window().set_shows_recovery(true);
+    gallery.picture(home.window().window(), "home-recovery").await;
+    home.close();
+
     let panel = Panel::new();
     scheme!(gallery, panel);
     panel.start_name("FileKey");
@@ -190,6 +205,31 @@ fn screens() -> Vec<(&'static str, Screen)> {
             },
         ),
         (
+            "backup-intro",
+            Screen {
+                state: "intro",
+                title: "Set Up a Backup Key".into(),
+                headline: "Set up a backup".into(),
+                detail: "If you lose your passkey, these two get you back in.".into(),
+                centered: true,
+                rows: vec![
+                    row(
+                        Symbol::Key,
+                        "Backup key",
+                        "A second passkey. Save it somewhere other than your main one, like another password manager or security key.",
+                    ),
+                    row(
+                        Symbol::Document,
+                        "Encrypted recovery file",
+                        "Save a copy of this file somewhere you can always access. It contains your recovery code, encrypted with your backup \
+                         key.",
+                    ),
+                ],
+                buttons: vec![Button::cancel(Choice::Cancel), Button::preferred("Continue", Choice::Ok)],
+                ..Screen::default()
+            },
+        ),
+        (
             "setup-choose",
             Screen {
                 state: "choose",
@@ -277,7 +317,7 @@ fn qr(text: &str) -> slint::Image {
     let size = 37;
     let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(size, size);
     for (i, pixel) in pixels.make_mut_slice().iter_mut().enumerate() {
-        let on = text.bytes().cycle().nth(i * 7).is_some_and(|b| (b as usize + i * i) % 3 == 0);
+        let on = text.bytes().cycle().nth(i * 7).is_some_and(|b| (b as usize + i * i).is_multiple_of(3));
         *pixel = if on { slint::Rgb8Pixel::new(0, 0, 0) } else { slint::Rgb8Pixel::new(255, 255, 255) };
     }
     slint::Image::from_rgb8(pixels)

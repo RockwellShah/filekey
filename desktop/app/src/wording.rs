@@ -261,7 +261,13 @@ impl Stopped {
             (self.waiting_for_code, "waiting for a recovery code"),
         ] {
             if n > 0 {
-                let noun = if !what.is_empty() { "" } else if n == 1 { "job " } else { "jobs " };
+                let noun = if !what.is_empty() {
+                    ""
+                } else if n == 1 {
+                    "job "
+                } else {
+                    "jobs "
+                };
                 what.push(format!("{n} {noun}{state}"));
             }
         }
@@ -444,9 +450,8 @@ mod tests {
 
     #[test]
     fn a_passkey_step_says_why_it_failed() {
-        let failure = |code, message: &str, limit| {
-            key_failure(&Error::new(code, message), "Didn't encrypt “a.txt”", Duration::from_secs_f64(limit))
-        };
+        let failure =
+            |code, message: &str, limit| key_failure(&Error::new(code, message), "Didn't encrypt “a.txt”", Duration::from_secs_f64(limit));
         for (code, message, expected) in [
             ("declined", "Cancelled", "Didn't encrypt “a.txt” because the passkey prompt was cancelled."),
             ("cancelled", "Stopped", "Didn't encrypt “a.txt” because the passkey prompt was cancelled."),
@@ -520,6 +525,9 @@ mod tests {
         assert_eq!(says(2, 0, 2), Status::bad("These files couldn't be checked. They may have been moved, or be damaged."));
         let other = "This is the recovery code for passkey code B29F 9A14, but it doesn't open";
         assert_eq!(says(1, 0, 0), Status::bad(format!("{other} this file. It may have been encrypted with a different passkey.")));
-        assert_eq!(says(2, 0, 1), Status::bad(format!("{other} any of these files. They may have been encrypted with a different passkey.")));
+        assert_eq!(
+            says(2, 0, 1),
+            Status::bad(format!("{other} any of these files. They may have been encrypted with a different passkey."))
+        );
     }
 }

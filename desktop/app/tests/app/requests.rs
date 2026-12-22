@@ -244,7 +244,10 @@ pub async fn a_file_that_fails_doesnt_stop_the_rest() {
     until("the report", || t.report().len() == 3).await;
     let report = t.report();
     assert!(report[0].starts_with("Not decrypted: plain.txt"), "{report:?}");
-    assert_eq!(report[1..], [format!("Couldn't decrypt other.txt.filekey: {wrong}"), format!("Couldn't decrypt changed.txt.filekey: {wrong}")]);
+    assert_eq!(
+        report[1..],
+        [format!("Couldn't decrypt other.txt.filekey: {wrong}"), format!("Couldn't decrypt changed.txt.filekey: {wrong}")]
+    );
     assert_eq!(fs::read(t.path("mine.txt")).unwrap(), b"Mine");
     assert_eq!((t.listing().len(), t.computer.prompts.get(), t.leaves_nothing()), (5, 1, true));
 }

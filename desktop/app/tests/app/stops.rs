@@ -3,6 +3,7 @@
 use crate::stand::key;
 use crate::wait::{a_moment, until};
 use crate::{Setup, Test, has_buttons, press, texts};
+use filekey_app::errand::Errand;
 use filekey_app::ui::Pick;
 use filekey_app::wording::StopReason;
 use std::cell::Cell;
@@ -65,7 +66,11 @@ pub async fn a_stop_too_late_to_stop_a_file_says_so() {
             }
             t.prompt().await.answer(&key(1));
             t.gate.is_reached().await;
-            if reason == StopReason::Stop { t.app.pick(Pick::Stop) } else { t.app.system_stopped(reason) }
+            if reason == StopReason::Stop {
+                t.app.pick(Pick::Stop)
+            } else {
+                t.app.system_stopped(reason)
+            }
             t.gate.open();
             let (done, name) = if locks { ("Encrypted", "one.txt") } else { ("Decrypted", "one.txt.filekey") };
             if reason == StopReason::Stop {
@@ -160,7 +165,7 @@ pub async fn a_launch_removes_what_a_crash_left() {
     let t = Test::new();
     t.crash();
     assert!(!t.leaves_nothing() && t.listing().len() == 2);
-    t.app.launch(Vec::new(), true);
+    t.app.launch(Errand::Login, true);
     until("the leftover to go", || t.leaves_nothing()).await;
     until("it to say so", || t.log().iter().any(|line| line == "Removed 1 leftover temporary item.")).await;
     assert_eq!(t.listing(), ["report.txt"]);
@@ -168,7 +173,7 @@ pub async fn a_launch_removes_what_a_crash_left() {
 
 pub async fn a_launch_without_its_folder_says_so() {
     let t = Test::new();
-    t.app.launch(Vec::new(), false);
+    t.app.launch(Errand::Login, false);
     t.logged("FileKey can't write to its own folder, so it can't encrypt or decrypt files.");
 }
 

@@ -31,7 +31,9 @@ pub struct Passkey {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Wanted {
     /// Any of filekey.app's. Of several on a security key, the one with this ID is offered first.
-    Any { first: Option<Vec<u8>> },
+    Any {
+        first: Option<Vec<u8>>,
+    },
     Only(Passkey),
 }
 

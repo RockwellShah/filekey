@@ -147,9 +147,8 @@ impl App {
     pub(super) async fn typed_key(self: &Rc<Self>, job: &Job, files: &[PathBuf]) -> Result<Key> {
         let names = wording::names(files);
         if self.entering_code.get() {
-            let line = format!(
-                "Didn't decrypt {names} because the recovery code window is open for other files. Finish or cancel it first."
-            );
+            let line =
+                format!("Didn't decrypt {names} because the recovery code window is open for other files. Finish or cancel it first.");
             self.report(line, false);
             return Err(Error::new("busy", ""));
         }
@@ -179,7 +178,9 @@ impl App {
     pub(super) async fn file_code_key(self: &Rc<Self>, job: &Job, files: &[PathBuf], recovered: &Recovered) -> Result<Key> {
         let Recovered { identity, window } = recovered;
         let opens = window.or(opens_any(self.files, files, identity, &self.namespace, &job.ending)).await.and_then(|opens| {
-            opens.then_some(()).ok_or_else(|| Error::new("recovery_no_match", "the recovery code from your recovery file doesn't open them"))
+            opens
+                .then_some(())
+                .ok_or_else(|| Error::new("recovery_no_match", "the recovery code from your recovery file doesn't open them"))
         });
         match opens {
             Ok(()) => {

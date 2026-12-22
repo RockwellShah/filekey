@@ -50,25 +50,16 @@ impl App {
         self.settings.change(|saved| saved.welcomed = true);
     }
 
-    /// Once, a moment after the first launch: where FileKey is, and how to encrypt and decrypt. A launch shows only the icon by the
-    /// clock otherwise. Not if the person has begun something meanwhile.
-    pub(super) async fn show_welcome(self: &Rc<Self>) {
-        let begun = !self.jobs.borrow().is_empty()
-            || self.line.is_busy()
-            || self.chooser.borrow().is_some()
-            || self.showing_code.get()
-            || self.logs.is_open()
-            || self.updates.is_open()
-            || self.setup.is_open()
-            || self.backup.is_open()
-            || self.progress.is_open();
-        if self.quitting.get() || self.settings.get(|saved| saved.welcomed) {
-            return;
-        }
+    /// Once, the first time that FileKey is opened: how to encrypt and decrypt, and where FileKey is.
+    pub(super) fn show_welcome(self: &Rc<Self>) {
         self.skip_welcome();
-        if !begun && self.welcome.ask(&welcome_screen()).await == Choice::Ok {
-            self.welcome.close("done");
-        }
+        let app = self.clone();
+        tasks::start(async move {
+            if app.welcome.ask(&welcome_screen()).await == Choice::Ok {
+                app.welcome.close("done");
+                app.home.show();
+            }
+        });
     }
 
     // Creating a passkey
@@ -238,7 +229,8 @@ pub fn welcome_screen() -> Screen {
     let (files, up) = if cfg!(windows) {
         ("File Explorer", row(Symbol::Lock, "Find us by the clock", "Look for the little lock in your taskbar, behind the ^ arrow."))
     } else {
-        ("your file manager", row(Symbol::Lock, "Find us up top", "Look for the little lock in your top bar."))
+        // Some desktops show no such icon.
+        ("your file manager", row(Symbol::Lock, "Find us in your panel", "Look for the little lock, or open FileKey from your apps."))
     };
     Screen {
         state: "welcome",
@@ -358,9 +350,7 @@ pub fn ready_screen(wanted: &[PathBuf], how: &How, limit: std::time::Duration) -
     let ready = "Your passkey is ready";
     let (headline, detail) = match how {
         How::NoKey(e) => (ready, wording::key_failure(e, &format!("Your new passkey is saved, but {weren_t}"), limit)),
-        How::Locked { names: [], .. } => {
-            (ready, format!("Your new passkey is saved, but {weren_t}. The other FileKey window says why."))
-        }
+        How::Locked { names: [], .. } => (ready, format!("Your new passkey is saved, but {weren_t}. The other FileKey window says why.")),
         // Not a word about deleting the originals: one that wasn't locked may be the only copy of what's in it.
         How::Locked { names, .. } if names.len() < wanted.len() => {
             (ready, format!("Encrypted {} of {} items. The other FileKey window says why the rest weren't.", names.len(), wanted.len()))

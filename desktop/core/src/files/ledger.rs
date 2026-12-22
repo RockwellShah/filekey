@@ -136,6 +136,11 @@ impl Files {
         }
     }
 
+    /// Whether FileKey can write in its record's folder. If it can't, it encrypts and decrypts nothing.
+    pub fn keeps_record(&self) -> bool {
+        self.ledger.as_ref().is_some_and(|ledger| sys::make_private_folders(ledger).is_ok())
+    }
+
     /// Remove what an earlier run recorded and never cleaned up. What's in use, here or by another copy of FileKey, is left
     /// alone, so this can run at any time.
     pub fn sweep(&self) -> Sweep {
