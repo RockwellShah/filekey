@@ -40,17 +40,18 @@ function Silently([string] $Program, [string] $How = "/S") {
     $process.ExitCode
 }
 
-# FileKey
-
-function Get-FileKeyWindow {
-    $ids = @(Get-Process FileKey -ErrorAction Ignore).Id
+# The windows of a program, and what they say.
+function Get-WindowOf([string] $Program) {
+    $ids = @(Get-Process $Program -ErrorAction Ignore).Id
     $all = [AutomationElement]::RootElement.FindAll("Children", [Condition]::TrueCondition)
     $all | Where-Object { $_.Current.ProcessId -in $ids -and $_.Current.Name }
 }
 
-function Get-FileKeyText {
-    Get-FileKeyWindow | ForEach-Object { $_.FindAll("Descendants", [Condition]::TrueCondition) } | ForEach-Object { $_.Current.Name }
+function Get-TextOf([string] $Program) {
+    Get-WindowOf $Program | ForEach-Object { $_.FindAll("Descendants", [Condition]::TrueCondition) } | ForEach-Object { $_.Current.Name }
 }
+
+# FileKey
 
 function Quit {
     Start-Process "$there\FileKey.exe" "--quit" -Wait
@@ -170,7 +171,7 @@ powershell.exe -NoProfile -Command $make
 
 # Installing it
 Start-Process $Installer
-Check "it installs, and then FileKey opens" (Until "FileKey's window" { Get-FileKeyWindow } 90)
+Check "it installs, and then FileKey opens" (Until "FileKey's window" { Get-WindowOf FileKey } 90)
 [void] (Until "the installer to end" { -not (Get-Process ([IO.Path]::GetFileNameWithoutExtension($Installer)) -ErrorAction Ignore) })
 Check "it's in the Start menu" (Until "the Start menu" { Get-StartApps FileKey })
 Check "it's in the list of installed apps" ((Get-ItemProperty "$windows\Uninstall\FileKey").DisplayName -eq "FileKey")
@@ -211,16 +212,26 @@ Use-StandIn {
     $explorer.Navigate2($folder)
     [void] (Until "Explorer to be back" { $explorer.Document.Folder.Self.Path -eq $folder })
 }
+# Windows asks for the passkey in a window of its own, which doesn't stay behind.
+function Test-Passkey([string] $What) {
+    $asks = { "$(Get-TextOf CredentialUIBroker)" -match "Passkey for filekey\.app" }
+    Check $What $(try { Until "Windows' passkey window" $asks } catch { Write-Host "     $_" })
+    Quit
+    Check "that ends when FileKey quits" $(try { Until "it to go" { -not (& $asks) } 5 } catch { Write-Host "     $_" })
+}
+Open-Menu "report.txt" -Older
+[OlderMenu]::Press("Encrypt with FileKey")
+Test-Passkey "FileKey itself has Windows ask for the passkey"
 # These aren't FileKey's files at all, and it says so at once.
 function Test-Decrypt([string] $What) {
     Check $What (Until "what FileKey says" {
-        $text = "$(Get-FileKeyText)"
+        $text = "$(Get-TextOf FileKey)"
         $text -match "a\.txt\.filekey" -and $text -match "b\.txt\.filekey"
     })
 }
 Open-Menu "a.txt.filekey", "b.txt.filekey" -Older
 [OlderMenu]::Press("Decrypt with FileKey")
-Test-Decrypt "FileKey itself takes them"
+Test-Decrypt "it takes files to decrypt"
 Quit
 foreach ($name in "a", "b") { Invoke-Item "$folder\$name.txt.filekey" }
 Test-Decrypt "encrypted files open with it, all at once"
@@ -233,7 +244,7 @@ $file = fsutil file queryFileID $library
 Check "it updates" ((Silently $Installer) -eq 0)
 Check "FileKey runs again" (Until "FileKey" { Get-Process FileKey -ErrorAction Ignore | Where-Object { $_.Id -ne $first } })
 Test-Rest "with nothing open"
-Check "nothing opened" (-not (Get-FileKeyWindow))
+Check "nothing opened" (-not (Get-WindowOf FileKey))
 Check "the library is a new one" ((fsutil file queryFileID $library) -ne $file)
 [void] [Library]::FreeLibrary($used)
 Quit
@@ -271,6 +282,9 @@ if ($Certificate) {
             # It's in the older menu too, and not twice.
             Test-OlderMenu $cases[0]
         }
+        Open-Menu "report.txt"
+        Press-MenuItem (Until "FileKey in the menu" { Get-MenuItem "Encrypt with FileKey" | Select-Object -First 1 })
+        Test-Passkey "FileKey itself has Windows ask for the passkey from there too"
     }
 }
 
