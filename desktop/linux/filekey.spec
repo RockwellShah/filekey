@@ -15,6 +15,8 @@ Requires: libXi.so.6()(64bit)
 Requires: libxkbcommon-x11.so.0()(64bit)
 Requires: libxkbcommon.so.0()(64bit)
 Requires: hicolor-icon-theme
+# Any font will do, but it can't open a window without one.
+Requires: font(:lang=en)
 Recommends: xdg-desktop-portal
 Recommends: xdg-utils
 # These bring FileKey into the right-click menus of GNOME Files and of Caja.

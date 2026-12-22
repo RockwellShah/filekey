@@ -20,11 +20,11 @@ elif command -v dnf >/dev/null; then
 elif command -v zypper >/dev/null; then
     install() { zypper --quiet --non-interactive --no-gpg-checks install --no-recommends "$@"; }
     remove() { zypper --quiet --non-interactive remove "$@"; }
-    package=("$packages"/*."$processor".rpm) tools=(dbus-1-daemon findutils gzip tar util-linux xdotool xorg-x11-server-Xvfb)
+    package=("$packages"/*."$processor".rpm) tools=(dbus-1-daemon diffutils findutils gzip tar util-linux xdotool xorg-x11-server-Xvfb)
 elif command -v pacman >/dev/null; then
     install() { pacman -Syu --noconfirm --noprogressbar "$@" >/dev/null; }
     # There's no package for this one, only the .tar.gz. That one's libraries are for the person to install.
-    package=() tools=(dbus fontconfig libx11 libxcursor libxi libxkbcommon-x11 ttf-dejavu wayland xdotool xorg-server-xvfb)
+    package=() tools=(dbus diffutils fontconfig libx11 libxcursor libxi libxkbcommon-x11 ttf-dejavu wayland xdotool xorg-server-xvfb)
 else
     fail "This system has none of the package managers that this knows."
 fi
@@ -57,20 +57,27 @@ opens() {
     ' - "$1" || fail "$1 didn't open its window, or didn't quit."
 }
 
-# What there is of these folders, or of the whole system: enough to see that nothing stays behind.
-look() { find "$@" -xdev \( -path /proc -o -path /sys -o -path /tmp -o -name .cache -o -path "$packages" \) -prune -o -print | sort; }
+# What FileKey keeps for a person stays with them when an administrator removes it.
+forget() { rm -r $home/.config/filekey $home/.config/autostart/*FileKey* $home/.local/state/filekey; }
 
-useradd --create-home someone
+# What there is of these folders, or of the whole system: enough to see that nothing stays behind.
+look() {
+    local not=(-path /proc -o -path /sys -o -path /tmp -o -path "$packages" -o -name .cache -o -name mime -o -name '*.cache')
+    find "$@" -xdev \( "${not[@]}" \) -prune -o -print | sort
+}
+
 if [ ${#package[@]} != 0 ]; then
     install "${package[@]}"
     has_libraries /usr/bin/filekey
 fi
 install "${tools[@]}"
+useradd --create-home someone
+as_someone mkdir -p $home/.config/autostart $home/.local/bin $home/.local/share $home/.local/state
 Xvfb :9 -screen 0 1280x800x24 &>/dev/null &
 if [ ${#package[@]} != 0 ]; then
     opens /usr/bin/filekey
     remove filekey
-    rm -r $home/.config/filekey
+    forget
     stays="$(look / | grep -i filekey || true)"
     [ -z "$stays" ] || fail "This stays behind: $stays"
 fi
@@ -87,6 +94,6 @@ as_someone $home/.local/share/filekey/install.sh --remove
 "$unpacked/install.sh" /usr/local
 opens /usr/local/bin/filekey
 /usr/local/share/filekey/install.sh --remove
-rm -r $home/.config/filekey
+forget
 diff <(echo "$before") <(look $home /usr/local) || fail "This stays behind."
 echo "All of it works on $(. /etc/os-release && echo "$PRETTY_NAME")."

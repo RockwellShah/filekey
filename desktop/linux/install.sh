@@ -29,19 +29,25 @@ elif ! "$here/bin/filekey" --version; then
     fail "FileKey can't run on this system."
 fi
 
-# The one that's there goes first, so that no file of it stays behind.
+# The one that's there goes first, so that nothing of it stays behind.
 if [ -e "$list" ]; then
     "$to/bin/filekey" --quit >/dev/null 2>&1 || true
-    while read -r file; do rm -f "$to/$file"; done <"$list"
-    sed 's|/[^/]*$||' "$list" | sort -ru | while read -r folder; do
-        (cd "$to" && rmdir -p "$folder" 2>/dev/null) || true
+    installed="$(LC_ALL=C sort -r "$list")" # so a folder comes after what's in it, and this list is among it all
+    echo "$installed" | while read -r what; do
+        case "$what" in
+            */) rmdir "$to/$what" 2>/dev/null || true ;; # unless something else is in it by now
+            *) rm -f "$to/$what" ;;
+        esac
     done
 fi
 
 if [ -z "$remove" ]; then
+    files="$(cd "$here" && find bin share -type f) share/filekey/install.sh"
+    # Only the folders that aren't there yet go with FileKey.
+    folders="$(cd "$here" && find bin share -type d | while read -r folder; do [ -d "$to/$folder" ] || echo "$folder/"; done) share/filekey/"
     mkdir -p "$to/share/filekey"
-    { (cd "$here" && find bin share -type f) && printf '%s\n' share/filekey/install.sh share/filekey/installed.txt; } >"$list"
-    while read -r file; do
+    printf '%s\n' $files $folders share/filekey/installed.txt >"$list"
+    for file in $files; do
         mkdir -p "$to/$(dirname "$file")"
         case "$file" in
             # Desktops don't always look for programs in this folder, so whatever starts FileKey says where it is.
@@ -49,18 +55,20 @@ if [ -z "$remove" ]; then
                 sed "s|^Exec=filekey |Exec=$to/bin/filekey |; s|^Dependencies=filekey;|Dependencies=$to/bin/filekey;|; s|\[\"filekey\"|[\"$to/bin/filekey\"|" \
                     "$here/$file" >"$to/$file"
                 ;;
-            share/filekey/installed.txt) ;;
             share/filekey/install.sh) cp "$here/install.sh" "$to/$file" ;;
             *) cp "$here/$file" "$to/$file" ;;
         esac
-    done <"$list"
+    done
     # Dolphin takes its items from a home folder only where they may be run.
     chmod 755 "$to/bin/filekey" "$to/share/filekey/install.sh" "$to"/share/kio/servicemenus/filekey-*.desktop
 fi
 
 # Have the desktop look again.
 if [ -d "$to/share/applications" ] && command -v update-desktop-database >/dev/null; then update-desktop-database -q "$to/share/applications" || true; fi
-if [ -d "$to/share/mime" ] && command -v update-mime-database >/dev/null; then update-mime-database "$to/share/mime" || true; fi
+if [ -d "$to/share/mime" ] && command -v update-mime-database >/dev/null; then
+    mkdir -p "$to/share/mime/packages" # which it doesn't go without
+    update-mime-database "$to/share/mime" || true
+fi
 if [ -e "$to/share/icons/hicolor/icon-theme.cache" ] && command -v gtk-update-icon-cache >/dev/null; then
     gtk-update-icon-cache -q -t -f "$to/share/icons/hicolor" || true
 fi
