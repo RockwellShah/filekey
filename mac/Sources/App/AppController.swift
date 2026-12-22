@@ -100,6 +100,14 @@ final class Job {
         self.mode = mode
         self.keySource = keySource
     }
+
+    /// Tell macOS that the person's work is under way, until the activity it gives back is ended: a Mac left alone then
+    /// doesn't go to sleep in the middle of it (which would stop the work, with nothing saved), and FileKey isn't slowed
+    /// down while its windows are out of sight (App Nap). The screen can still go dark and lock. Anyone on this Mac can
+    /// read the reason (`pmset -g assertions`), so it names no file.
+    func keepAwake() -> NSObjectProtocol {
+        ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: mode == .lock ? "Encrypting files" : "Decrypting files")
+    }
 }
 
 /// How far one request's work has got: which of its files, and how far into it. The work updates it after
@@ -2616,6 +2624,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         //    so the key goes when the work ends.
         job.state = .working
         job.workingSince = Date()
+        let awake = job.keepAwake()
+        defer { ProcessInfo.processInfo.endActivity(awake) }
         refreshBusy()
         // The progress window comes up only if the work is still going a second from now (refreshProgress).
         showProgressWhileWorking()
