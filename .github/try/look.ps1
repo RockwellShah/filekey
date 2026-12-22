@@ -96,30 +96,32 @@ function Show-Folder {
     Start-Sleep 2
 }
 $shell = New-Object -ComObject Shell.Application
-[void] ([Person]::Run("`"$Installer`" /S", 120))
-$shell.Open($folder); Show-Folder
-Look "as an administrator, as it's installed"
-foreach ($name in "Encrypt", "Decrypt") {
-    New-Item "HKCU:\Software\Classes\AllFilesystemObjects\shell\FileKey.$name\command" -Force -Value "`"$there\FileKey.exe`" --$($name.ToLower()) `"%1`"" | Out-Null
+function Show-Explorers([string] $When) {
+    Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" | ForEach-Object { Write-Host "$When, Explorer $($_.ProcessId) has level $([Person]::Level($_.ProcessId)): $($_.CommandLine)" }
 }
-Look "as an administrator, with a command beside the handler"
-foreach ($name in "Encrypt", "Decrypt") { Remove-Item "HKCU:\Software\Classes\AllFilesystemObjects\shell\FileKey.$name\command" }
-$ids = "{e7fa040e-48e8-4f06-bcd5-15fda973ba97}", "{42b65e5a-1e46-4e3a-983b-ff641985f2d6}"
-foreach ($id in $ids) { Copy-Item "HKCU:\Software\Classes\CLSID\$id" "HKLM:\Software\Classes\CLSID\$id" -Recurse }
-Look "as an administrator, with the classes for everyone"
-foreach ($id in $ids) { Remove-Item "HKLM:\Software\Classes\CLSID\$id" -Recurse }
-$explorer.Quit()
-# Explorer as it is for a person, instead of the administrator's one. Windows would start that again by itself.
+# Whether a program that runs as this can make the class that Explorer needs.
+$make = "try { [void] [Activator]::CreateInstance([Type]::GetTypeFromCLSID('{e7fa040e-48e8-4f06-bcd5-15fda973ba97}')); 'it can be made' } catch { `$_.Exception.InnerException.Message + `$_.Exception.Message }"
+function Test-Class([string] $Who) {
+    $script = "$env:TEMP\make.ps1"; $out = "$env:TEMP\made-$Who.txt"
+    Set-Content $script "$make | Set-Content '$out'"
+    $command = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$script`""
+    if ($Who -eq "person") { [void] [Person]::Run($command, 60) } else { cmd /c $command }
+    Write-Host "for a ${Who}: $(Get-Content $out)"
+}
+[void] ([Person]::Run("`"$Installer`" /S", 120))
+Test-Class "administrator"
+Test-Class "person"
+Show-Explorers "at first"
 Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" AutoRestartShell 0
 Stop-Process -Name explorer -Force
 [void] (Until "Explorer to end" { -not (Get-Process explorer -ErrorAction Ignore) })
-[Person]::Start("$env:windir\explorer.exe")
-[void] (Until "the taskbar" { [Screen]::FindWindowExW([IntPtr]::Zero, [IntPtr]::Zero, "Shell_TrayWnd", [NullString]::Value) -ne [IntPtr]::Zero })
-Start-Sleep 5
-
-
-[Person]::Run("cmd.exe /c whoami /groups > `"$env:TEMP\who.txt`"", 20)
-Get-Content "$env:TEMP\who.txt" | Select-String "Label|Administrators" | Write-Host
+[Person]::Start("$env:windir\explorer.exe /nouaccheck")
+Start-Sleep 15
+Show-Explorers "started anew"
+Write-Host "its shell window is $([Screen]::GetShellWindow())"
 [Person]::Start("$env:windir\explorer.exe `"$folder`""); Show-Folder
+Show-Explorers "with a folder open"
+$owner = 0; [void] [Screen]::GetWindowThreadProcessId($explorer.HWND, [ref] $owner)
+Write-Host "the folder's window is Explorer $owner's"
 Look "as a person, as it's installed"
 exit 0

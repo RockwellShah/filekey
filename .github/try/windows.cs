@@ -9,6 +9,8 @@ using System.Threading;
 public static class Screen {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr of, IntPtr after, string kind, string title);
+    [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr window, out int process);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(int what, int x, int y, int more, IntPtr extra);
 
@@ -77,7 +79,21 @@ public static class Person {
     [DllImport("kernel32.dll")] static extern int WaitForSingleObject(IntPtr handle, int time);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetExitCodeProcess(IntPtr process, out int code);
 
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(int access, bool inherit, int process);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, int access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int kind, byte[] information, int size, out int needed);
+
     static void Must(bool done) { if (!done) throw new Win32Exception(); }
+
+    // A program's integrity level: 8192 is a person's, and 12288 an administrator's.
+    public static int Level(int process) {
+        IntPtr token;
+        int needed;
+        var label = new byte[100];
+        Must(OpenProcessToken(OpenProcess(0x1000, false, process), 8, out token)); // PROCESS_QUERY_LIMITED_INFORMATION, TOKEN_QUERY
+        Must(GetTokenInformation(token, 25, label, label.Length, out needed));
+        return BitConverter.ToInt32(label, needed - 4); // It ends with the level.
+    }
 
     // This program's own, without an administrator's rights, and with a medium integrity level.
     static IntPtr Token() {
