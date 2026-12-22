@@ -282,7 +282,7 @@ impl Files {
     ) -> Result<PathBuf> {
         let changed =
             || Error::new("source_changed", format!("{shown} changed while it was being encrypted. Try again once it's finished saving"));
-        let staged = Staged::new(self, dest, false)?;
+        let mut staged = Staged::new(self, dest, false)?;
         let mut out = staged.writer();
         let total = source.size();
         let encrypted = format::self_encrypt(
@@ -351,7 +351,7 @@ impl Files {
             return recovery_file::read(&source, &opened, namespaces, job.cancel).map(Decrypted::RecoveryFile);
         }
         let foreign = !opened.self_encrypted;
-        let staged = Staged::new(self, &dest, true)?;
+        let mut staged = Staged::new(self, &dest, true)?;
         let mut out = staged.writer();
         let total = source.size();
         format::read_payload(

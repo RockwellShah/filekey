@@ -1715,7 +1715,7 @@ fn a_recovery_file_is_checked_before_its_named() {
     let Ok(folder) = files.recovery_folder(&dir.0) else {
         return; // this disk can't take one
     };
-    let staged = folder.stage(&main, &backup).unwrap();
+    let mut staged = folder.stage(&main, &backup).unwrap();
     if !sys::TEMP_FILES_VANISH {
         assert!(dir.names().is_empty());
     }
@@ -1735,8 +1735,11 @@ fn a_recovery_file_is_checked_before_its_named() {
     drop(folder.stage(&main, &backup).unwrap());
     let stopped = CancelFlag::new();
     stopped.cancel();
-    assert_eq!(code(folder.stage(&main, &backup).unwrap().publish(&stopped)), "cancelled");
+    let mut staged = folder.stage(&main, &backup).unwrap();
+    assert_eq!(code(staged.publish(&stopped)), "cancelled");
     assert_eq!(dir.names().len(), 2);
+    // One that couldn't have its name can be tried again.
+    assert_eq!(name(&staged.publish(&CancelFlag::new()).unwrap()), "FileKey recovery code (3).txt.filekey");
 }
 
 #[test]

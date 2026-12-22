@@ -196,8 +196,9 @@ impl StagedRecoveryFile<'_> {
         }
     }
 
-    /// Give it its name in the folder. Once this returns, the file stays.
-    pub fn publish(self, cancel: &CancelFlag) -> Result<PathBuf> {
+    /// Give it its name in the folder. Once it has that, the file stays. When it can't have it (the disk is full, say), this can be
+    /// tried again.
+    pub fn publish(&mut self, cancel: &CancelFlag) -> Result<PathBuf> {
         let rules = self.0.rules();
         self.0.publish(0o600, cancel, &|n| locked_name(RECOVERY_FILE_NAME, n, rules))
     }

@@ -16,8 +16,6 @@ const MOST_BACKUP_KEYS: usize = 50;
 pub struct Saved {
     /// A passkey has answered here, or was made here. Until then the first lock opens the setup window.
     pub passkey_ready: bool,
-    /// The person's own passkey answered from a phone or a security key: one that this computer doesn't hold.
-    pub passkey_elsewhere: bool,
     /// The number in the usual name of the passkey that was last saved here: "FileKey 2" is 2.
     pub passkey_number: u32,
     /// The passkey on a security key that was used last, which is offered first when the key has more than one.

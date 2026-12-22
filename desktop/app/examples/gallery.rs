@@ -81,7 +81,8 @@ async fn show_all(gallery: &Gallery) {
     gallery.picture(progress.window().window(), "progress").await;
     let report: Vec<_> = (1..=9)
         .map(|n| match n {
-            1 => "Couldn't encrypt “A rather long name for a file, which goes on and on.pdf” because the passkey prompt was cancelled.".into(),
+            1 => "Couldn't encrypt “A rather long name for a file, which goes on and on.pdf” because the passkey prompt was cancelled."
+                .into(),
             n => format!("Couldn't decrypt “Report {n}.pdf.filekey”: it was encrypted with a different passkey, or it has been changed."),
         })
         .collect();
@@ -118,7 +119,7 @@ async fn show_all(gallery: &Gallery) {
     gallery.picture(code.window().window(), "recovery-file").await;
     code.close("done");
 
-    let entry = RecoveryEntry::new(Arc::new(Files::default()));
+    let entry = RecoveryEntry::new(Box::leak(Box::default()));
     scheme!(gallery, entry);
     let asks = entry.clone();
     filekey::tasks::start(async move {
@@ -150,10 +151,7 @@ async fn show_all(gallery: &Gallery) {
         detail: format!("Version 1.1 is ready to download. You have {}.", updates::VERSION),
         changes: vec!["Bigger files encrypt faster.".into(), "A folder that changes while it's being encrypted is noticed sooner.".into()],
         busy: false,
-        buttons: vec![
-            Button::new("Not Now", UpdateChoice::Dismiss, Role::Cancel),
-            Button::preferred("Download", UpdateChoice::Download),
-        ],
+        buttons: vec![Button::new("Not Now", UpdateChoice::Dismiss, Role::Cancel), Button::preferred("Download", UpdateChoice::Download)],
     });
     gallery.picture(window.window().window(), "updates-newer").await;
     window.close();
@@ -175,80 +173,102 @@ fn screens() -> Vec<(&'static str, Screen)> {
     ];
     let phone = qr("FIDO:/08254689345129873451298734509187234501982734509182734509187234509182734509182734509187234509");
     vec![
-        ("welcome", Screen {
-            state: "welcome",
-            title: "FileKey".into(),
-            headline: "Welcome to FileKey".into(),
-            centered: true,
-            rows: vec![
-                row(Symbol::Click, "Right-click any file or folder to encrypt", "In File Explorer, choose “Encrypt with FileKey”."),
-                row(Symbol::Document, "Double-click to decrypt", "Only you can open it."),
-                row(Symbol::Lock, "Find us down by the clock", "Look for the little lock in your taskbar, behind the ^ arrow."),
-            ],
-            buttons: vec![Button::preferred("Let's Go", Choice::Ok)],
-            ..Screen::default()
-        }),
-        ("setup-choose", Screen {
-            state: "choose",
-            title: "Set Up FileKey".into(),
-            headline: "Create a passkey to encrypt files".into(),
-            detail: "Your passkey is the key to your files. It's saved in your password manager, on your phone or on a security key.".into(),
-            note: "If you've used FileKey before, use that passkey instead. A new one won't open your old files.".into(),
-            shows_name: true,
-            buttons: choose.clone(),
-            ..Screen::default()
-        }),
-        ("setup-waiting", Screen {
-            state: "saving",
-            title: "Set Up FileKey".into(),
-            headline: "Save your new passkey".into(),
-            detail: "Save it in the passkey window.".into(),
-            shows_name: true,
-            waiting: true,
-            busy: true,
-            buttons: choose,
-            ..Screen::default()
-        }),
-        ("setup-ready", Screen {
-            state: "ready",
-            title: "Set Up FileKey".into(),
-            headline: "Encrypted with your new passkey".into(),
-            detail: "“Report.pdf.filekey” is next to the original.".into(),
-            note: "If you lose this passkey, you'll need a backup key or its recovery code to open your files.".into(),
-            buttons: vec![
-                Button::new("Set Up a Backup Key…", Choice::Backup, Role::Leading),
-                Button::new("Show Recovery Code…", Choice::Recovery, Role::Plain),
-                Button::preferred("Done", Choice::Done),
-            ],
-            ..Screen::default()
-        }),
-        ("key-phone", Screen {
-            state: "phone",
-            title: "Encrypt “Report.pdf”".into(),
-            headline: "Scan with your phone".into(),
-            detail: "Your phone needs Bluetooth on. Or touch your security key.".into(),
-            code: Some(phone),
-            buttons: vec![Button::cancel(Choice::Cancel)],
-            ..Screen::default()
-        }),
-        ("key-pin", Screen {
-            state: "pin",
-            title: "Encrypt “Report.pdf”".into(),
-            headline: "Enter your security key's PIN".into(),
-            detail: "3 tries left before the key locks.".into(),
-            shows_pin: true,
-            buttons: vec![Button::cancel(Choice::Cancel), Button::preferred("Continue", Choice::Ok)],
-            ..Screen::default()
-        }),
-        ("key-pick", Screen {
-            state: "pick",
-            title: "Decrypt “Report.pdf.filekey”".into(),
-            headline: "Choose a passkey".into(),
-            detail: "Your security key has more than one FileKey passkey.".into(),
-            choices: vec!["FileKey · B29F 9A14".into(), "FileKey 2 · 0C41 77D0".into()],
-            buttons: vec![Button::cancel(Choice::Cancel), Button::preferred("Continue", Choice::Ok)],
-            ..Screen::default()
-        }),
+        (
+            "welcome",
+            Screen {
+                state: "welcome",
+                title: "FileKey".into(),
+                headline: "Welcome to FileKey".into(),
+                centered: true,
+                rows: vec![
+                    row(Symbol::Click, "Right-click any file or folder to encrypt", "In File Explorer, choose “Encrypt with FileKey”."),
+                    row(Symbol::Document, "Double-click to decrypt", "Only you can open it."),
+                    row(Symbol::Lock, "Find us down by the clock", "Look for the little lock in your taskbar, behind the ^ arrow."),
+                ],
+                buttons: vec![Button::preferred("Let's Go", Choice::Ok)],
+                ..Screen::default()
+            },
+        ),
+        (
+            "setup-choose",
+            Screen {
+                state: "choose",
+                title: "Set Up FileKey".into(),
+                headline: "Create a passkey to encrypt files".into(),
+                detail: "Your passkey is the key to your files. It's saved in your password manager, on your phone or on a security key."
+                    .into(),
+                note: "If you've used FileKey before, use that passkey instead. A new one won't open your old files.".into(),
+                shows_name: true,
+                buttons: choose.clone(),
+                ..Screen::default()
+            },
+        ),
+        (
+            "setup-waiting",
+            Screen {
+                state: "saving",
+                title: "Set Up FileKey".into(),
+                headline: "Save your new passkey".into(),
+                detail: "Save it in the passkey window.".into(),
+                shows_name: true,
+                waiting: true,
+                busy: true,
+                buttons: choose,
+                ..Screen::default()
+            },
+        ),
+        (
+            "setup-ready",
+            Screen {
+                state: "ready",
+                title: "Set Up FileKey".into(),
+                headline: "Encrypted with your new passkey".into(),
+                detail: "“Report.pdf.filekey” is next to the original.".into(),
+                note: "If you lose this passkey, you'll need a backup key or its recovery code to open your files.".into(),
+                buttons: vec![
+                    Button::new("Set Up a Backup Key…", Choice::Backup, Role::Leading),
+                    Button::new("Show Recovery Code…", Choice::Recovery, Role::Plain),
+                    Button::preferred("Done", Choice::Done),
+                ],
+                ..Screen::default()
+            },
+        ),
+        (
+            "key-phone",
+            Screen {
+                state: "phone",
+                title: "Encrypt “Report.pdf”".into(),
+                headline: "Scan with your phone".into(),
+                detail: "Your phone needs Bluetooth on. Or touch your security key.".into(),
+                code: Some(phone),
+                buttons: vec![Button::cancel(Choice::Cancel)],
+                ..Screen::default()
+            },
+        ),
+        (
+            "key-pin",
+            Screen {
+                state: "pin",
+                title: "Encrypt “Report.pdf”".into(),
+                headline: "Enter your security key's PIN".into(),
+                detail: "3 tries left before the key locks.".into(),
+                shows_pin: true,
+                buttons: vec![Button::cancel(Choice::Cancel), Button::preferred("Continue", Choice::Ok)],
+                ..Screen::default()
+            },
+        ),
+        (
+            "key-pick",
+            Screen {
+                state: "pick",
+                title: "Decrypt “Report.pdf.filekey”".into(),
+                headline: "Choose a passkey".into(),
+                detail: "Your security key has more than one FileKey passkey.".into(),
+                choices: vec!["FileKey · B29F 9A14".into(), "FileKey 2 · 0C41 77D0".into()],
+                buttons: vec![Button::cancel(Choice::Cancel), Button::preferred("Continue", Choice::Ok)],
+                ..Screen::default()
+            },
+        ),
     ]
 }
 

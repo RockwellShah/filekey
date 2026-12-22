@@ -3,7 +3,7 @@
 import { Button, ComboBox, LineEdit, Palette, Spinner } from "std-widgets.slint";
 import { ButtonRow, Detail, Headline, Keys, Look, Note, Press } from "common.slint";
 
-export enum Symbol { document, click, lock }
+export enum Symbol { document, click, lock, key }
 
 /// A row of a welcoming screen: one thing to know.
 export struct PanelRow {
@@ -217,7 +217,7 @@ export component PanelWindow inherits Window {
                             Image {
                                 width: 34px;
                                 height: 34px;
-                                source: row.symbol == Symbol.document ? @image-url("icons/document-lock.svg") : row.symbol == Symbol.click ? @image-url("icons/click.svg") : @image-url("icons/lock.svg");
+                                source: row.symbol == Symbol.document ? @image-url("icons/document-lock.svg") : row.symbol == Symbol.click ? @image-url("icons/click.svg") : row.symbol == Symbol.key ? @image-url("icons/key.svg") : @image-url("icons/lock.svg");
                                 colorize: Palette.accent-background;
                                 // Only a picture of what the lines beside it say.
                                 accessible-role: none;

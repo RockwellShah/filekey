@@ -8,7 +8,7 @@ mod recovery;
 mod updates;
 
 pub use logs::Logs;
-pub use panel::{Choice, Panel, Row, Screen};
+pub use panel::{Choice, Panel, Row, Screen, clean_name};
 pub use progress::Progress;
 pub use recovery::{RecoveryCode, RecoveryCodePress, RecoveryEntry};
 pub use updates::{UpdateChoice, UpdateScreen, Updates};
@@ -90,7 +90,9 @@ impl<C: Copy> Buttons<C> {
 }
 
 /// What someone else is told, once they've said that they want to be.
-struct Told<T>(RefCell<Option<Rc<dyn Fn(T)>>>);
+pub(crate) struct Told<T>(RefCell<Option<Tell<T>>>);
+
+type Tell<T> = Rc<dyn Fn(T)>;
 
 impl<T> Default for Told<T> {
     fn default() -> Self {
@@ -99,11 +101,11 @@ impl<T> Default for Told<T> {
 }
 
 impl<T> Told<T> {
-    fn set(&self, tell: impl Fn(T) + 'static) {
+    pub(crate) fn set(&self, tell: impl Fn(T) + 'static) {
         *self.0.borrow_mut() = Some(Rc::new(tell));
     }
 
-    fn tell(&self, what: T) {
+    pub(crate) fn tell(&self, what: T) {
         let tell = self.0.borrow().clone();
         if let Some(tell) = tell {
             tell(what);

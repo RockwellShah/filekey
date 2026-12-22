@@ -1,6 +1,17 @@
 //! Linux desktops' own ways.
 
 use slint::PhysicalPosition;
+use std::path::PathBuf;
+
+/// The number that a window goes by here, for what goes over it. There's none that other programs know.
+pub fn handle(_window: &slint::Window) -> Option<isize> {
+    None
+}
+
+/// The person's Documents folder.
+pub fn documents() -> Option<PathBuf> {
+    None
+}
 
 /// The font for text in columns.
 pub const MONOSPACE: &str = "monospace";

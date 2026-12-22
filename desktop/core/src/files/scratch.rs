@@ -161,7 +161,7 @@ impl<'a> Staged<'a> {
     }
 
     /// See the finished file onto the disk, give it the permissions `mode`, and then its first free name.
-    pub fn publish(mut self, mode: u32, cancel: &CancelFlag, name: &dyn Fn(u32) -> String) -> Result<PathBuf> {
+    pub fn publish(&mut self, mode: u32, cancel: &CancelFlag, name: &dyn Fn(u32) -> String) -> Result<PathBuf> {
         cancel.check()?;
         let (files, dest) = (self.files, self.dest);
         self.file().sync_all().map_err(|e| write_failure(&e, dest.path.display()))?;

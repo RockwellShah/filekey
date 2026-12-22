@@ -1,5 +1,8 @@
 //! FileKey for Windows and Linux.
 
+pub mod app;
+pub mod computer;
+pub mod ending;
 pub mod job;
 pub mod settings;
 pub mod system;

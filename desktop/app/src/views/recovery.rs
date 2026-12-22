@@ -249,7 +249,7 @@ impl RecoveryCode {
 /// Decrypt is on only once the code opens at least one of them.
 pub struct RecoveryEntry {
     window: RecoveryEntryWindow,
-    files: Arc<Files>,
+    files: &'static Files,
     now: RefCell<Entering>,
     /// Told when the window closes, and how: "decrypt", "cancel", "close" for its close button, or why FileKey closed it.
     closed: Told<&'static str>,
@@ -267,7 +267,7 @@ struct Entering {
 }
 
 impl RecoveryEntry {
-    pub fn new(files: Arc<Files>) -> Rc<Self> {
+    pub fn new(files: &'static Files) -> Rc<Self> {
         let window = RecoveryEntryWindow::new().expect("a window");
         prepare(&window);
         let buttons = [Button::cancel(false), Button { disabled: true, ..Button::preferred("Decrypt", true) }];
@@ -392,7 +392,7 @@ impl RecoveryEntry {
         let (code, count) = (identity.fingerprint().code(), paths.len());
         let identity = Arc::new(identity);
         self.say(&wording::trying(&code, count));
-        let (entry, files) = (Rc::downgrade(self), self.files.clone());
+        let (entry, files) = (Rc::downgrade(self), self.files);
         tasks::start(async move {
             let (stopped, tried) = (trial.clone(), identity.clone());
             let found = tasks::background(move || {

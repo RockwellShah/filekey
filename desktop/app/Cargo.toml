@@ -20,7 +20,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
-arboard = "3.7.0"
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 filekey-core = { path = "../core" }
 filekey-passkeys = { path = "../passkeys" }
