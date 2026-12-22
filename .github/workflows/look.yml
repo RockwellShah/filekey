@@ -1,0 +1,29 @@
+# Only while a failure is being looked into: prints the pictures that a run took.
+name: look
+
+on:
+  push:
+    paths: [".github/workflows/look.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: installer-windows-11-arm
+          run-id: 51110014246
+          github-token: ${{ github.token }}
+          path: photos
+      - run: |
+          command -v convert >/dev/null || { sudo apt-get update -qq && sudo apt-get install -yqq imagemagick; }
+          cd photos
+          ls -l --time-style=full-iso | head -200
+          for picture in *.png; do
+            echo "PICTURE $picture $(convert "$picture" -resize 60% -quality 75 jpg:- | base64 -w 0)"
+          done
