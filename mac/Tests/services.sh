@@ -1960,6 +1960,47 @@ wait_for 'holds_report' 3; told=$?
 ok_report
 check '[ $rc = 0 ] && [ "$(latest "setup-window closed by=")" = test-screen ] && [ "${after%% | title=*}" = "visible=no" ] && [ "$(events "stop by=test-screen jobs=0 waiting=1")" = $((locks + 1)) ] && [ $told = 0 ] && ! ready_set' \
   "a screen lock closes the setup window and ends its request: nothing is written, and the progress window says what the lock stopped"
+# A screen lock once the passkey is made and the lock itself is under way: that goes on, but the window goes all the same,
+# so the progress window says what its last screen would have about losing the passkey.
+LOSE="If you lose your new passkey, you'll need a backup key or its recovery code to open your files. Both are under Recovery in the FileKey menu."
+defaults write "$BID" FKPasskeyReady -bool false
+mkdir -p "$W/set11" && head -c 8000000 /dev/urandom > "$W/set11/$NAME.bin"
+defaults write "$BID" FKTestSlowMs -int 40
+before=$(events "request mode=lock"); chooses=$(shows choose); lockings=$(shows locking); readies=$(shows ready)
+goes=$(events "stop by=test-screen jobs=0 waiting=0 going-on=1")
+"$PS" "$LOCK_SVC" "$W/set11/$NAME.bin" --expect "$W/set11/$NAME.bin.filekey" --wait 30 > /dev/null &
+P1=$!
+wait_for '[ "$(shows choose)" -gt $chooses ]' 5
+spress "Create Passkey"
+wait_for 'started lock $before' 10; going=$?
+post_and_wait screen-locked "cleared by=test-screen"
+after=$(swin)
+wait "$P1"; rc=$?
+wait_for 'all_freed' 5; freed=$?
+defaults delete "$BID" FKTestSlowMs
+wait_for 'holds_report' 3; told=$?
+said=$(both_have "$LOSE"); named="$(report_has "$NAME") $(logs_have "$NAME")"
+ok_report
+check '[ $going = 0 ] && [ "$(shows locking)" = $((lockings + 1)) ] && [ "$(latest "setup-window closed by=")" = test-screen ] && [ "${after%% | title=*}" = "visible=no" ] && [ "$(events "stop by=test-screen jobs=0 waiting=0 going-on=1")" = $((goes + 1)) ] && [ $rc = 0 ] && [ $freed = 0 ] && [ "$(shows ready)" = $readies ] && [ $told = 0 ] && [ "$said" = yes ] && [ "$named" = "no no" ]' \
+  "...and a screen lock during the first lock itself closes the window while the lock goes on, and the progress window says what losing the new passkey means and where the backup key and the recovery code are, naming no file" \
+  "going=$going after=$after rc=$rc freed=$freed told=$told said=$said named=$named"
+# The same for sleep with the last screen up, nothing pressed there yet.
+defaults write "$BID" FKPasskeyReady -bool false
+mkdir -p "$W/set12" && cp "$W/$NAME" "$W/set12/"
+chooses=$(shows choose); readies=$(shows ready); sleeps=$(events "stop by=test-sleep jobs=0 waiting=0")
+"$PS" "$LOCK_SVC" "$W/set12/$NAME" --expect "$W/set12/$NAME.filekey" --wait 10 > /dev/null &
+P1=$!
+wait_for '[ "$(shows choose)" -gt $chooses ]' 5
+spress "Create Passkey"
+wait_for '[ "$(shows ready)" -gt $readies ]' 10; up=$?
+wait "$P1"; rc=$?
+post_and_wait sleep "stop by=test-sleep"
+after=$(swin)
+wait_for 'holds_report' 3; told=$?
+said=$(both_have "$LOSE")
+ok_report
+check '[ $up = 0 ] && [ $rc = 0 ] && [ "$(latest "setup-window closed by=")" = test-sleep ] && [ "${after%% | title=*}" = "visible=no" ] && [ "$(events "stop by=test-sleep jobs=0 waiting=0")" = $((sleeps + 1)) ] && [ $told = 0 ] && [ "$said" = yes ]' \
+  "...and so does sleep with the window's last screen up" "up=$up rc=$rc after=$after told=$told said=$said"
 # An unlock on a Mac with no passkey set up yet goes straight to the usual sheet, never the setup window: only the
 # passkey that locked a file opens it. That passkey answering counts as one set up, so the first lock after it
 # doesn't open the setup window either.

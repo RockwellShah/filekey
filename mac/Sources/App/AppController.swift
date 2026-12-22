@@ -890,7 +890,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dropKeyLine()
         let by = "\(test ? "test-" : "")\(reason.rawValue)"
         recoveryEntry.cancel(stopped, by: by)
-        // The setup window too, whatever it shows: a stop stops the setup, and its last screen names files.
+        // The setup window too, whatever it shows: a stop stops the setup, and its last screen names files. That screen
+        // is also where someone learns what losing the passkey they just made means, so when sleep or a screen lock closes
+        // the window once it's made, the progress window says that instead.
+        let unattended = reason == .sleep || reason == .screen
+        let backupUnsaid = unattended && ["using", "locking", "ready"].contains(setupWindow.state)
         setupWindow.close(by: by)
         // And Set Up a Backup Key…: its chooser, its window, and its last write unless it's already named.
         backupCancel?.cancel()
@@ -898,13 +902,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         backupWindow.close(by: by)
         event("stop by=\(by) jobs=\(working) waiting=\(waiting)\(waitingForCode > 0 ? " recovery=\(waitingForCode)" : "")"
             + (checking > 0 ? " checking=\(checking)" : "") + (goingOn > 0 ? " going-on=\(goingOn)" : ""))
-        guard working + checking + waiting + waitingForCode > 0 else { return }
-        // One still checking its files is in progress too, as far as the person can tell.
-        let line = Wording.stopLine(reason, inProgress: working + checking, waiting: waiting, waitingForCode: waitingForCode)
-        say(line)
+        var lines: [String] = []
+        if working + checking + waiting + waitingForCode > 0 {
+            // One still checking its files is in progress too, as far as the person can tell.
+            lines.append(Wording.stopLine(reason, inProgress: working + checking, waiting: waiting, waitingForCode: waitingForCode))
+        }
+        if backupUnsaid { lines.append(Self.newPasskeyNote) }
+        for line in lines { say(line) }
         // Stops the system makes (sleep, screen lock) can happen with FileKey out of sight, and nobody pressed
         // anything, so the progress window says so. Stop and Quit don't: whoever pressed them knows.
-        if reason == .sleep || reason == .screen { reportLines([line], keep: true) }
+        if unattended { reportLines(lines, keep: true) }
     }
 
     // MARK: The key, one request at a time
@@ -1973,6 +1980,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // Sentences never name a button or menu item with its "…": that's for the button itself (as Apple writes them).
     private static let backupNote = "If you lose this passkey, you'll need a backup key or its recovery code to open your files."
+    /// The same for the progress window, when sleep or a screen lock closed the setup window (`stopAll`).
+    private static let newPasskeyNote = "If you lose your new passkey, you'll need a backup key or its recovery code to open your files. Both are under Recovery in the FileKey menu."
 
     /// Create Passkey… is done.
     private func madeScreen(_ made: CreatedPasskey) -> PasskeySetupWindow.Screen {
