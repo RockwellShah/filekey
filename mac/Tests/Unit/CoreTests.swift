@@ -22,6 +22,7 @@ func coreTests() {
     lockEdgeTests()
     folderTripTests()
     networkZipTests()
+    refusedPermissionTests()
     progressTests()
     stopTests()
     cloudTests()
@@ -975,6 +976,81 @@ private func networkZipTests() {
         expect("LK-41", "...and no temp folder is left either way", left.isEmpty)
     } catch {
         expect("LK-41", "a folder can be locked with its zip in a temp folder (\(error))", false)
+    }
+}
+
+/// A server may refuse to change permissions and keep to access rules of its own (a NAS or a Windows share can be set up
+/// so). Here the Mac's own disk plays one, with temp folders as on a disk that doesn't clone files, and refuses too as a
+/// disk attached to the Mac, which has to take them.
+private func refusedPermissionTests() {
+    let dir = scratchFolder("modes")
+    let fm = FileManager.default
+    let file = dir.appendingPathComponent("x.txt"), folder = dir.appendingPathComponent("Fo"), out = dir.appendingPathComponent("out")
+    func names(_ d: URL) -> [String] { ((try? fm.contentsOfDirectory(atPath: d.path)) ?? []).sorted() }
+    func refusing<T>(remote: Bool, _ body: () throws -> T) rethrows -> T {
+        FileOps.testNoClone = true
+        FileOps.testRefuseModes = true
+        FileOps.testRemoteDisk = remote
+        defer {
+            FileOps.testNoClone = false
+            FileOps.testRefuseModes = false
+            FileOps.testRemoteDisk = false
+        }
+        return try body()
+    }
+    func unlock(_ url: URL) throws -> URL { try FileOps.unlock(url, namespaces: [site], resolveIdentity: { _ in alice }).output }
+    do {
+        try fm.createDirectory(at: folder.appendingPathComponent("sub"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: out, withIntermediateDirectories: true)
+        try bytes("one\n").write(to: file)
+        try bytes("two\n").write(to: folder.appendingPathComponent("sub/run.sh"))
+        chmod(folder.appendingPathComponent("sub/run.sh").path, 0o755)
+        let before = tree(folder), items = names(dir)
+
+        let own = refusing(remote: false) {
+            (fileKeyError { _ = try FileOps.lock(file, identity: alice) }, fileKeyError { _ = try FileOps.lock(folder, identity: alice) })
+        }
+        expect("LK-15", "a disk of the Mac's own that won't take a locked copy's permissions fails the lock, a file's and a folder's, with nothing saved",
+               own.0?.code == "write_failed" && own.0?.message == "can't set permissions: Permission denied"
+                   && own.1?.code == "write_failed" && names(dir) == items)
+        let made = try refusing(remote: true) { () -> (file: URL, folder: URL) in
+            for url in [file, folder] {
+                let locked = try FileOps.lock(url, identity: alice)
+                try fm.moveItem(at: locked, to: out.appendingPathComponent(locked.lastPathComponent))
+            }
+            return (try unlock(out.appendingPathComponent("x.txt.filekey")), try unlock(out.appendingPathComponent("Fo.zip.filekey")))
+        }
+        expect("LK-41 UL-56", "...while on a network disk whose server refuses, a file and a folder lock and unlock whole, nothing else left",
+               (try? Data(contentsOf: made.file)) == bytes("one\n") && tree(made.folder) == before
+                   && names(out) == ["Fo", "Fo.zip.filekey", "x.txt", "x.txt.filekey"] && names(dir) == items)
+
+        // A temp folder others could open, first by its permissions (0755), then by an access rule that lets everyone in.
+        // On a disk of the Mac's own, at the top of a network one, and beside the result there: what stops it, if anything.
+        let shared = dir.appendingPathComponent("shared")
+        try fm.createDirectory(at: shared, withIntermediateDirectories: true)
+        func refusals() -> [String?] {
+            let fd = open(shared.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            defer { close(fd) }
+            return [(false, true), (true, false), (true, true)].map { remote, besideResult in
+                refusing(remote: remote) { fileKeyError { try FileOps.makePrivate(fd, besideResult: besideResult) } }?.message
+            }
+        }
+        chmod(shared.path, 0o755)
+        let byMode = refusals()
+        chmod(shared.path, 0o700)
+        let rule = Process()
+        rule.executableURL = URL(fileURLWithPath: "/bin/chmod")
+        rule.arguments = ["+a", "everyone allow list,search", shared.path]
+        try rule.run()
+        rule.waitUntilExit()
+        let byRule = refusals()
+        let refused = "can't make a private folder: Permission denied"
+        let inherited = "can't make a private folder because it inherited access rules that couldn't be removed"
+        let modeOK = byMode == [refused, refused, nil], ruleOK = byRule == [inherited, inherited, nil]
+        expect("LK-36", "a temp folder that can't be made private isn't used, whether its permissions or its access rules stay, except beside the result on a network disk",
+               modeOK && ruleOK && rule.terminationStatus == 0 && hasACL(shared))
+    } catch {
+        expect("LK-15", "a disk that refuses permissions can be tried in a temp folder (\(error))", false)
     }
 }
 

@@ -83,6 +83,9 @@ public enum FileOps {
     /// may say one is 0 bytes long when they couldn't look (as they say here, whatever's there), and whose server keeps
     /// the times.
     static var testRemoteDisk = false
+    /// Test only (fkcli, unit): changing permissions, or taking inherited access rules away, is refused, as by a server
+    /// that keeps to rules of its own.
+    static var testRefuseModes = false
 
     // MARK: Lock
 
@@ -247,6 +250,15 @@ public enum FileOps {
         var s = statfs()
         guard !testRemoteDisk, fstatfs(fd, &s) == 0, s.f_flags & UInt32(MNT_LOCAL) != 0 else { return nil }
         return withUnsafeBytes(of: s.f_fstypename) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+    }
+
+    /// Give the file or folder open as `fd` the permissions `mode`. Returns 0, or the errno. On a network disk a refusal
+    /// counts as done: a server may keep to access rules of its own and let nobody change permissions (a NAS or a Windows
+    /// share can be set up so), and then those rules say who can read what's there, whatever FileKey asks for. `strict`:
+    /// a refusal is an error there too.
+    static func setMode(_ fd: Int32, _ mode: mode_t, strict: Bool = false) -> Int32 {
+        let e = testRefuseModes ? EACCES : fchmod(fd, mode) == 0 ? 0 : errno
+        return e != 0 && !strict && localDiskKind(fd) == nil ? 0 : e
     }
 
     /// The refusal for a file whose resource fork holds more than a custom icon.
@@ -729,7 +741,8 @@ public enum FileOps {
         /// appears complete or not at all. `cancel` is checked right up to the rename. `exclusiveOnly`: only the exclusive
         /// rename, with no fallback for a disk without one (see `renameExclusive`), so nothing can ever be replaced.
         func publish(mode: mode_t, cancel: CancelFlag?, name: (Int) -> String, exclusiveOnly: Bool = false) throws -> URL {
-            guard fchmod(fd, mode) == 0 else { throw FileKeyError("write_failed", "can't set permissions: \(FileOps.posixMessage(errno))") }
+            let e = FileOps.setMode(fd, mode)
+            guard e == 0 else { throw FileKeyError("write_failed", "can't set permissions: \(FileOps.posixMessage(e))") }
             let folder = try FileOps.privateDirectory(in: dest)
             defer { FileOps.removeScratch(folder) }
             let dirFD = try FileOps.heldFD(folder)
@@ -925,7 +938,8 @@ public enum FileOps {
         defer { if isOpen { close(fd) } }
         try fill(fd, cancel: cancel, what: what, body)
         let marked = quarantine.map { mark(fd, $0) } ?? false
-        guard fchmod(fd, mode) == 0 else { throw FileKeyError("write_failed", "can't set permissions: \(posixMessage(errno))") }
+        let e = setMode(fd, mode)
+        guard e == 0 else { throw FileKeyError("write_failed", "can't set permissions: \(posixMessage(e))") }
         isOpen = false
         guard close(fd) == 0 else { throw FileKeyError("write_failed", "\(what): \(posixMessage(errno))") }
         return marked
@@ -1131,7 +1145,9 @@ public enum FileOps {
     static func scratchDirectory(near dir: URL, open dest: Destination? = nil) throws -> URL {
         if !forceTempScratch,
            let d = try? FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: dir, create: true) {
-            if isScratchPath(d.path) { return try adopt(d) }
+            // One that can't be made private isn't used: it's at the top of the disk, where a server may let in people who
+            // can't open `dir`.
+            if isScratchPath(d.path), let made = try? adopt(d) { return made }
             // Where macOS doesn't keep its temp folders out of sight at the top of the disk (a WebDAV share, or a disk with
             // something else in their place), it makes one in plain sight ("(A Document Being Saved By FileKey)"), which
             // the launch sweep wouldn't take for FileKey's. A hidden one of FileKey's own, in `dir`, is used instead.
@@ -1147,7 +1163,7 @@ public enum FileOps {
         guard mkdir(d.path, 0o700) == 0 else {
             throw FileKeyError("write_failed", "can't make a folder in \(parent.path): \(posixMessage(errno))")
         }
-        return try adopt(d)
+        return try adopt(d, besideResult: hidden)
     }
 
     /// A private folder in `dest` (.filekey-scratch-<UUID>, hidden), made and opened through its descriptor.
@@ -1162,7 +1178,7 @@ public enum FileOps {
             unlinkat(dest.fd, name, AT_REMOVEDIR) // nothing's in it yet
             throw FileKeyError("write_failed", "can't save in \(dest.path): \(posixMessage(e))")
         }
-        return try adopt(URL(fileURLWithPath: dest.path(name), isDirectory: true), fd: fd)
+        return try adopt(URL(fileURLWithPath: dest.path(name), isDirectory: true), fd: fd, besideResult: true)
     }
 
     /// The scratch folders this run made and hasn't removed yet, each held open from the moment it's made, so that
@@ -1178,9 +1194,9 @@ public enum FileOps {
         return fd
     }
 
-    /// Record a new scratch folder (open as `fd`, or else at `d`), then make it private, before anything is written in
-    /// it. If either step fails, the folder is removed and the work refused.
-    private static func adopt(_ d: URL, fd given: Int32? = nil) throws -> URL {
+    /// Record a new scratch folder (open as `fd`, or else at `d`), then make it private (see `makePrivate`), before
+    /// anything is written in it. If either step fails, the folder is removed and the work refused.
+    private static func adopt(_ d: URL, fd given: Int32? = nil, besideResult: Bool = false) throws -> URL {
         let fd = given ?? open(d.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else {
             let e = errno
@@ -1192,7 +1208,7 @@ public enum FileOps {
         madeLock.unlock()
         do {
             try record(d, fd)
-            try makePrivate(fd)
+            try makePrivate(fd, besideResult: besideResult)
         } catch {
             removeScratch(d)
             throw error
@@ -1201,20 +1217,21 @@ public enum FileOps {
     }
 
     /// 0700 and no access-control entries, for the folder open as `fd`. A folder made inside one with inheritable ACL
-    /// entries gets them too, and they could let other users in despite 0700.
-    static func makePrivate(_ fd: Int32) throws {
+    /// entries gets them too, and they could let other users in despite 0700. `besideResult`: it's in the folder the
+    /// result goes into, and there a server that refuses either doesn't stop the work: who can open it is then up to the
+    /// server's own rules, as it will be for the result.
+    static func makePrivate(_ fd: Int32, besideResult: Bool = false) throws {
         var st = stat()
         guard fstat(fd, &st) == 0, st.st_mode & S_IFMT == S_IFDIR else {
             throw FileKeyError("write_failed", "can't make a private folder: \(posixMessage(errno))")
         }
-        if st.st_mode & 0o777 != 0o700, fchmod(fd, 0o700) != 0 {
-            throw FileKeyError("write_failed", "can't make a private folder: \(posixMessage(errno))")
-        }
-        if let empty = acl_init(0) {
+        let e = st.st_mode & 0o777 == 0o700 ? 0 : setMode(fd, 0o700, strict: !besideResult)
+        guard e == 0 else { throw FileKeyError("write_failed", "can't make a private folder: \(posixMessage(e))") }
+        if !testRefuseModes, let empty = acl_init(0) {
             _ = acl_set_fd_np(fd, empty, ACL_TYPE_EXTENDED) // fails harmlessly on disks without ACLs
             acl_free(UnsafeMutableRawPointer(empty))
         }
-        guard !hasACLEntries(fd: fd) else {
+        guard !hasACLEntries(fd: fd) || besideResult && localDiskKind(fd) == nil else {
             throw FileKeyError("write_failed", "can't make a private folder because it inherited access rules that couldn't be removed")
         }
     }
