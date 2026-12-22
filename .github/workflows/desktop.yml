@@ -57,7 +57,13 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - if: runner.os == 'Windows'
-        run: cargo test -p filekey-passkeys --locked -- --ignored --nocapture
+        run: ./tests/photos.ps1 photos cargo test -p filekey-passkeys --locked --lib '--' --ignored --nocapture
+      - if: runner.os == 'Windows' && !cancelled()
+        uses: actions/upload-artifact@v6
+        with:
+          name: passkeys-${{ matrix.os }}
+          path: desktop/photos
+          retention-days: 7
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq && sudo apt-get install -yqq libdbus-1-dev

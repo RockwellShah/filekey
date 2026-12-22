@@ -617,7 +617,8 @@ fn keeps_changes(dir: &Temp) -> bool {
     let set = set_modified(&probe, SystemTime::now() - Duration::from_secs(3600));
     let st = sys::look_path(&probe).unwrap();
     fs::remove_file(probe).unwrap();
-    set && st.modified != st.changed
+    // Windows gives none at all as the year 1601.
+    set && st.changed.as_seconds() > st.modified.as_seconds()
 }
 
 #[test]

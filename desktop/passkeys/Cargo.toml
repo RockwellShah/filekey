@@ -42,6 +42,9 @@ windows-sys = { version = "0.61.2", features = [
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 qrcodegen = "1.8.0"
 
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_UI_WindowsAndMessaging"] }
+
 [[test]]
 name = "uhid"
 required-features = ["soft-key"]

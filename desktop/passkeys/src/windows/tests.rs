@@ -5,6 +5,7 @@ use super::*;
 use std::cell::RefCell;
 use std::sync::Mutex;
 use std::time::Instant;
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const SITE: &str = "filekey.app";
 
@@ -274,25 +275,51 @@ fn a_challenge_is_base64_for_urls() {
     assert_eq!(base64_url(&[0xFB, 0xFF, 0xFE]), "-__-");
 }
 
-/// Real Windows takes the request, and a stop ends it. (`--ignored`, as it brings Windows' passkey window up for a moment.)
+/// A window like FileKey's own. It stays until the tests end.
+fn open_window(shown: bool) -> isize {
+    let (tell, told) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let style = WS_OVERLAPPEDWINDOW | if shown { WS_VISIBLE } else { 0 };
+        // SAFETY: the names are C strings, and the window's messages are read on the thread that made it.
+        unsafe {
+            let class = w!("STATIC");
+            let window = CreateWindowExW(0, class, w!("FileKey"), style, 200, 200, 480, 320, null_mut(), null_mut(), null_mut(), null());
+            tell.send(window as isize).unwrap();
+            let mut message = MSG::default();
+            while GetMessageW(&mut message, null_mut(), 0, 0) > 0 {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+        }
+    });
+    told.recv().unwrap()
+}
+
+/// Real Windows takes the requests, and a stop ends them. (`--ignored`, as Windows' passkey window comes up for a moment.)
 #[test]
 #[ignore = "brings up Windows' passkey window"]
-fn windows_takes_the_request() {
+fn windows_takes_the_requests() {
     let library = Library::windows().expect("this Windows has webauthn.dll");
     println!("webauthn.dll version {}", library.version);
-    for saves in [false, true] {
-        let cancel = CancelFlag::new();
-        let stop = cancel.clone();
-        let stopper = thread::spawn(move || {
-            thread::sleep(Duration::from_secs(4));
-            stop.cancel();
-        });
-        let asking = Asking { rp_id: SITE, window: 0, cancel: &cancel };
-        let started = Instant::now();
-        let ended = if saves { asking.create("FileKey test").map(drop) } else { asking.sign_in(&[1; 32], &[]).map(drop) };
-        println!("saves={saves}: {ended:?} after {:?}", started.elapsed());
-        stopper.join().unwrap();
-        assert_eq!(code(ended), "cancelled");
-        assert!(started.elapsed() >= Duration::from_secs(4), "it was turned down at once");
+    let mut turned_down = Vec::new();
+    for (kind, window) in [("no", 0), ("a hidden", open_window(false)), ("a shown", open_window(true))] {
+        for saves in [false, true] {
+            let cancel = CancelFlag::new();
+            let stop = cancel.clone();
+            let stopper = thread::spawn(move || {
+                thread::sleep(Duration::from_secs(4));
+                stop.cancel();
+            });
+            let asking = Asking { rp_id: SITE, window, cancel: &cancel };
+            let started = Instant::now();
+            let ended = if saves { asking.create("FileKey test").map(drop) } else { asking.sign_in(&[1; 32], &[]).map(drop) };
+            println!("over {kind} window, saves={saves}: {ended:?} after {:?}", started.elapsed());
+            let early = started.elapsed() < Duration::from_secs(4);
+            stopper.join().unwrap();
+            if early || code(ended) != "cancelled" {
+                turned_down.push((kind, saves));
+            }
+        }
     }
+    assert_eq!(turned_down, []);
 }
