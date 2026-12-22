@@ -21,11 +21,11 @@ elif command -v dnf >/dev/null; then
 elif command -v zypper >/dev/null; then
     install() { zypper --quiet --non-interactive --no-gpg-checks install --no-recommends "$@"; }
     remove() { zypper --quiet --non-interactive remove "$@"; }
-    package=("$packages"/*."$processor".rpm) tools=(dbus-1-daemon diffutils findutils gzip tar util-linux xdotool xorg-x11-server-Xvfb)
+    package=("$packages"/*."$processor".rpm) tools=(dbus-1-daemon findutils gzip tar util-linux xdotool xorg-x11-server-Xvfb)
 elif command -v pacman >/dev/null; then
     install() { pacman -Syu --noconfirm --noprogressbar "$@" >/dev/null; }
     # There's no package for this one, only the .tar.gz. That one's libraries are for the person to install.
-    package=() tools=(dbus diffutils fontconfig libx11 libxcursor libxi libxkbcommon-x11 ttf-dejavu wayland xdotool xorg-server-xvfb)
+    package=() tools=(dbus fontconfig libx11 libxcursor libxi libxkbcommon-x11 ttf-dejavu wayland xdotool xorg-server-xvfb)
 else
     fail "This system has none of the package managers that this knows."
 fi
@@ -96,5 +96,6 @@ as_someone $home/.local/share/filekey/install.sh --remove
 opens /usr/local/bin/filekey
 /usr/local/share/filekey/install.sh --remove
 forget
-diff <(echo "$before") <(look $home /usr/local) || fail "This stays behind."
+stays="$(comm -3 <(echo "$before") <(look $home /usr/local))"
+[ -z "$stays" ] || fail "This stays behind, or is gone: $stays"
 echo "All of it works on $(. /etc/os-release && echo "$PRETTY_NAME")."
