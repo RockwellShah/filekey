@@ -137,19 +137,23 @@ Function ${UN}Quit
 FunctionEnd
 
 ; Explorer holds on to the library that it has loaded, so that can't be replaced or removed. But it can move out of the way, and what
-; was moved before goes now, if Explorer has let go of it.
+; was moved before goes now, if Explorer has let go of it. If FileKey itself goes, the rest ends up with Windows' temporary files.
 Function ${UN}RemoveLibrary
   Delete "$INSTDIR\*.old"
   Delete "$INSTDIR\filekey_explorer.dll"
   ${If} ${FileExists} "$INSTDIR\filekey_explorer.dll"
-!if "${UN}" == ""
     GetTempFileName $0 "$INSTDIR"
-!else
-    GetTempFileName $0
-!endif
     Delete "$0"
     Rename "$INSTDIR\filekey_explorer.dll" "$0.old"
   ${EndIf}
+!if "${UN}" != ""
+  FindFirst $0 $1 "$INSTDIR\*.old"
+  ${While} $1 != ""
+    Rename "$INSTDIR\$1" "$TEMP\$1"
+    FindNext $0 $1
+  ${EndWhile}
+  FindClose $0
+!endif
 FunctionEnd
 !macroend
 !insertmacro FOR_BOTH "" ".onInit"
