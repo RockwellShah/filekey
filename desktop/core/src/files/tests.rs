@@ -680,8 +680,10 @@ fn a_folder_that_changes_meanwhile_isnt_locked() {
         ("a file that's still to come goes", &|dir| fs::remove_file(dir.at("Fo/z.txt")).unwrap()),
         ("a file is renamed", &|dir| fs::rename(dir.at("Fo/z.txt"), dir.at("Fo/y.txt")).unwrap()),
         ("another folder takes its name", &|dir| {
-            fs::rename(dir.at("Fo"), dir.at("Old")).unwrap();
-            fs::create_dir(dir.at("Fo")).unwrap();
+            // Windows keeps a folder where it is while something in it is open.
+            if fs::rename(dir.at("Fo"), dir.at("Old")).is_ok() {
+                fs::create_dir(dir.at("Fo")).unwrap();
+            }
         }),
         ("a file still to come is written in", &|dir| fs::write(dir.at("Fo/z.txt"), "a longer one").unwrap()),
     ];
@@ -708,6 +710,10 @@ fn a_folder_that_changes_meanwhile_isnt_locked() {
                 &mut Job { cancel: &CancelFlag::new(), progress: &mut progress },
             );
             assert!(began.get(), "{what}");
+            if cfg!(windows) && what == "another folder takes its name" && !dir.at("Old").exists() {
+                assert!(locked.is_ok(), "{locked:?}");
+                continue;
+            }
             assert_eq!(message(locked), changed, "{what}");
             assert!(dir.names().iter().all(|n| ["Fo", "Old"].contains(&n.as_str())), "{what}: {:?}", dir.names());
         }
