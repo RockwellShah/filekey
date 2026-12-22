@@ -1013,7 +1013,7 @@ private func refusedPermissionTests() {
         expect("LK-15", "a disk of the Mac's own that won't take a locked copy's permissions fails the lock, a file's and a folder's, with nothing saved",
                own.0?.code == "write_failed" && own.0?.message == "can't set permissions: Permission denied"
                    && own.1?.code == "write_failed" && names(dir) == items)
-        let made = try refusing(remote: true) { () -> (file: URL, folder: URL) in
+        let made = try? refusing(remote: true) { () -> (file: URL, folder: URL) in
             for url in [file, folder] {
                 let locked = try FileOps.lock(url, identity: alice)
                 try fm.moveItem(at: locked, to: out.appendingPathComponent(locked.lastPathComponent))
@@ -1021,7 +1021,7 @@ private func refusedPermissionTests() {
             return (try unlock(out.appendingPathComponent("x.txt.filekey")), try unlock(out.appendingPathComponent("Fo.zip.filekey")))
         }
         expect("LK-41 UL-56", "...while on a network disk whose server refuses, a file and a folder lock and unlock whole, nothing else left",
-               (try? Data(contentsOf: made.file)) == bytes("one\n") && tree(made.folder) == before
+               made.flatMap { try? Data(contentsOf: $0.file) } == bytes("one\n") && made.map { tree($0.folder) } == before
                    && names(out) == ["Fo", "Fo.zip.filekey", "x.txt", "x.txt.filekey"] && names(dir) == items)
 
         // A temp folder others could open, first by its permissions (0755), then by an access rule that lets everyone in.
