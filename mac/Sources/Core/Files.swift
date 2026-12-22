@@ -305,7 +305,7 @@ public enum FileOps {
         if let staged {
             zipFD = staged.fd
         } else {
-            let w = try scratchDirectory(near: dir)
+            let w = try scratchDirectory(near: dir, open: dest)
             work = w
             zipFD = openat(try heldFD(w), "folder.zip", O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
             guard zipFD >= 0 else { throw zipWriteError(errno) }
@@ -454,7 +454,7 @@ public enum FileOps {
             // is marked when it isn't.
             return .file(Unlocked(output: output, file: opened, quarantined: marked && isQuarantined(in: dest.fd, output.lastPathComponent), zipReason: reason))
         }
-        let work = try scratchDirectory(near: dest.url)
+        let work = try scratchDirectory(near: dest.url, open: dest)
         defer { removeScratch(work) }
         let workFD = try heldFD(work)
         let marked = try writeNewFile(in: workFD, "pending", mode: 0o600, quarantine: quarantine, cancel: cancel, what: dest.path, payload)
@@ -770,7 +770,7 @@ public enum FileOps {
             try fill(staged.fd, cancel: cancel, what: dest.path, body)
             return try staged.publish(mode: mode, cancel: cancel, name: name)
         }
-        let work = try scratchDirectory(near: dest.url)
+        let work = try scratchDirectory(near: dest.url, open: dest)
         defer { removeScratch(work) }
         try writeNewFile(in: try heldFD(work), "pending", mode: mode, cancel: cancel, what: dest.path, body)
         return try publish("pending", from: work, in: dest, mode: mode, cancel: cancel, name: name, progress: progress)
@@ -1107,12 +1107,17 @@ public enum FileOps {
 
     // MARK: Scratch folders
 
-    /// A private scratch folder on the same volume as `dir` when possible, so publishing is one atomic
-    /// rename. It stays in the ledger until removed.
-    static func scratchDirectory(near dir: URL) throws -> URL {
+    /// A private scratch folder on the same volume as `dir` (held open as `dest`, when it's where the output goes) when
+    /// possible, so publishing is one atomic rename. It stays in the ledger until removed.
+    static func scratchDirectory(near dir: URL, open dest: Destination? = nil) throws -> URL {
         if !forceTempScratch,
            let d = try? FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: dir, create: true) {
-            return try adopt(d)
+            if isScratchPath(d.path) { return try adopt(d) }
+            // Where macOS doesn't keep its temp folders out of sight at the top of the disk (a WebDAV share, or a disk with
+            // something else in their place), it makes one in plain sight ("(A Document Being Saved By FileKey)"), which
+            // the launch sweep wouldn't take for FileKey's. A hidden one of FileKey's own, in `dir`, is used instead.
+            rmdir(d.path) // nothing's in it yet
+            if let own = try? dest.map({ try privateDirectory(in: $0) }) ?? privateDirectory(in: dir, hidden: true) { return own }
         }
         return try privateDirectory(in: FileManager.default.temporaryDirectory, hidden: false)
     }
