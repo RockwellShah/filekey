@@ -52,6 +52,7 @@
 // FileKey's first placeholder takes the name, it writes "other" into it (into other.txt in it, for a folder), or
 // puts its own file or folder with that in it there instead; write-all writes into every placeholder.
 // FK_KEEPS_FOLDERS=1 plays a server that won't put a folder in an empty one's place, on such a disk.
+// FK_REFUSE_MODES=1 plays a disk that refuses to change permissions, as a server that keeps to rules of its own may.
 import CryptoKit
 import Foundation
 
@@ -68,6 +69,7 @@ if let ledger = env["FK_SCRATCH_LEDGER"] { FileOps.scratchLedger = URL(fileURLWi
 if env["FK_FORCE_TEMP_SCRATCH"] == "1" { FileOps.forceTempScratch = true }
 if env["FK_NO_CLONE"] == "1" { FileOps.testNoClone = true }
 if env["FK_KEEPS_FOLDERS"] == "1" { FileOps.testKeepsFolders = true }
+if env["FK_REFUSE_MODES"] == "1" { FileOps.testRefuseModes = true }
 if env["FK_KEEP_ZIPPED"] == "1" { FileOps.keepBundlesZipped = true }
 if let n = Int(env["FK_MAX_ZIP_ENTRIES"] ?? "") { FileOps.maxZipEntries = n }
 if let what = env["FK_FAIL_QUARANTINE"] { FileOps.testFailQuarantine = what }

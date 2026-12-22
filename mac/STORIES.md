@@ -167,6 +167,7 @@ As someone who locks a private file or folder, I can count on the locked copy be
 - Accept: Execute, setuid, setgid and sticky bits are never kept (0755 gives 0644).
 - Accept: A folder's .filekey takes the folder's read and write bits (a 0700 folder gives 0600).
 - Accept: The .filekey doesn't take on access rules (ACLs) that its folder passes to new items.
+- Accept: A disk of the Mac's own that won't take the permissions fails the lock ("can't set permissions: ..."). On a network disk the server may refuse and keep to rules of its own (LK-41).
 - Tests: interop: "a private (0600) file locks to a private .filekey" | unit
 - Gaps: 0644 is checked only in Tests/Unit (G-11); the dropped execute and special bits, a folder's .filekey mode and inherited ACLs on a locked copy aren't tested (ACLs only for unlocks). Test idea: lock a 4755 file and a 0700 folder in a folder with an inherited ACL, expecting 0644 and 0600 and no ACL entries.
 
@@ -343,9 +344,10 @@ As someone who locks on a disk that clones files (APFS), I can count on nothing 
 As someone who locks anything, I can count on FileKey's temp folders being private so that nobody else can read what's in them.
 - Accept: Every temp folder is 0700, with any access rules (ACL entries) it inherits removed.
 - Accept: If those can't be removed, the work fails: "can't make a private folder because it inherited access rules that couldn't be removed".
+- Accept: On a network disk whose server refuses either, macOS's temp folder at the top of the disk isn't used: the work goes on in a hidden one of FileKey's own (.filekey-scratch-...) next to where the result goes, which is then as open as the server makes the result.
 - Accept: A temp folder is removed once the work is done, and its ledger entry with it.
-- Tests: selftest: "a temp folder made where access rules are inherited drops them (0700, no ACL entries)" | selftest: "...and once removed, its ledger entry goes too"
-- Gaps: Access rules that can't be removed aren't tested. Test idea: a stand-in that makes removing them fail, expecting write_failed and nothing left.
+- Tests: selftest: "a temp folder made where access rules are inherited drops them (0700, no ACL entries)" | selftest: "...and once removed, its ledger entry goes too" | unit
+- Gaps: A server that refuses is played by a test switch; no real one is tried.
 
 ### LK-37 Temp folders are recorded first
 As someone who might have FileKey crash mid-lock, I can count on every temp folder being recorded before anything goes in it so that a crash never leaves one that nobody will clean up.
@@ -385,7 +387,8 @@ As someone who locks on a disk that doesn't clone files (HFS+, exFAT, FAT, a net
 - Accept: When that temp folder can't be on the same disk, it's on the boot disk, and the locked copy is copied 1 MiB at a time into a hidden private folder (.filekey-scratch-...) next to where it goes, then renamed; nothing shows before that rename.
 - Accept: No temp folder is left on either disk.
 - Accept: On a network disk, a folder's lock isn't refused as changed because the server settles the time of its zip's last write seconds later, while FileKey reads the zip back: there FileKey goes by its own zip's size alone.
-- Tests: interop: "staged on the boot disk, published on another: lands whole, no temp folder left on either" | interop: "...copied into a hidden folder there first, chunk by chunk, and nothing visible until the final rename" | interop: "where macOS can't keep a temp folder at the top of the disk, a file and a folder lock and unlock with nothing in sight but the result: FileKey works in a hidden folder of its own there" | interop: "on a WebDAV share a file locks, and again beside the first ('x (2).bin.filekey'), both whole, nothing else left on the server" | unit
+- Accept: On a network disk whose server refuses to change permissions (a NAS or a Windows share can be set up so), files and folders still lock and unlock: the server's own rules say who can open them.
+- Tests: interop: "staged on the boot disk, published on another: lands whole, no temp folder left on either" | interop: "...copied into a hidden folder there first, chunk by chunk, and nothing visible until the final rename" | interop: "where macOS can't keep a temp folder at the top of the disk, a file and a folder lock and unlock with nothing in sight but the result: FileKey works in a hidden folder of its own there" | interop: "on a WebDAV share a file locks, and again beside the first ('x (2).bin.filekey'), both whole, nothing else left on the server" | interop: "...and where the share refuses to change permissions, a file and a folder lock and unlock all the same" | unit
 - Gaps: That nothing shows during an ordinary lock on such a disk (temp folder on the same disk) isn't checked. Test idea: an FK_PROBE run of a lock on the HFS+ image. The only network disk tried is a WebDAV share (see UL-56), which doesn't move the zip's time: the unit test does, on the Mac's own disk, as a server would.
 
 ### LK-42 exFAT, FAT and network shares: taking the name first
@@ -823,7 +826,7 @@ As someone who unlocks a private file, I can count on the copy being readable on
 - Accept: an unlocked file is 0600 (only my account can read or change it), even when the .filekey could be read by anyone.
 - Accept: in an unlocked folder, folders are 0700 and files 0600, or 0700 when their owner could run them.
 - Accept: access rules (ACLs) that the destination folder passes to new items aren't taken on.
-- Accept: on a disk that keeps no owners or permissions (exFAT and FAT, as most USB sticks and camera cards are), none of this holds: any account on the Mac can read the copy there (README known gap).
+- Accept: on a disk that keeps no owners or permissions (exFAT and FAT, as most USB sticks and camera cards are), none of this holds: any account on the Mac can read the copy there (README known gap). On a network share, the server decides who can.
 - Tests: interop: "...and unlocks to a private file" | interop: "a .filekey anyone can read still unlocks to a file only you can read (0600)" | interop: "...private: folders 0700, files 0600, or 0700 when their owner could run them" | interop: "in a folder whose access rules pass to new items, nothing an unlock makes on a disk that clones files takes them on" | interop: "...built out of sight in a private folder there, so the destination's inherited ACL never reached it (" | selftest: "a temp folder made where access rules are inherited drops them (0700, no ACL entries)" | unit
 - Gaps: On a disk that doesn't clone files, inherited access rules are tried only for a folder unlocked through a temp folder on another disk, not for a single file. Whether FileKey should warn, or refuse, before unlocking onto exFAT or FAT is an open question.
 
@@ -1043,8 +1046,9 @@ As someone who unlocks on a FAT disk or a network share, I can get the copy ther
 - Accept: on FAT, as on exFAT, an empty file of FileKey's own takes the name first, for a moment (UL-34), and nothing else visible comes before the copy.
 - Accept: on a network share, the copy likewise appears only once it's whole and never replaces anything, and something from someone else is refused if the share can't mark it as downloaded.
 - Accept: a share that won't put a folder in an empty one's place, as Windows won't, takes the folder once FileKey's empty one is out of the way.
-- Tests: interop: "a file and a folder unlock there, marked as downloaded, nothing visible before the copy" | interop: "...and unlocks there, twice, marked as downloaded, with nothing in sight before the file itself" | interop: "a folder locks there, and unlocks to the folder, marked as downloaded, and again as 'Tree (2)', whatever room the share says it has (" | interop: "a folder unlocks even where the disk won't put it in its empty placeholder's place"
-- Gaps: The only network share tried is a WebDAV one, which the Mac serves to itself: macOS can't share a folder over SMB to itself without File Sharing turned on in System Settings, so SMB, NFS and AFP aren't tried. The share that won't put a folder in an empty one's place is played by a test switch, on exFAT.
+- Accept: a share that refuses to change permissions doesn't stop an unlock (LK-41).
+- Tests: interop: "a file and a folder unlock there, marked as downloaded, nothing visible before the copy" | interop: "...and unlocks there, twice, marked as downloaded, with nothing in sight before the file itself" | interop: "a folder locks there, and unlocks to the folder, marked as downloaded, and again as 'Tree (2)', whatever room the share says it has (" | interop: "a folder unlocks even where the disk won't put it in its empty placeholder's place" | interop: "...and where the share refuses to change permissions, a file and a folder lock and unlock all the same" | unit
+- Gaps: The only network share tried is a WebDAV one, which the Mac serves to itself: macOS can't share a folder over SMB to itself without File Sharing turned on in System Settings, so SMB, NFS and AFP aren't tried. The share that won't put a folder in an empty one's place is played by a test switch, on exFAT, and so is the one that refuses to change permissions, on the WebDAV share.
 
 ## Unlocking: Stop, crashes and cleanup
 

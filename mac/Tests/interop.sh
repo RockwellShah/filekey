@@ -1675,6 +1675,13 @@ if share_up; then
   room=$(df -k "$S" | awk 'NR == 2 { print $4 }')
   check '[ "$(jget "$o1" folder)" = True ] && [ "$(jget "$o1" output)" = "$S/tu/Tree" ] && [ "$(jget "$o2" output)" = "$S/tu/Tree (2)" ] && [ "$(tree "$S/tu/Tree" | bare)" = "$(tree "$S/T/Tree" | bare)" ] && [ "$(tree "$S/tu/Tree (2)" | bare)" = "$(tree "$S/T/Tree" | bare)" ] && [ "$(unmarked "$S/tu/Tree")" = 0 ] && [ "$(there "$R/tu")" = "Tree|Tree (2)|Tree.zip.filekey|" ] && clean "$R/tu"' \
     "a folder locks there, and unlocks to the folder, marked as downloaded, and again as 'Tree (2)', whatever room the share says it has ($room KB)"
+  # A server that keeps to access rules of its own and refuses to change permissions (FK_REFUSE_MODES plays it).
+  mkdir -p "$S/ru" && head -c 300000 /dev/urandom > "$S/f/z.bin"
+  f1=$(FK_REFUSE_MODES=1 "$FK" lock "$ALICE" "$S/f/z.bin" 2>&1); f2=$(FK_REFUSE_MODES=1 "$FK" lock "$ALICE" "$S/T/Tree" 2>&1)
+  mv "$f1" "$f2" "$S/ru/"
+  o1=$(FK_REFUSE_MODES=1 "$FK" unlock "$ALICE" "$S/ru/z.bin.filekey" 2>&1); o2=$(FK_REFUSE_MODES=1 "$FK" unlock "$ALICE" "$S/ru/Tree.zip.filekey" 2>&1)
+  check '[ "$(jget "$o1" output)" = "$S/ru/z.bin" ] && cmp -s "$R/ru/z.bin" "$R/f/z.bin" && [ "$(jget "$o2" output)" = "$S/ru/Tree" ] && [ "$(tree "$S/ru/Tree" | bare)" = "$(tree "$S/T/Tree" | bare)" ] && [ "$(there "$R/ru")" = "Tree|Tree.zip.filekey|z.bin|z.bin.filekey|" ] && clean "$R/ru"' \
+    "...and where the share refuses to change permissions, a file and a folder lock and unlock all the same"
   # A force quit in the middle of an unlock, then the share disconnected and connected again before the next launch.
   head -c 4000000 /dev/urandom > "$S/f/y.bin" && f=$("$FK" lock "$ALICE" "$S/f/y.bin" 2>&1) && mv "$f" "$S/q/"
   FK_SLOW_MS=50 FK_PROGRESS=1 "$FK" unlock "$ALICE" "$S/q/y.bin.filekey" > /dev/null 2> "$W/dav.txt" &

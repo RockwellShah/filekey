@@ -639,8 +639,8 @@ extension FileOps {
             guard FileOps.withCName(name, { mkdirat(dirFD, $0, 0o700) }) == 0 else { throw failure(errno, "can't make a folder") }
             let fd = FileOps.withCName(name) { openat(dirFD, $0, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) }
             guard fd >= 0 else { throw FileKeyError("write_failed", "can't open a folder it made: \(posixMessage(errno))") }
-            guard fchmod(fd, 0o700) == 0 else {
-                let e = errno
+            let e = FileOps.setMode(fd, 0o700)
+            guard e == 0 else {
                 close(fd)
                 throw FileKeyError("write_failed", "can't set a folder's permissions: \(posixMessage(e))")
             }
@@ -676,9 +676,8 @@ extension FileOps {
                 try progress?(Progress(stage: .unpacking, done: done, total: total))
             }
             guard UInt32(truncatingIfNeeded: crc) == e.crc else { throw ZipReason.checksum.with("a file") }
-            guard fchmod(fd, e.ownerExecutes ? 0o700 : 0o600) == 0 else {
-                throw FileKeyError("write_failed", "can't set a file's permissions: \(posixMessage(errno))")
-            }
+            let refused = FileOps.setMode(fd, e.ownerExecutes ? 0o700 : 0o600)
+            guard refused == 0 else { throw FileKeyError("write_failed", "can't set a file's permissions: \(posixMessage(refused))") }
             mark(fd)
             if let t = time(e) { _ = futimens(fd, [t, t]) }
             guard fsync(fd) == 0 else { throw failure(errno, "can't save a file") }
