@@ -74,6 +74,14 @@ extension FileOps {
         var items = 0
     }
 
+    /// What goes into the digest for an item, after its zip name. A folder's own size stays out: that's the disk's affair,
+    /// and what's in the folder is in the digest anyway. NTFS-3G gives another size for the same folder once it has read
+    /// it again, so a folder nobody had touched looked changed.
+    static func digestLine(_ kind: FolderItem.Kind, _ st: stat) -> String {
+        let size = kind == .folder ? 0 : st.st_size
+        return "\u{0}\(st.st_mode)\u{0}\(st.st_dev)\u{0}\(st.st_ino)\u{0}\(size)\u{0}\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec)\n"
+    }
+
     /// Check an item before any passkey prompt: a regular file that isn't already a FileKey file, or a folder that
     /// zips whole (see `walkFolder`). Throws the same errors `lock` would.
     public static func preflightLock(_ url: URL, cancel: CancelFlag? = nil) throws {
@@ -123,8 +131,7 @@ extension FileOps {
             directory += sizes.central
             guard summary.items <= maxZipEntries, directory <= maxZipDirectoryBytes else { throw tooManyItems(folder) }
             hasher.update(data: name)
-            let line = "\u{0}\(st.st_mode)\u{0}\(st.st_dev)\u{0}\(st.st_ino)\u{0}\(st.st_size)\u{0}\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec)\n"
-            hasher.update(data: Data(line.utf8))
+            hasher.update(data: Data(digestLine(kind, st).utf8))
             if kind == .file { summary.bytes += size }
             try visit?(FolderItem(kind: kind, zipName: name, st: st, parentFD: parentFD, leaf: leaf))
         }
