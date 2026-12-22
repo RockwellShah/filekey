@@ -7,7 +7,9 @@ work=$(mktemp -d)
 me=$(id -u):$(id -g)
 export DEBIAN_FRONTEND=noninteractive
 sudo apt-get update -qq
-sudo apt-get install -yqq dosfstools exfatprogs ntfs-3g samba cifs-utils nfs-kernel-server "linux-modules-extra-$(uname -r)" >/dev/null
+sudo apt-get install -yqq dosfstools exfatprogs ntfs-3g samba cifs-utils nfs-kernel-server >/dev/null
+# Some versions of Ubuntu keep a few of the drivers apart.
+sudo apt-get install -yqq "linux-modules-extra-$(uname -r)" >/dev/null 2>&1 || true
 
 owned="uid=${me%:*},gid=${me#*:}"
 image() { # name, command that makes the disk, options
