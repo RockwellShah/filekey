@@ -68,23 +68,29 @@ fn top_windows() -> Vec<HWND> {
     all
 }
 
-/// The windows in `window` of this kind that show, from the top down.
-fn children(window: HWND, class: &str) -> Vec<HWND> {
+fn class_of(window: HWND) -> String {
+    let mut name = [0; 64];
+    // SAFETY: It writes no more than there's room for.
+    let len = unsafe { GetClassNameW(window, &mut name) } as usize;
+    String::from_utf16_lossy(&name[..len])
+}
+
+fn place_of(window: HWND) -> RECT {
+    let mut place = RECT::default();
+    // SAFETY: It writes where it's told to, which is there.
+    let _ = unsafe { GetWindowRect(window, &mut place) };
+    place
+}
+
+/// The windows in `window` that show, from the top down.
+fn children(window: HWND) -> Vec<HWND> {
     let mut all: Vec<HWND> = Vec::new();
     // SAFETY: As above.
     unsafe {
         let _ = EnumChildWindows(Some(window), Some(note), LPARAM(&raw mut all as isize));
-        all.retain(|child| {
-            let mut name = [0; 64];
-            let len = GetClassNameW(*child, &mut name) as usize;
-            String::from_utf16_lossy(&name[..len]) == class && IsWindowVisible(*child).as_bool()
-        });
-        all.sort_by_key(|child| {
-            let mut place = RECT::default();
-            let _ = GetWindowRect(*child, &mut place);
-            place.top
-        });
+        all.retain(|child| IsWindowVisible(*child).as_bool());
     }
+    all.sort_by_key(|child| place_of(*child).top);
     all
 }
 
@@ -95,10 +101,15 @@ struct Dialog(HWND);
 
 impl Dialog {
     async fn new() -> Self {
-        let find = || find(w!("#32770"), w!("Choose files")).filter(|dialog| !children(*dialog, "Edit").is_empty());
+        let find = || find(w!("#32770"), w!("Choose files")).map(Self).filter(|dialog| dialog.names().is_some());
         until("Windows' chooser", || find().is_some()).await;
         a_moment().await;
-        Self(find().unwrap())
+        find().unwrap()
+    }
+
+    /// The box for names is below the ones for a search and for the folder.
+    fn names(&self) -> Option<HWND> {
+        children(self.0).into_iter().rfind(|child| class_of(*child) == "Edit")
     }
 
     fn is_open(&self) -> bool {
@@ -108,30 +119,34 @@ impl Dialog {
 
     fn press(&self, button: MESSAGEBOX_RESULT) {
         // SAFETY: As pressing it does.
-        unsafe { PostMessageW(Some(self.0), WM_COMMAND, WPARAM(button.0 as usize), LPARAM(0)) }.unwrap();
+        unsafe {
+            let its = GetDlgItem(Some(self.0), button.0).unwrap_or_default();
+            PostMessageW(Some(self.0), WM_COMMAND, WPARAM(button.0 as usize), LPARAM(its.0 as isize)).unwrap();
+        }
     }
 
     /// Type names, and press the button that takes them. A chooser that's still looking through its folder takes nothing yet.
     async fn take(&self, names: &str) {
         let text: Vec<u16> = names.encode_utf16().chain([0]).collect();
         for _ in 0..20 {
-            // The box for them is below the ones for a search and for the folder.
-            let Some(name) = children(self.0, "Edit").pop() else { break };
+            let Some(name) = self.names() else { return };
             // SAFETY: The text is there until the box has it.
             unsafe { SendMessageW(name, WM_SETTEXT, None, Some(LPARAM(text.as_ptr() as isize))) };
             self.press(IDOK);
             if within(Duration::from_millis(500), until("the chooser to close", || !self.is_open())).await.is_some() {
-                break;
+                return;
             }
         }
+        let what: Vec<_> = children(self.0).into_iter().map(|child| (class_of(child), text_of(child), place_of(child).top)).collect();
+        panic!("it doesn't take {names}: {what:#?}");
     }
+}
 
-    fn place(&self) -> (i32, i32) {
-        let mut place = RECT::default();
-        // SAFETY: It writes where it's told to, which is there.
-        unsafe { GetWindowRect(self.0, &mut place) }.unwrap();
-        (place.left, place.top)
-    }
+fn text_of(window: HWND) -> String {
+    let mut text = [0_u16; 128];
+    // SAFETY: It writes no more than it's told that there's room for.
+    let len = unsafe { SendMessageW(window, WM_GETTEXT, Some(WPARAM(text.len())), Some(LPARAM(text.as_mut_ptr() as isize))) };
+    String::from_utf16_lossy(&text[..len.0 as usize])
 }
 
 /// A folder with something to choose, by the name that Windows gives it.
@@ -159,7 +174,8 @@ pub async fn files_are_chosen_in_windows_own_window() {
     ] {
         let chooser = Chosen::new(&desktop, what, Some(&path));
         let dialog = Dialog::new().await;
-        assert_ne!(dialog.place(), (0, 0), "it's in the corner");
+        let place = place_of(dialog.0);
+        assert_ne!((place.left, place.top), (0, 0), "it's in the corner");
         dialog.take(names).await;
         let mut paths = chooser.paths().await.unwrap();
         paths.sort_by_key(|path| chosen.iter().position(|name| path.ends_with(name)));

@@ -30,7 +30,7 @@ fn main() -> ExitCode {
         println!("{}", updates::version_line());
         return ExitCode::SUCCESS;
     }
-    let Some(errand) = Errand::read(arguments) else {
+    let Some(errand) = system::errand(arguments) else {
         system::use_terminal();
         eprintln!("{USAGE}");
         return ExitCode::from(2);

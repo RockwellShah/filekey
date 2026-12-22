@@ -1834,6 +1834,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "filekey-explorer"
+version = "1.0.0"
+dependencies = [
+ "embed-resource",
+ "tempfile",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
 name = "filekey-passkeys"
 version = "1.0.0"
 dependencies = [

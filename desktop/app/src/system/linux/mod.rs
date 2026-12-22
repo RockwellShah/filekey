@@ -10,13 +10,20 @@ pub use copy::{NAME, OnlyCopy, claim};
 pub use desktop::Desktop;
 pub use passkeys::Passkeys;
 
+use crate::errand::Errand;
 use slint::PhysicalPosition;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{env, fs};
 
 /// Answer in the terminal that FileKey was started in, as it does here anyway.
 pub fn use_terminal() {}
+
+/// What this copy is started for. A command line has room for a large selection here.
+pub fn errand(arguments: impl Iterator<Item = OsString>) -> Option<Errand> {
+    Errand::read(arguments)
+}
 
 /// End FileKey here and now, with nothing more of it run: what still waits in its windows and tasks can wait for each other when it's
 /// taken apart, and then FileKey would never be gone.

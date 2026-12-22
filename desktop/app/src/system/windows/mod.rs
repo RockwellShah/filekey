@@ -7,7 +7,7 @@ mod login;
 mod passkeys;
 mod window;
 
-pub use copy::{NAME, Name, OnlyCopy, claim};
+pub use copy::{NAME, Name, OnlyCopy, claim, errand};
 pub use desktop::Desktop;
 pub use window::Said;
 

@@ -6,7 +6,9 @@ use crate::errand::Errand;
 use crate::system::note;
 use crate::tasks;
 use std::cell::Cell;
-use std::os::windows::ffi::OsStrExt;
+use std::ffi::OsString;
+use std::io::{self, Read};
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -96,13 +98,38 @@ pub fn claim(errand: &Errand) -> Option<OnlyCopy> {
     Some(OnlyCopy { errands, held: None, mutex: mutex.map(Rc::new), is_shut, window, said: Cell::new(Some(said)) })
 }
 
-/// Give `errand` to the copy that runs, if it takes it.
-fn hand_over(errand: &Errand) -> bool {
+/// An errand as it's handed over: its name, and then its files, with a zero after each.
+fn pack(errand: &Errand) -> Vec<u16> {
     let (name, paths) = errand.parts();
     let mut words: Vec<u16> = name.encode_utf16().chain([0]).collect();
     for path in paths {
         words.extend(path.as_os_str().encode_wide().chain([0]));
     }
+    words
+}
+
+pub fn unpack(given: &[u8]) -> Option<Errand> {
+    let words: Vec<_> = given.chunks_exact(2).map(|word| u16::from_le_bytes([word[0], word[1]])).collect();
+    let mut parts = words.strip_suffix(&[0])?.split(|word| *word == 0);
+    let name = String::from_utf16(parts.next()?).ok()?;
+    Errand::from_parts(&name, parts.map(|path| OsString::from_wide(path).into()).collect())
+}
+
+/// What this copy is started for: what its command line says, or its input, where Explorer's right-click menu hands it over. A
+/// command line has no room for a large selection.
+pub fn errand(arguments: impl Iterator<Item = OsString>) -> Option<Errand> {
+    let mut arguments = arguments.peekable();
+    if arguments.next_if(|first| first == "--stdin").is_none() {
+        return Errand::read(arguments);
+    }
+    let mut given = Vec::new();
+    io::stdin().lock().read_to_end(&mut given).ok()?;
+    unpack(&given)
+}
+
+/// Give `errand` to the copy that runs, if it takes it.
+fn hand_over(errand: &Errand) -> bool {
+    let mut words = pack(errand);
     let given = COPYDATASTRUCT { dwData: ERRAND, cbData: size_of_val(&words[..]) as u32, lpData: words.as_mut_ptr().cast() };
     let mut last = None;
     // SAFETY: Windows copies what's given before the call returns, and says so of a window that's gone meanwhile.

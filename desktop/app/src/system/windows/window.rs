@@ -2,12 +2,10 @@
 //! computer goes to sleep, or the person signs out. It has a thread of its own: Windows waits there while the event loop puts
 //! FileKey's work away.
 
+use super::copy::unpack;
 use crate::errand::Errand;
 use crate::system::note;
 use std::cell::OnceCell;
-use std::ffi::OsString;
-use std::os::windows::ffi::OsStringExt;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -52,15 +50,6 @@ pub struct Door {
 }
 
 impl Door {
-    /// An errand from another copy: its name, and then its files, with a zero after each.
-    fn take(&self, given: &[u8]) -> bool {
-        let words: Vec<_> = given.chunks_exact(2).map(|word| u16::from_ne_bytes([word[0], word[1]])).collect();
-        let mut parts = words.strip_suffix(&[0]).unwrap_or(&words).split(|word| *word == 0);
-        let name = String::from_utf16_lossy(parts.next().unwrap_or_default());
-        let paths = parts.map(|path| PathBuf::from(OsString::from_wide(path))).collect();
-        Errand::from_parts(&name, paths).is_some_and(|errand| self.pass_on(errand))
-    }
-
     fn pass_on(&self, errand: Errand) -> bool {
         let was_shut = self.is_shut.fetch_or(errand == Errand::Quit, Ordering::Relaxed);
         !was_shut && self.errands.send(errand).is_ok()
@@ -74,7 +63,8 @@ impl Door {
                 let taken = unsafe {
                     let given = &*(more.0 as *const COPYDATASTRUCT);
                     let is_errand = given.dwData == ERRAND && !given.lpData.is_null();
-                    is_errand && self.take(slice::from_raw_parts(given.lpData.cast(), given.cbData as usize))
+                    let errand = is_errand.then(|| unpack(slice::from_raw_parts(given.lpData.cast(), given.cbData as usize)));
+                    errand.flatten().is_some_and(|errand| self.pass_on(errand))
                 };
                 Some(taken.into())
             }

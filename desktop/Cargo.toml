@@ -1,7 +1,7 @@
 # FileKey for Windows and Linux: one app, in Rust, for both. README.md says what's where.
 [workspace]
 resolver = "3"
-members = ["app", "core", "passkeys"]
+members = ["app", "core", "explorer", "passkeys"]
 
 [workspace.package]
 version = "1.0.0"

@@ -82,15 +82,18 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
-      - run: cargo build -p filekey --locked
-      - run: ./tests/photos.ps1 photos { ./tests/look.ps1 }
+      - run: ./tests/photos.ps1 photos-of-choosers { cargo test -p filekey --locked --test app desktop::files desktop::a_chooser }
+      - if: ${{ !cancelled() }}
+        run: cargo build -p filekey --locked
+      - if: ${{ !cancelled() }}
+        run: ./tests/photos.ps1 photos { ./tests/look.ps1 }
       - if: ${{ !cancelled() }}
         name: Print the pictures
         run: |
           Add-Type -AssemblyName System.Drawing
-          foreach ($file in Get-ChildItem photos/*.png | Select-Object -First 40) {
+          foreach ($file in Get-ChildItem photos/*.png, photos-of-choosers/*.png | Select-Object -First 60) {
             $picture = [System.Drawing.Image]::FromFile($file.FullName)
             $jpeg = [System.IO.MemoryStream]::new()
             $picture.Save($jpeg, [System.Drawing.Imaging.ImageFormat]::Jpeg)
-            "PICTURE $($file.Name) " + [Convert]::ToBase64String($jpeg.ToArray())
+            "PICTURE $($file.Directory.Name)-$($file.Name) " + [Convert]::ToBase64String($jpeg.ToArray())
           }

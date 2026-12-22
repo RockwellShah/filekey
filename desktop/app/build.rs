@@ -1,6 +1,8 @@
 //! Compiles FileKey's windows, and notes which copy this is. On Windows it also gives the program its icons and its description.
 
-use std::path::{Path, PathBuf};
+#[path = "../windows/describe.rs"]
+mod describe;
+
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -16,55 +18,12 @@ fn main() {
     println!("cargo::rustc-env=FILEKEY_VERSION={version}");
     println!("cargo::rustc-env=FILEKEY_BUILD={build}");
     if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
-        describe(&format!("{version} (build {build})"));
+        // The first icon is FileKey's, and the second one that of encrypted files.
+        let [icon, document, manifest] = ["filekey.ico", "document.ico", "filekey.exe.manifest"].map(describe::part);
+        let more = format!("1 ICON \"{icon}\"\n2 ICON \"{document}\"\n1 24 \"{manifest}\"");
+        let list = describe::describe("FileKey.exe", "FileKey", &format!("{version} (build {build})"), &more);
+        embed_resource::compile(&list, embed_resource::NONE).manifest_required().expect("FileKey's icons");
     }
-}
-
-/// What Windows shows of FileKey.exe: its icon, that of encrypted files, and what it is, in the Task Manager and elsewhere.
-fn describe(version: &str) {
-    let part = |name: &str| {
-        let part = Path::new(env!("CARGO_MANIFEST_DIR")).join("../windows").join(name);
-        println!("cargo::rerun-if-changed={}", part.display());
-        part.display().to_string().replace('\\', "/")
-    };
-    let numbers = env!("CARGO_PKG_VERSION").replace('.', ",");
-    let text = format!(
-        r#"
-1 ICON "{}"
-2 ICON "{}"
-1 24 "{}"
-1 VERSIONINFO
-FILEVERSION {numbers},0
-PRODUCTVERSION {numbers},0
-FILEOS 0x40004
-FILETYPE 1
-BEGIN
-  BLOCK "StringFileInfo"
-  BEGIN
-    BLOCK "040904b0"
-    BEGIN
-      VALUE "FileDescription", "FileKey"
-      VALUE "FileVersion", "{version}"
-      VALUE "InternalName", "FileKey"
-      VALUE "LegalCopyright", "FileKey. GPL-3.0-or-later."
-      VALUE "OriginalFilename", "FileKey.exe"
-      VALUE "ProductName", "FileKey"
-      VALUE "ProductVersion", "{version}"
-    END
-  END
-  BLOCK "VarFileInfo"
-  BEGIN
-    VALUE "Translation", 0x409, 0x4b0
-  END
-END
-"#,
-        part("filekey.ico"),
-        part("document.ico"),
-        part("filekey.exe.manifest"),
-    );
-    let list = PathBuf::from(std::env::var_os("OUT_DIR").expect("a folder")).join("filekey.rc");
-    std::fs::write(&list, text).expect("the list of FileKey's resources");
-    embed_resource::compile(&list, embed_resource::NONE).manifest_required().expect("FileKey's resources");
 }
 
 /// When what this copy is made of was last changed: yyyymmdd.hhmm in UTC. The same source gives the same number everywhere.
