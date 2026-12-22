@@ -21,7 +21,7 @@ $manifest = $manifest.Replace('"PUBLISHER"', "`"$([Security.SecurityElement]::Es
 Set-Content "$work\AppxManifest.xml" $manifest
 Copy-Item "$PSScriptRoot\..\icons\app\128.png" "$work\logo.png"
 # Without a look at whether FileKey.exe is in it, since it isn't.
-& $tool pack /d $work /p "$Folder\FileKey.msix" /nv /o /q
-if ($LASTEXITCODE) { exit $LASTEXITCODE }
+& $tool pack /d $work /p "$Folder\FileKey.msix" /nv /o
+if ($LASTEXITCODE) { throw "the package couldn't be made" }
 Remove-Item -Recurse $work
 Write-Host "$Folder\FileKey.msix, version $version for $processor"
