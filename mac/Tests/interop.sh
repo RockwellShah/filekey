@@ -1675,6 +1675,21 @@ if share_up; then
   room=$(df -k "$S" | awk 'NR == 2 { print $4 }')
   check '[ "$(jget "$o1" folder)" = True ] && [ "$(jget "$o1" output)" = "$S/tu/Tree" ] && [ "$(jget "$o2" output)" = "$S/tu/Tree (2)" ] && [ "$(tree "$S/tu/Tree" | bare)" = "$(tree "$S/T/Tree" | bare)" ] && [ "$(tree "$S/tu/Tree (2)" | bare)" = "$(tree "$S/T/Tree" | bare)" ] && [ "$(unmarked "$S/tu/Tree")" = 0 ] && [ "$(there "$R/tu")" = "Tree|Tree (2)|Tree.zip.filekey|" ] && clean "$R/tu"' \
     "a folder locks there, and unlocks to the folder, marked as downloaded, and again as 'Tree (2)', whatever room the share says it has ($room KB)"
+  # A force quit in the middle of an unlock, then the share disconnected and connected again before the next launch.
+  head -c 4000000 /dev/urandom > "$S/f/y.bin" && f=$("$FK" lock "$ALICE" "$S/f/y.bin" 2>&1) && mv "$f" "$S/q/"
+  FK_SLOW_MS=50 FK_PROGRESS=1 "$FK" unlock "$ALICE" "$S/q/y.bin.filekey" > /dev/null 2> "$W/dav.txt" &
+  pid=$!
+  for _ in $(seq 1 200); do grep -q "^progress working [1-9]" "$W/dav.txt" 2> /dev/null && break; sleep 0.05; done
+  entry=$(ls "$FK_SCRATCH_LEDGER" | head -1)
+  left=""; if [ -n "$entry" ]; then left=$(tail -n +2 "$FK_SCRATCH_LEDGER/$entry"); fi
+  kill -9 "$pid"; wait "$pid" 2> /dev/null
+  partial=$([ -s "$left/pending" ] && echo yes); seen=$(there "$R/q")
+  share_down && share_up; again=$?
+  n=$("$FK" sweep)
+  check '[[ "$left" == "$S/q/.filekey-scratch-"* ]] && [ "$partial" = yes ] && [ "$seen" = "${left##*/}|y.bin.filekey|" ] && [ $again = 0 ]' \
+    "a force-quit unlock there leaves part of the file in a hidden temp folder of FileKey's own, recorded in the ledger"
+  check '[ "$n" = "removed=1" ] && [ "$(there "$R/q")" = "y.bin.filekey|" ] && clean "$R/q"' \
+    "...which the next launch's sweep removes, also once the share was disconnected and connected again ($n)"
   share_down
 else
   fail "couldn't serve or mount a WebDAV share (httpd, mount_webdav)"
