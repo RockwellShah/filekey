@@ -98,10 +98,9 @@ function Close-Menu {
 }
 
 # Opens the menu for these, or goes on from there to the older one, by the key that the menu shows for that once it has been open for a
-# moment. If something else comes in front, it does so again: GitHub's computers with ARM offer to install Linux at some point.
+# moment. If something else comes in front, which closes the menu, it does so again.
 function Open-Menu([string[]] $Names, [switch] $Older) {
     foreach ($time in 1..3) {
-        Get-Process wsl -ErrorAction Ignore | Stop-Process -Force -ErrorAction Continue
         Select-File $Names
         try {
             [System.Windows.Forms.SendKeys]::SendWait("+{F10}")
@@ -112,7 +111,9 @@ function Open-Menu([string[]] $Names, [switch] $Older) {
                 [void] (Until "Explorer's older menu" { [OlderMenu]::Items() } 5)
                 Start-Sleep -Milliseconds 700
             }
-            return
+            $open = if ($Older) { [OlderMenu]::Items() } else { Get-MenuItem "Show more options" }
+            if ($open) { return }
+            throw "Explorer's menu closed again"
         } catch {
             $why = $_
             Close-Menu
@@ -165,6 +166,10 @@ class StandIn {
     }
 }
 '@
+# GitHub's computers with ARM offer to install Linux at some point, in front of everything. Windows starts what does nothing instead.
+$wsl = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsl.exe"
+New-Item $wsl -Force -ErrorAction Ignore | New-ItemProperty -Name Debugger -Value "$env:SystemRoot\System32\systray.exe" | Out-Null
+Get-Process wsl -ErrorAction Ignore | Stop-Process -Force -ErrorAction Continue
 # Only Windows' own PowerShell makes programs.
 $make = "Add-Type -OutputType WindowsApplication -OutputAssembly '$notes\stand-in.exe' -Path '$notes\stand-in.cs'"
 powershell.exe -NoProfile -Command $make
@@ -326,6 +331,7 @@ if ($Certificate) {
     try { [void] (Until "it to go" { -not (Test-Path "$odd\FileKey") -and -not (Get-AppxPackage $package) }) } catch { Check "all of it is gone" $false }
 }
 $explorer.Quit()
+Remove-Item $wsl -ErrorAction Ignore
 if ($Certificate) { $people.Remove($trusted) }
 if ($failed) { Write-Host "$failed failed" } else { Write-Host "all passed" }
 exit $failed
