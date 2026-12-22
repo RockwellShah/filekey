@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use windows::Win32::Foundation::{ERROR_CANCELLED, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::System::Ole::IOleWindow;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
@@ -16,9 +17,10 @@ use windows::Win32::UI::Shell::{
     FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, HCBT_ACTIVATE, KillTimer, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_CBT,
+    CallNextHookEx, GetLastActivePopup, HCBT_ACTIVATE, KillTimer, PostMessageW, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_CBT,
+    WM_CLOSE,
 };
-use windows::core::{HSTRING, w};
+use windows::core::{HSTRING, Interface, w};
 
 /// How often an open chooser looks whether it's been let go, in milliseconds.
 const LOOK: u32 = 100;
@@ -96,11 +98,14 @@ unsafe extern "system" fn place(what: i32, window: WPARAM, more: LPARAM) -> LRES
     unsafe { CallNextHookEx(None, what, window, more) }
 }
 
-/// Only its own thread can close a chooser, and that runs nothing but this until it's closed.
+/// Only its own thread can close a chooser, and that runs nothing but this until it's closed. It goes as with its close button: its
+/// `Close` only works while it's telling FileKey something.
 unsafe extern "system" fn look(_: HWND, _: u32, _: usize, _: u32) {
     let is_over = OPEN.with_borrow(|open| open.as_ref().filter(|(_, stop)| stop.is_cancelled()).map(|(dialog, _)| dialog.clone()));
-    if let Some(dialog) = is_over {
-        // SAFETY: It's on its own thread.
-        let _ = unsafe { dialog.Close(ERROR_CANCELLED.to_hresult()) };
+    // SAFETY: It's on its own thread.
+    if let Some(window) = is_over.and_then(|dialog| unsafe { dialog.cast::<IOleWindow>().ok()?.GetWindow().ok() }) {
+        // What it asks the person goes first, and then itself the next time.
+        // SAFETY: Closing has nothing more to it.
+        let _ = unsafe { PostMessageW(Some(GetLastActivePopup(window)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
     }
 }

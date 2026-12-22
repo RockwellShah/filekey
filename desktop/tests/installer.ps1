@@ -7,7 +7,10 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, UIAutomationClient, UIAutomationTypes
 Add-Type @"
 using System; using System.Runtime.InteropServices;
-public static class Screen { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window); }
+public static class Screen {
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr of, IntPtr after, string kind, string title);
+}
 "@
 $Installer = (Resolve-Path $Installer).Path
 $there = "$env:LOCALAPPDATA\Programs\FileKey"
@@ -58,6 +61,14 @@ function Get-FileKeyText {
 }
 function Quit { Start-Process "$there\FileKey.exe" "--quit" -Wait; Until "FileKey to quit" { -not (Get-Process FileKey -ErrorAction Ignore) } }
 
+# "Show more options", in the short menu that Windows 11 opens first. That menu is a window of its own.
+function Get-MoreOptions {
+    $window = [IntPtr]::Zero
+    while (($window = [Screen]::FindWindowEx([IntPtr]::Zero, $window, "Microsoft.UI.Content.PopupWindowSiteBridge", [NullString]::Value)) -ne [IntPtr]::Zero) {
+        Find-In ([AutomationElement]::FromHandle($window)) "Descendants" ([ControlType]::MenuItem) "Show more options"
+    }
+}
+
 # Selects these in Explorer, opens the whole right-click menu, and gives FileKey's items in it.
 function Open-Menu([string[]] $Names) {
     $view = $explorer.Document
@@ -66,7 +77,16 @@ function Open-Menu([string[]] $Names) {
     [void] [Screen]::SetForegroundWindow($explorer.HWND)
     Start-Sleep -Milliseconds 300
     [System.Windows.Forms.SendKeys]::SendWait("+{F10}")
-    $menu = Until "Explorer's menu" { Find-In ([AutomationElement]::RootElement) "Children" ([ControlType]::Menu) | Select-Object -First 1 }
+    try {
+        $more = Until "Explorer's menu" { Get-MoreOptions | Select-Object -First 1 }
+        Press $more
+        $menu = Until "Explorer's whole menu" { Find-In ([AutomationElement]::RootElement) "Children" ([ControlType]::Menu) | Select-Object -First 1 }
+    } catch {
+        Write-Host "What's on the screen, and then what has the keyboard:"
+        [AutomationElement]::RootElement.FindAll("Children", [Condition]::TrueCondition) | ForEach-Object { Write-Host "  $($_.Current.ClassName) “$($_.Current.Name)”" }
+        for ($it = [AutomationElement]::FocusedElement; $it; $it = [TreeWalker]::ControlViewWalker.GetParent($it)) { Write-Host "  $($it.Current.ClassName) “$($it.Current.Name)”" }
+        throw
+    }
     Start-Sleep -Milliseconds 700
     Find-In $menu "Children" ([ControlType]::MenuItem) | Where-Object { $_.Current.Name -match "FileKey" }
 }

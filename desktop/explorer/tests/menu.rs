@@ -16,7 +16,7 @@ mod menu {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
-    use std::{env, fs, io, thread};
+    use std::{env, fs, io, process, thread};
     use windows::Win32::Foundation::{E_NOTIMPL, FreeLibrary, HMODULE, LPARAM, S_FALSE, S_OK, WPARAM};
     use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, IClassFactory};
     use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
@@ -24,7 +24,7 @@ mod menu {
     use windows::Win32::UI::Shell::{
         ECS_ENABLED, ECS_HIDDEN, IExplorerCommand, IShellItemArray, SHCreateShellItemArrayFromIDLists, SHParseDisplayName,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, IDOK, PostMessageW, WM_COMMAND};
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_CLOSE};
     use windows::core::{GUID, HRESULT, HSTRING, Interface, PWSTR, s, w};
 
     const ENCRYPT: GUID = GUID::from_u128(0xe7fa040e_48e8_4f06_bcd5_15fda973ba97);
@@ -37,6 +37,12 @@ mod menu {
         if env::args_os().skip(1).eq(["--stdin"]) {
             return stand_in();
         }
+        // A message that nothing closes would wait forever.
+        thread::spawn(|| {
+            thread::sleep(Duration::from_secs(180));
+            eprintln!("it's still not done");
+            process::exit(1);
+        });
         // SAFETY: It's this thread's first use of COM.
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.unwrap();
         let scenarios: [(&str, fn()); 5] = [
@@ -235,13 +241,13 @@ mod menu {
     fn a_missing_filekey_is_reported() {
         let there = Installed::new();
         fs::remove_file(there.program.path().join("FileKey.exe")).unwrap();
-        // Someone reads what it says, and presses OK.
+        // Someone reads what it says, and closes it.
         let reader = thread::spawn(|| {
             for _ in 0..1_000 {
-                // SAFETY: It presses the button of a message, if there's one.
+                // SAFETY: It closes a message, if there's one.
                 unsafe {
                     if let Ok(message) = FindWindowW(w!("#32770"), w!("FileKey")) {
-                        PostMessageW(Some(message), WM_COMMAND, WPARAM(IDOK.0 as usize), LPARAM(0)).unwrap();
+                        PostMessageW(Some(message), WM_CLOSE, WPARAM(0), LPARAM(0)).unwrap();
                         return true;
                     }
                 }
