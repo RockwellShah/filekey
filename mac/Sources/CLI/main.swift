@@ -50,7 +50,8 @@
 // (hidden ones aside).
 // FK_PLACEHOLDER=write|replace plays another program on a disk without an exclusive rename (exFAT): right after
 // FileKey's first placeholder takes the name, it writes "other" into it (into other.txt in it, for a folder), or
-// puts its own file or folder with that in it there instead.
+// puts its own file or folder with that in it there instead; write-all writes into every placeholder.
+// FK_KEEPS_FOLDERS=1 plays a server that won't put a folder in an empty one's place, on such a disk.
 import CryptoKit
 import Foundation
 
@@ -66,6 +67,7 @@ let env = ProcessInfo.processInfo.environment
 if let ledger = env["FK_SCRATCH_LEDGER"] { FileOps.scratchLedger = URL(fileURLWithPath: ledger) }
 if env["FK_FORCE_TEMP_SCRATCH"] == "1" { FileOps.forceTempScratch = true }
 if env["FK_NO_CLONE"] == "1" { FileOps.testNoClone = true }
+if env["FK_KEEPS_FOLDERS"] == "1" { FileOps.testKeepsFolders = true }
 if env["FK_KEEP_ZIPPED"] == "1" { FileOps.keepBundlesZipped = true }
 if let n = Int(env["FK_MAX_ZIP_ENTRIES"] ?? "") { FileOps.maxZipEntries = n }
 if let what = env["FK_FAIL_QUARANTINE"] { FileOps.testFailQuarantine = what }
@@ -110,7 +112,7 @@ if env["FK_CANCEL_AT"] != nil || env["FK_PROBE"] == "1" || env["FK_PLACEHOLDER"]
         if point == "placeholder" {
             if point == env["FK_CANCEL_AT"] { lockNow.cancel() }
             var isFolder: ObjCBool = false
-            guard let what = env["FK_PLACEHOLDER"], !placeholderPlayed,
+            guard let what = env["FK_PLACEHOLDER"], !placeholderPlayed || what == "write-all",
                   FileManager.default.fileExists(atPath: file.path, isDirectory: &isFolder) else { return }
             placeholderPlayed = true
             if what == "replace" {

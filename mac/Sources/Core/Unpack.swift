@@ -506,6 +506,7 @@ extension FileOps {
             unpacker.finishFolder(topFD, root.entry.map { entries[$0] })
             // A file from someone else can't come back without the flag that makes macOS check it before it opens.
             if foreign, unpacker.unmarked > 0 { throw ZipReason.quarantine.with("\(unpacker.unmarked) items") }
+            var lost = 0
             for n in 1...999 {
                 let to = n > 1 ? "\(base) (\(n))" : base
                 try testCheckpoint?("publish", built, nil)
@@ -519,7 +520,10 @@ extension FileOps {
                     // it's marked when it isn't.
                     return (out, unpacker.unmarked == 0 && isQuarantined(in: dest.fd, to))
                 }
-                guard err == EEXIST else { throw FileKeyError("write_failed", "\(dest.path(to)): \(posixMessage(err))") }
+                if err == EBUSY { lost += 1 }
+                guard err == EEXIST || err == EBUSY && lost <= mostLostNames else {
+                    throw FileKeyError("write_failed", "\(dest.path(to)): \(posixMessage(err))")
+                }
             }
             throw FileKeyError("write_failed", "no unused name in \(dest.path)")
         } catch let reason as ZipReason {
@@ -546,14 +550,18 @@ extension FileOps {
         throw ZipReason.noSpace.with("needs \(need) bytes, \(free) free")
     }
 
-    /// Room on `dir`'s disk, counting what macOS would clear for it (purgeable space), when it says.
+    /// Room on `dir`'s disk, counting what macOS would clear for it (purgeable space), when it says. A network disk that
+    /// says it has none may only not know (a server needn't tell, as a WebDAV share's), so that counts as not saying: one
+    /// that's really full is found out as the folder is written.
     static func freeSpace(_ dir: URL) -> UInt64? {
         if let v = (try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage, v > 0 {
             return UInt64(v)
         }
         var s = statfs()
         guard statfs(dir.path, &s) == 0 else { return nil }
-        return UInt64(s.f_bavail) * UInt64(s.f_bsize)
+        let (free, tooBig) = UInt64(s.f_bavail).multipliedReportingOverflow(by: UInt64(s.f_bsize))
+        guard !tooBig, free > 0 || s.f_flags & UInt32(MNT_LOCAL) != 0 else { return nil }
+        return free
     }
 
     /// The quarantine flag's value on `url`, to give to everything in a folder.

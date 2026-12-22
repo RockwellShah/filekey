@@ -63,6 +63,8 @@ public enum FileOps {
     static var forceTempScratch = false
     /// Test only (fkcli): stage in a scratch folder even on a disk that clones files.
     static var testNoClone = false
+    /// Test only (fkcli): a disk without an exclusive rename won't put a folder in an empty one's place either.
+    static var testKeepsFolders = false
     /// Test only (fkcli, and the test app): called with "destination" just before the folder a result goes into is
     /// opened, "publish" just before a finished file or folder is renamed or cloned into place, "cloned" once a file
     /// with no name is cloned into its private folder, before it's renamed into place from there, "published" just
@@ -789,7 +791,7 @@ public enum FileOps {
         var fromURL = work.appendingPathComponent(leaf)
         var staging: URL?
         defer { if let staging { removeScratch(staging) } }
-        var n = 1
+        var n = 1, lost = 0
         while n <= 999 {
             let to = name(n)
             try testCheckpoint?("publish", fromURL, nil)
@@ -803,6 +805,9 @@ public enum FileOps {
             }
             switch err {
             case EEXIST:
+                n += 1
+            case EBUSY where lost < mostLostNames:
+                lost += 1
                 n += 1
             case EXDEV where staging == nil:
                 // The scratch folder ended up on another volume. Copy into a private folder in the destination
@@ -823,18 +828,24 @@ public enum FileOps {
         throw FileKeyError("write_failed", "no unused file name in \(dest.path)")
     }
 
+    /// How many names FileKey's placeholders may lose (EBUSY from `renameExclusive`) before the work fails. Another program
+    /// may well take one, but on a disk where FileKey can never tell a placeholder is its own, it would leave an empty
+    /// file at every name there is.
+    static let mostLostNames = 3
+
     /// Rename `from` in the folder open as `fromFD` to `to` in the folder open as `toFD`, unless something has that name
     /// already (then EEXIST): never replacing anything. On a disk without an exclusive rename (ENOTSUP), a file gets a hard
     /// link at `to`, which also fails if the name is taken, and then loses its scratch name, but only on a disk that keeps
     /// extended attributes itself: on one that keeps them in a "._" file beside each item (an NFS share), a new link
-    /// doesn't get that file, so the quarantine flag would stay behind with the scratch name. A disk without both (exFAT)
-    /// gets it in two steps: an empty file or folder of FileKey's own takes the name first (O_EXCL, mkdir), and the rename
-    /// replaces that placeholder once it's checked to be still FileKey's and still empty. If it isn't, whoever changed it
-    /// has the name. Such a disk can't keep another program from writing into a file placeholder, or putting its own in
-    /// its place, between that check and the rename (a folder can't be renamed over one that isn't empty), and a crash
-    /// right then leaves it there, empty. A stop (`cancel`) that comes while the placeholder is made still stops it:
-    /// the placeholder goes again, and that's ECANCELED. `toPath` is `to`'s path, for the tests. `exclusiveOnly`: the
-    /// exclusive rename alone, ENOTSUP on a disk without it. Returns 0, or the errno.
+    /// doesn't get that file, so the quarantine flag would stay behind with the scratch name. A disk without both (exFAT,
+    /// a network share) gets it in two steps: an empty file or folder of FileKey's own takes the name first (O_EXCL,
+    /// mkdir), and the rename replaces that placeholder once it's checked to be still FileKey's and still empty. If it
+    /// isn't, whoever changed it has the name, and that's EBUSY (see `mostLostNames`). Such a disk can't keep another
+    /// program from writing into a file placeholder, or putting its own in its place, between that check and the rename
+    /// (a folder can't be renamed over one that isn't empty), and a crash right then leaves it there, empty. A stop
+    /// (`cancel`) that comes while the placeholder is made still stops it: the placeholder goes again, and that's
+    /// ECANCELED. `toPath` is `to`'s path, for the tests. `exclusiveOnly`: the exclusive rename alone, ENOTSUP on a disk
+    /// without it. Returns 0, or the errno.
     static func renameExclusive(_ fromFD: Int32, _ from: String, _ toFD: Int32, _ to: String, folder: Bool, toPath: String,
                                 cancel: CancelFlag? = nil, exclusiveOnly: Bool = false) -> Int32 {
         if renameatx_np(fromFD, from, toFD, to, UInt32(RENAME_EXCL)) == 0 { return 0 }
@@ -866,25 +877,33 @@ public enum FileOps {
                 return e
             }
         }
+        // A disk of the Mac's own kinds attached to it can say whether what's there is the very item FileKey made. A
+        // network disk can't be asked that: what its server says of a file just made may change once the file is closed (a
+        // WebDAV share then gives it another creation time), so there an empty item of the same kind is taken for it.
+        let tellsApart = ["apfs", "hfs", "exfat", "msdos"].contains(localDiskKind(toFD) ?? "")
         func stillOurs() -> Bool {
             var now = stat()
-            return fstatat(toFD, to, &now, AT_SYMLINK_NOFOLLOW) == 0 && now.st_dev == placeholder.st_dev && now.st_ino == placeholder.st_ino
-                && now.st_mode & S_IFMT == placeholder.st_mode & S_IFMT && (folder || now.st_size == 0)
+            guard fstatat(toFD, to, &now, AT_SYMLINK_NOFOLLOW) == 0, now.st_mode & S_IFMT == placeholder.st_mode & S_IFMT,
+                  folder || now.st_size == 0 else { return false }
+            return !tellsApart || (now.st_dev == placeholder.st_dev && now.st_ino == placeholder.st_ino
                 && now.st_birthtimespec.tv_sec == placeholder.st_birthtimespec.tv_sec
-                && now.st_birthtimespec.tv_nsec == placeholder.st_birthtimespec.tv_nsec
+                && now.st_birthtimespec.tv_nsec == placeholder.st_birthtimespec.tv_nsec)
         }
         try? testCheckpoint?("placeholder", URL(fileURLWithPath: toPath), nil)
         if cancel?.isCancelled == true {
             if stillOurs() { _ = removeEntry(toFD, to, folder: folder) }
             return ECANCELED
         }
-        guard stillOurs() else { return EEXIST }
-        if renameat(fromFD, from, toFD, to) == 0 { return 0 }
+        guard stillOurs() else { return EBUSY }
+        errno = EACCES // what `testKeepsFolders` plays
+        if !(folder && testKeepsFolders), renameat(fromFD, from, toFD, to) == 0 { return 0 }
         let e = errno
         // Take the placeholder away again while it's still FileKey's (a folder only goes while it's empty).
-        if stillOurs() { _ = removeEntry(toFD, to, folder: folder) }
+        let free = stillOurs() && removeEntry(toFD, to, folder: folder)
+        // A server that won't put a folder in an empty one's place (Windows won't) takes it once the name is free.
+        if folder, free, renameat(fromFD, from, toFD, to) == 0 { return 0 }
         // Something put in the folder meanwhile, or in its place, has the name now.
-        return [ENOTEMPTY, EEXIST, EISDIR, ENOTDIR].contains(e) ? EEXIST : e
+        return [ENOTEMPTY, EEXIST, EISDIR, ENOTDIR].contains(e) ? EBUSY : e
     }
 
     /// Fill the file open as `fd` through `body`, then sync it to disk.
