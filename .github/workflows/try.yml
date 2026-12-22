@@ -30,6 +30,8 @@ jobs:
           path: built
           run-id: 51078926518
           github-token: ${{ github.token }}
+      - run: cargo build --release
+        working-directory: .github/try/explorer
       - run: ./.github/try/photos.ps1 photos { ./.github/try/${{ matrix.what }}.ps1 built/FileKey-Setup.exe }
       - if: ${{ !cancelled() }}
         name: Print the pictures

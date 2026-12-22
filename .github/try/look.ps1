@@ -96,32 +96,61 @@ function Show-Folder {
     Start-Sleep 2
 }
 $shell = New-Object -ComObject Shell.Application
-function Show-Explorers([string] $When) {
-    Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" | ForEach-Object { Write-Host "$When, Explorer $($_.ProcessId) has level $([Person]::Level($_.ProcessId)): $($_.CommandLine)" }
-}
-# Whether a program that runs as this can make the class that Explorer needs.
-$make = "try { [void] [Activator]::CreateInstance([Type]::GetTypeFromCLSID('{e7fa040e-48e8-4f06-bcd5-15fda973ba97}')); 'it can be made' } catch { `$_.Exception.InnerException.Message + `$_.Exception.Message }"
-function Test-Class([string] $Who) {
-    $script = "$env:TEMP\make.ps1"; $out = "$env:TEMP\made-$Who.txt"
-    Set-Content $script "& { $make } | Set-Content '$out'"
-    $command = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$script`""
-    if ($Who -eq "person") { [void] [Person]::Run($command, 60) } else { cmd /c $command }
-    Write-Host "for a ${Who}: $(Get-Content $out)"
-}
 [void] ([Person]::Run("`"$Installer`" /S", 120))
-Test-Class "administrator"
-Test-Class "person"
-Show-Explorers "at first"
-Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" AutoRestartShell 0
-Stop-Process -Name explorer -Force
-[void] (Until "Explorer to end" { -not (Get-Process explorer -ErrorAction Ignore) })
-[Person]::Start("$env:windir\explorer.exe /nouaccheck")
-Start-Sleep 15
-Show-Explorers "started anew"
-Write-Host "its shell window is $([Screen]::GetShellWindow())"
-[Person]::Start("$env:windir\explorer.exe `"$folder`""); Show-Folder
-Show-Explorers "with a folder open"
-$owner = 0; [void] [Screen]::GetWindowThreadProcessId($explorer.HWND, [ref] $owner)
-Write-Host "the folder's window is Explorer $owner's"
-Look "as a person, as it's installed"
+# The library that Explorer can also use as a command that it delegates to.
+Copy-Item "$PSScriptRoot/explorer/target/release/filekey_explorer.dll" "$there\filekey_explorer.dll" -Force
+Set-Content "$settings\settings.json" '{"passkey_ready": true, "welcomed": true, "open_at_login_set": true}' -ErrorAction Ignore
+if (-not (Test-Path $settings)) { [void] (New-Item -ItemType Directory $settings); Set-Content "$settings\settings.json" '{"passkey_ready": true, "welcomed": true, "open_at_login_set": true}' }
+# A program that writes down how it's started, each time in a file of its own.
+$notes = (New-Item -ItemType Directory "$env:USERPROFILE\notes").FullName
+$note = "$notes\note.exe"
+Set-Content "$notes\make.ps1" @"
+Add-Type -OutputType WindowsApplication -OutputAssembly '$note' -TypeDefinition 'class Note { static void Main() { System.IO.File.WriteAllText(@"$notes\" + System.Diagnostics.Process.GetCurrentProcess().Id + ".txt", System.Environment.CommandLine); } }'
+"@
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$notes\make.ps1"
+Write-Host "the note taker is there: $(Test-Path $note)"
+
+$verbs = "HKCU:\Software\Classes\AllFilesystemObjects\shell"
+$ids = @{ Encrypt = "{e7fa040e-48e8-4f06-bcd5-15fda973ba97}"; Decrypt = "{42b65e5a-1e46-4e3a-983b-ff641985f2d6}" }
+$shell.Open($folder); Show-Folder
+
+# What pressing it does, for these files.
+function Try-It([string] $What, [string[]] $Names) {
+    try {
+        $item = @(Open-Menu $Names) -match "FileKey" | Select-Object -First 1
+        if (-not $item) { Write-Host "$What, for $($Names -join ' and '): it has no item"; Close-Menu; Close-Menu; return }
+        [Menu]::Press($item)
+        Start-Sleep 5
+        $said = @(Get-FileKeyText) -join " | "
+        Write-Host "$What, for $($Names -join ' and '): $item was pressed, FileKey says: $said"
+        $ran = @(Get-ChildItem "$notes\*.txt")
+        foreach ($file in $ran) { Write-Host "    it was started with: $(Get-Content $file)"; Remove-Item $file }
+    } catch { Write-Host "$What, for $($Names -join ' and '): $_"; Close-Menu; Close-Menu }
+    if (Get-Process FileKey -ErrorAction Ignore) { [void] [Person]::Run("`"$there\FileKey.exe`" --quit", 30); Start-Sleep 1 }
+}
+
+New-Item "HKCU:\Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved" -Force | Out-Null
+foreach ($id in $ids.Values) { New-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved" $id -Value "FileKey" -Force | Out-Null }
+Look "approved for one person"
+
+# As a command that Explorer delegates.
+Remove-Item "$verbs\FileKey.*" -Recurse
+foreach ($name in "Encrypt", "Decrypt") {
+    $key = New-Item "$verbs\FileKey.$name" -Force -Value "$name with FileKey"
+    New-ItemProperty $key.PSPath "MultiSelectModel" -Value "Player" | Out-Null
+    New-ItemProperty $key.PSPath "AppliesTo" -Value $(if ($name -eq "Decrypt") { 'System.FileName:"*.filekey"' } else { 'NOT System.FileName:"*.filekey"' }) | Out-Null
+    $command = New-Item "$verbs\FileKey.$name\command" -Force
+    New-ItemProperty $command.PSPath "DelegateExecute" -Value $ids[$name] | Out-Null
+}
+Look "delegated"
+Try-It "delegated" "report.txt"
+Try-It "delegated" "report.txt", "Übung 100% & more.txt", "Photos"
+
+# As a plain command.
+foreach ($name in "Encrypt", "Decrypt") {
+    Remove-Item "$verbs\FileKey.$name\command"
+    New-Item "$verbs\FileKey.$name\command" -Force -Value "`"$note`" --$($name.ToLower()) -- `"%1`"" | Out-Null
+}
+Look "a plain command"
+Try-It "a plain command" "report.txt", "Übung 100% & more.txt", "Photos"
 exit 0
