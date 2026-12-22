@@ -147,12 +147,13 @@ Because FileKey is a static site with no backend, you can also self-host it (see
 
 ### 🛠️ Build & Self-Host
 
-This repository holds both apps:
+This repository holds all of FileKey's apps:
 
 | Folder | What |
 |--------|------|
 | [`reference/`](reference) | The web app: the crypto core (`src/`), the site (`web/`) and their tests |
 | [`mac/`](mac) | FileKey for Mac, in Swift, tested against the core in `reference/` |
+| [`desktop/`](desktop) | FileKey for Windows and Linux, in Rust, tested against the other two. Not released yet. |
 
 The web app is a static site built with [Bun](https://bun.sh):
 
@@ -168,7 +169,7 @@ The build output is plain static files. Host them on any static host or your own
 
 > **Self-hosting note:** the passkey relying-party ID is derived as the registrable domain (the last two labels of the host). Host FileKey on your own apex or subdomain (e.g. `files.example.com` → RP-ID `example.com`). A host whose registrable domain is a public suffix (e.g. `you.github.io`, where browsers reject an RP-ID of `github.io`) won't work; use a custom domain instead.
 
-FileKey for Mac builds with Apple's Command Line Tools, with no Xcode project: see [`mac/README.md`](mac/README.md).
+FileKey for Mac builds with Apple's Command Line Tools, with no Xcode project: see [`mac/README.md`](mac/README.md). FileKey for Windows and Linux builds with Rust: see [`desktop/README.md`](desktop/README.md).
 
 ---
 
