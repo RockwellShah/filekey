@@ -1,4 +1,4 @@
-# Only while the installer's test is being written: runs it alone, with an installer that an earlier run of desktop.yml made.
+# Only while FileKey for Windows and Linux is being made: asks which of GitHub's Macs are free.
 name: try
 
 on:
@@ -7,39 +7,20 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: try-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
-  try:
+  mac:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, windows-11-arm]
-        what: [look, package]
+        os: [macos-latest, macos-14, macos-15, macos-15-intel, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v7
-        with:
-          name: FileKey-for-Windows
-          path: built
-          run-id: 51078926518
-          github-token: ${{ github.token }}
-      - run: cargo build --release
-        working-directory: .github/try/explorer
-      - run: ./.github/try/photos.ps1 photos { ./.github/try/${{ matrix.what }}.ps1 built/FileKey-Setup.exe }
-      - if: ${{ !cancelled() }}
-        name: Print the pictures
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          foreach ($file in Get-ChildItem photos/*.png | Select-Object -First 90) {
-            $picture = [System.Drawing.Image]::FromFile($file.FullName)
-            $jpeg = [System.IO.MemoryStream]::new()
-            $picture.Save($jpeg, [System.Drawing.Imaging.ImageFormat]::Jpeg)
-            "PICTURE $($file.Directory.Name)-$($file.Name) " + [Convert]::ToBase64String($jpeg.ToArray())
-          }
+      - run: sw_vers; uname -m; xcodebuild -version
+      - run: ./desktop/tests/exchange.sh lock exchanged
