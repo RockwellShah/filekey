@@ -99,7 +99,7 @@ impl Logs {
 
     pub fn show(&self) {
         let was_open = self.is_open.replace(true);
-        show(&self.window, was_open, |_| (600.0, 440.0));
+        show(&self.window, was_open);
         self.window.invoke_focus_log();
         self.scroll_to_end();
     }

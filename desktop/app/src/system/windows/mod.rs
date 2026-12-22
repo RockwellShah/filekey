@@ -11,9 +11,10 @@ pub use copy::{NAME, Name, OnlyCopy, claim, errand};
 pub use desktop::Desktop;
 pub use window::Said;
 
-use slint::PhysicalPosition;
 use slint::winit_030::WinitWindowAccessor;
+use slint::winit_030::winit::event::WindowEvent;
 use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use slint::{LogicalSize, PhysicalPosition};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -58,10 +59,13 @@ pub fn handle(window: &slint::Window) -> Option<isize> {
     }
 }
 
+/// Hear what happens to a window. Nothing needs to be here.
+pub fn listen(_window: &slint::Window, _its_own: impl Fn() -> Option<LogicalSize> + 'static, _told: impl FnMut(&WindowEvent) + 'static) {}
+
 thread_local!(static ICONS: RefCell<HashMap<i32, Option<HICON>>> = RefCell::default());
 
 /// Give a window FileKey's icon as it was drawn for each size: a small one for its title bar, and a large one for the taskbar.
-pub fn dress(window: &slint::Window) {
+pub fn dress(window: &slint::Window, _size: LogicalSize) {
     let Some(window) = handle(window).map(|window| HWND(window as *mut _)) else { return };
     // SAFETY: The icon is number 1 of the program's own, and stays for as long as that runs.
     let load = |size| unsafe {

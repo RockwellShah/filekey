@@ -84,10 +84,11 @@ impl Updates {
         w.set_cancels(-1);
         w.set_buttons(buttons.model());
         w.set_preferred(buttons.index(Role::Preferred));
-        w.set_cancels(buttons.index(Role::Cancel));
+        // Escape closes what only has an OK, as it does in other programs here.
+        w.set_cancels(if screen.buttons.len() == 1 { 0 } else { buttons.index(Role::Cancel) });
         *self.buttons.borrow_mut() = buttons;
         let was_open = self.is_open.replace(true);
-        show(w, was_open, |w| (w.get_wide(), w.get_tall()));
+        show(w, was_open);
         w.invoke_focus_keys();
     }
 

@@ -11,7 +11,10 @@ pub use desktop::Desktop;
 pub use passkeys::Passkeys;
 
 use crate::errand::Errand;
-use slint::PhysicalPosition;
+use slint::winit_030::winit::event::WindowEvent;
+use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use slint::winit_030::{EventResult, WinitWindowAccessor};
+use slint::{LogicalSize, PhysicalPosition, PhysicalSize};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,8 +40,57 @@ pub fn handle(_window: &slint::Window) -> Option<isize> {
     None
 }
 
-/// A window's icon is that of the program's entry among the applications.
-pub fn dress(_window: &slint::Window) {}
+/// Whether it's the desktop that says how large a window is, and this is one that can't be resized.
+fn is_fixed_on_wayland(window: &slint::Window) -> bool {
+    window.with_winit_window(|its| {
+        let is_on_wayland = matches!(its.window_handle().map(|handle| handle.as_raw()), Ok(RawWindowHandle::Wayland(_)));
+        is_on_wayland && !its.is_resizable()
+    }) == Some(true)
+}
+
+/// Hear what happens to a window, before it does. One that can't be resized also keeps `its_own` size: on Wayland the desktop can give it
+/// another. GNOME's gives it an older one of its own once another window comes in front, and fills the screen with it when asked to, as
+/// the title bar that the window library draws there offers.
+pub fn listen(window: &slint::Window, its_own: impl Fn() -> Option<LogicalSize> + 'static, mut told: impl FnMut(&WindowEvent) + 'static) {
+    window.on_winit_window_event(move |window, event| {
+        told(event);
+        if let WindowEvent::Resized(size) = event
+            && is_fixed_on_wayland(window)
+            && let Some(own) = its_own()
+        {
+            let is_own = |size: PhysicalSize| {
+                let size = size.to_logical(window.scale_factor());
+                (size.width - own.width).abs() <= 1.0 && (size.height - own.height).abs() <= 1.0
+            };
+            if !is_own(PhysicalSize::new(size.width, size.height)) {
+                window.with_winit_window(|its| {
+                    if its.is_maximized() {
+                        its.set_maximized(false);
+                    }
+                });
+                window.set_size(own);
+                // A desktop that insists has the last word.
+                if is_own(window.size()) {
+                    return EventResult::PreventDefault;
+                }
+            }
+        }
+        EventResult::Propagate
+    });
+}
+
+/// Give a new window its size again. Where the desktop draws no title bars, as GNOME on Wayland, the window library draws one, but only
+/// once the window is there: its height comes off what's in the window, and it offers to make a window larger that can't be, until it's
+/// told both once more. The icon is that of FileKey's entry among the applications.
+pub fn dress(window: &slint::Window, size: LogicalSize) {
+    if is_fixed_on_wayland(window) {
+        window.set_size(size);
+        window.with_winit_window(|its| {
+            its.set_resizable(true);
+            its.set_resizable(false);
+        });
+    }
+}
 
 fn home() -> Option<PathBuf> {
     env::home_dir().filter(|home| home.is_absolute())

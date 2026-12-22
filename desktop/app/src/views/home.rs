@@ -63,7 +63,7 @@ impl Home {
         if !was_open {
             self.window.set_shows_recovery(false);
         }
-        show(&self.window, was_open, |w| (w.get_wide(), w.get_tall()));
+        show(&self.window, was_open);
         self.window.invoke_focus_keys();
     }
 

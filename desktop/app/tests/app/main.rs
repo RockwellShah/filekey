@@ -592,8 +592,12 @@ pub fn press(window: &impl ElementRoot, title: &str) {
     let Some(button) = found.filter(|button| button.accessible_enabled() != Some(false)) else {
         panic!("{title:?} can't be pressed, of {:?} under {:?}", buttons(window), texts(window));
     };
-    let (whole, size, at) = (window.root_element().size(), button.size(), button.absolute_position());
-    let is_whole = at.x >= 0.0 && at.y >= 0.0 && at.x + size.width <= whole.width && at.y + size.height <= whole.height;
-    assert!(is_whole, "{title:?} is cut off: {size:?} at {at:?} in {whole:?}");
+    // A window is as large as the element that hears its keys, but these windows here keep the size that they start with.
+    let keys = ElementQuery::from_root(window).match_predicate(|element| element.id().is_some_and(|id| id.ends_with("::keys")));
+    let whole = keys.find_first().unwrap_or_else(|| window.root_element());
+    let (from, room, at, size) = (whole.absolute_position(), whole.size(), button.absolute_position(), button.size());
+    let is_whole =
+        at.x >= from.x && at.y >= from.y && at.x + size.width <= from.x + room.width && at.y + size.height <= from.y + room.height;
+    assert!(is_whole, "{title:?} is cut off: {size:?} at {at:?} in {room:?} at {from:?}");
     button.invoke_accessible_default_action();
 }

@@ -21,16 +21,22 @@ export component ProgressWindow inherits Window {
     in property <string> window-title: "FileKey";
     callback pressed(int);
     public function focus-keys() { keys.focus(); }
-    out property <length> wide: root.width;
-    out property <length> tall: root.height;
+    out property <length> wide: 480px;
+    out property <length> tall: keys.preferred-height;
 
     title: root.window-title;
     icon: Look.icon;
-    width: 480px;
-    height: keys.preferred-height;
+    min-width: root.wide;
+    max-width: root.wide;
+    min-height: root.tall;
+    max-height: root.tall;
     forward-focus: keys;
 
     keys := Keys {
+        x: max(0px, (root.width - self.width) / 2);
+        y: 0;
+        width: root.wide;
+        height: root.tall;
         preferred: root.preferred;
         pressed(i) => { root.pressed(i); }
 

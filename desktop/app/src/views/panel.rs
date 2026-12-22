@@ -168,7 +168,7 @@ impl Panel {
             (std::mem::replace(&mut now.is_open, true), std::mem::replace(&mut now.state, screen.state) != screen.state)
         };
         if forward || !was_open {
-            show(&self.window, was_open, |w| (w.get_wide(), w.get_tall()));
+            show(&self.window, was_open);
         }
         // While it waits, its close button is off too, where a program can say so.
         self.window.window().with_winit_window(|window| {

@@ -137,7 +137,7 @@ impl RecoveryCode {
             was_open
         };
         self.render();
-        show(&self.window, was_open, |w| (w.get_wide(), w.get_tall()));
+        show(&self.window, was_open);
         keep_private(self.window.window());
         self.window.invoke_focus_keys();
     }
@@ -265,6 +265,8 @@ impl RecoveryEntry {
     pub fn new(files: &'static Files) -> Rc<Self> {
         let window = RecoveryEntryWindow::new().expect("a window");
         prepare(&window);
+        #[cfg(target_os = "linux")]
+        Self::keep_selection_private(&window);
         let buttons = [Button::cancel(false), Button { disabled: true, ..Button::preferred("Decrypt", true) }];
         let entry = Rc::new(Self { window, files, now: RefCell::default(), closed: Told::default() });
         entry.set_buttons(&buttons);
@@ -318,9 +320,8 @@ impl RecoveryEntry {
         w.set_code("".into());
         w.set_readable(system::has_screen_reader());
         self.evaluate();
-        show(w, false, |w| (w.get_wide(), w.get_tall()));
+        show(w, false);
         keep_private(w.window());
-        self.keep_selection_private();
         w.invoke_focus_box();
         answered.await.unwrap_or_else(|_| Err(Error::new("cancelled", "Cancelled")))
     }
@@ -338,29 +339,26 @@ impl RecoveryEntry {
 
     /// On Linux, what's selected with the mouse goes to a second clipboard, which a middle click pastes from. So nothing is selected
     /// while Slint hears that the button went up, which is when it copies.
-    fn keep_selection_private(&self) {
-        #[cfg(target_os = "linux")]
-        {
-            use slint::winit_030::{EventResult, winit::event};
-            let weak = self.window.as_weak();
-            self.window.window().on_winit_window_event(move |_, what| {
-                if let event::WindowEvent::MouseInput { state: event::ElementState::Released, button: event::MouseButton::Left, .. } = what
-                    && let Some(window) = weak.upgrade()
-                {
-                    let (from, to) = (window.get_selected_from(), window.get_selected_to());
-                    if from != to {
-                        window.invoke_select(to, to);
-                        let weak = weak.clone();
-                        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-                            if let Some(window) = weak.upgrade() {
-                                window.invoke_select(from, to);
-                            }
-                        });
-                    }
+    #[cfg(target_os = "linux")]
+    fn keep_selection_private(window: &RecoveryEntryWindow) {
+        use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
+        let weak = window.as_weak();
+        super::listen(window, move |what| {
+            if let WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } = what
+                && let Some(window) = weak.upgrade()
+            {
+                let (from, to) = (window.get_selected_from(), window.get_selected_to());
+                if from != to {
+                    window.invoke_select(to, to);
+                    let weak = weak.clone();
+                    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                        if let Some(window) = weak.upgrade() {
+                            window.invoke_select(from, to);
+                        }
+                    });
                 }
-                EventResult::Propagate
-            });
-        }
+            }
+        });
     }
 
     /// Read what's typed so far, and say how it stands. A whole code is then tried on the files, on a thread of its own, since they

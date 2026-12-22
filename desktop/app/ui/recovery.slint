@@ -23,16 +23,22 @@ export component RecoveryCodeWindow inherits Window {
     callback pressed(int);
     callback open-link();
     public function focus-keys() { keys.focus(); }
-    out property <length> wide: root.width;
-    out property <length> tall: root.height;
+    out property <length> wide: 560px;
+    out property <length> tall: keys.preferred-height;
 
     title: "Recovery Code";
     icon: Look.icon;
-    width: 560px;
-    height: keys.preferred-height;
+    min-width: root.wide;
+    max-width: root.wide;
+    min-height: root.tall;
+    max-height: root.tall;
     forward-focus: keys;
 
     keys := Keys {
+        x: max(0px, (root.width - self.width) / 2);
+        y: 0;
+        width: root.wide;
+        height: root.tall;
         preferred: root.preferred;
         cancels: root.cancels;
         pressed(i) => { root.pressed(i); }
@@ -123,16 +129,22 @@ export component RecoveryEntryWindow inherits Window {
     out property <int> selected-from: box.anchor-position-byte-offset;
     out property <int> selected-to: box.cursor-position-byte-offset;
     public function select(from: int, to: int) { box.set-selection-offsets(from, to); }
-    out property <length> wide: root.width;
-    out property <length> tall: root.height;
+    out property <length> wide: 520px;
+    out property <length> tall: keys.preferred-height;
 
     title: "Decrypt with Recovery Code";
     icon: Look.icon;
-    width: 520px;
-    height: keys.preferred-height;
+    min-width: root.wide;
+    max-width: root.wide;
+    min-height: root.tall;
+    max-height: root.tall;
     forward-focus: box;
 
     keys := Keys {
+        x: max(0px, (root.width - self.width) / 2);
+        y: 0;
+        width: root.wide;
+        height: root.tall;
         preferred: root.preferred;
         cancels: root.cancels;
         pressed(i) => { root.pressed(i); }

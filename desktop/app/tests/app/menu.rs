@@ -187,6 +187,8 @@ pub async fn a_check_for_updates_says_what_it_found() {
     let why = "Couldn't reach filekey.app. Check your internet connection and try again.";
     assert_eq!(texts(window), ["Couldn't check for updates", why]);
     t.logged(&format!("Couldn't check for updates: {why}"));
+    key_press(window, Key::Escape);
+    assert!(!t.app.updates.is_open());
 }
 
 pub async fn links_go_to_the_browser_and_the_mail_app() {

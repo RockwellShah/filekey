@@ -150,18 +150,24 @@ export component HomeWindow inherits Window {
     in property <Menus> menus;
     in-out property <bool> shows-recovery;
     callback pick(Pick);
-    out property <length> wide: root.width;
-    out property <length> tall: root.height;
-    property <length> tile: (root.width - 2 * page.padding - 2 * 8px) / 3;
+    property <length> tile: (root.wide - 2 * page.padding - 2 * 8px) / 3;
     public function focus-keys() { keys.focus(); }
+    out property <length> wide: 400px;
+    out property <length> tall: page.preferred-height;
 
     title: "FileKey";
     icon: Look.icon;
-    width: 400px;
-    height: page.preferred-height;
+    min-width: root.wide;
+    max-width: root.wide;
+    min-height: root.tall;
+    max-height: root.tall;
     forward-focus: keys;
 
     keys := FocusScope {
+        x: max(0px, (root.width - self.width) / 2);
+        y: 0;
+        width: root.wide;
+        height: root.tall;
         key-pressed(event) => {
             if (event.text == Key.Escape && root.shows-recovery) {
                 root.shows-recovery = false;

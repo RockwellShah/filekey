@@ -16,10 +16,11 @@ pub use recovery::{RecoveryCode, RecoveryCodePress, RecoveryEntry};
 pub use updates::{UpdateChoice, UpdateScreen, Updates};
 
 use crate::system;
-use crate::ui::{Look, Press};
+use crate::ui::{HomeWindow, LogsWindow, Look, PanelWindow, Press, ProgressWindow, RecoveryCodeWindow, RecoveryEntryWindow, UpdatesWindow};
 use slint::platform::WindowEvent;
-use slint::winit_030::{WinitWindowAccessor, winit::window::UserAttentionType};
-use slint::{ComponentHandle, Global, ModelRc, Timer, VecModel};
+use slint::winit_030::WinitWindowAccessor;
+use slint::winit_030::winit::{self, window::UserAttentionType};
+use slint::{ComponentHandle, Global, LogicalSize, ModelRc, Timer, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -116,37 +117,74 @@ impl<T> Told<T> {
     }
 }
 
+/// How large a window is when it opens. Most are always as large as what's in them.
+trait Fitted: ComponentHandle + 'static {
+    fn size(&self) -> LogicalSize;
+}
+
+macro_rules! fitted {
+    ($($window:ty),*) => {
+        $(impl Fitted for $window {
+            fn size(&self) -> LogicalSize {
+                LogicalSize::new(self.get_wide(), self.get_tall())
+            }
+        })*
+    };
+}
+
+fitted!(HomeWindow, PanelWindow, ProgressWindow, RecoveryCodeWindow, RecoveryEntryWindow, UpdatesWindow);
+
+impl Fitted for LogsWindow {
+    fn size(&self) -> LogicalSize {
+        LogicalSize::new(600.0, 440.0)
+    }
+}
+
 /// Get a new window ready: what the system has to be asked for once, and the font for text in columns.
-fn prepare<W: ComponentHandle + 'static>(window: &W)
+fn prepare<W: Fitted>(window: &W)
 where
     for<'a> Look<'a>: Global<'a, W>,
 {
     window.global::<Look>().set_mono(system::MONOSPACE.into());
+    listen(window, |_| ());
 }
 
-/// Show a window in front: in the middle of the screen in use, if it was closed. `size` is asked once what's in it is laid out.
-fn show<W: ComponentHandle + 'static>(window: &W, was_open: bool, size: impl FnOnce(&W) -> (f32, f32)) {
+/// Hear what happens to a window, before it does. The system sees to its size with that, where it has to.
+fn listen<W: Fitted>(window: &W, told: impl FnMut(&winit::event::WindowEvent) + 'static) {
+    let weak = window.as_weak();
+    system::listen(window.window(), move || weak.upgrade().map(|window| window.size()), told);
+}
+
+/// Show a window in front: in the middle of the screen in use, if it was closed.
+fn show<W: Fitted>(window: &W, was_open: bool) {
     if !was_open {
         // The pointer isn't on a closed window anyway. Being told so makes it lay out what's in it now.
         window.window().dispatch_event(WindowEvent::PointerExited);
-        let (width, height) = size(window);
-        if let Some(at) = system::middle_of_screen(width, height) {
+        let size = window.size();
+        if let Some(at) = system::middle_of_screen(size.width, size.height) {
             window.window().set_position(at);
         }
     }
-    bring_forward(window);
+    put_forward(window, !was_open);
 }
 
-/// Bring a window in front of the other programs'. Where a program may not put itself there (on Wayland, or on Windows while the
-/// person types elsewhere), its button in the taskbar asks for attention instead.
-fn bring_forward<W: ComponentHandle + 'static>(window: &W) {
+/// Bring a window that's open in front of the other programs'.
+fn bring_forward<W: Fitted>(window: &W) {
+    put_forward(window, false);
+}
+
+/// Where a program may not put itself in front (on Wayland, or on Windows while the person types elsewhere), its button in the taskbar
+/// asks for attention instead.
+fn put_forward<W: Fitted>(window: &W, is_new: bool) {
     let _ = window.show();
     let weak = window.as_weak();
     let forward = async move {
         let Some(window) = weak.upgrade() else { return };
         // There's none in the tests.
         let Ok(its) = window.window().winit_window().await else { return };
-        system::dress(window.window());
+        if is_new {
+            system::dress(window.window(), window.size());
+        }
         its.set_minimized(false);
         its.focus_window();
         drop(its);
