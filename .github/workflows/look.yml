@@ -1,0 +1,35 @@
+# A trial: how Windows treats FileKey as a whole package. It goes again.
+name: look
+
+on:
+  push:
+    paths: [".github/look/**", ".github/workflows/look.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: look-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, processor: x64 }
+          - { os: windows-11-arm, processor: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows-${{ matrix.processor }}
+          path: built
+          run-id: 51115039585
+          github-token: ${{ github.token }}
+      - run: ./.github/look/look.ps1 (Resolve-Path built).Path
+        shell: powershell
