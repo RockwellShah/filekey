@@ -1279,7 +1279,7 @@ public enum FileOps {
                 listed = errno == 0 // the end, or a disk that stopped answering partway
                 break
             }
-            let name = withUnsafeBytes(of: entry.pointee.d_name) { Array($0.prefix(Int(entry.pointee.d_namlen))) }
+            let name = entryName(entry)
             if name != [0x2E], name != [0x2E, 0x2E] { names.append(name) }
         }
         closedir(listing)
@@ -1307,6 +1307,13 @@ public enum FileOps {
             }
         }
         return empty
+    }
+
+    /// The name in an entry `readdir` gave. An entry is only as long as its name, and the last one ends where the listing's
+    /// memory does, so just the name is read, never the whole of `d_name`, which is declared with room for the longest.
+    static func entryName(_ entry: UnsafeMutablePointer<dirent>) -> [UInt8] {
+        let start = UnsafeRawPointer(entry) + MemoryLayout<dirent>.offset(of: \.d_name)!
+        return Array(UnsafeRawBufferPointer(start: start, count: Int(entry.pointee.d_namlen)))
     }
 
     /// Remove the item named `name` in the folder open as `fd`, which was just there. exFAT lists a name stored with

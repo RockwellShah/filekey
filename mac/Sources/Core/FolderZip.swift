@@ -259,7 +259,7 @@ extension FileOps {
                 if e != 0 { throw failure(e) }
                 break
             }
-            let name = withUnsafeBytes(of: entry.pointee.d_name) { Array($0.prefix(Int(entry.pointee.d_namlen))) }
+            let name = entryName(entry)
             if name != [0x2E], name != [0x2E, 0x2E] {
                 guard names.count < most else { throw tooMany() }
                 names.append(name)
