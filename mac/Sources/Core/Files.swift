@@ -1503,8 +1503,9 @@ public enum FileOps {
 
     /// Remove the folder a ledger entry records, if it's still that folder: on the disk it was made on (by volume,
     /// not device number, which a disk can get anew when it comes back), the same inode, a folder of this user's. A
-    /// network disk may give its folders other inodes when it comes back (a WebDAV share does), so there its path says
-    /// it: the last part is a random name of FileKey's or macOS's for it (`isScratchPath`).
+    /// network disk may give its folders other inodes when it comes back (a WebDAV share does), or say they're someone
+    /// else's (an NFS server can take everyone for one user of its own), so there its path says it: the last part is a
+    /// random name of FileKey's or macOS's for it (`isScratchPath`).
     /// Gone only when its disk is there and it isn't, at its path or anywhere else on that disk (one moved with the
     /// folder it was in is found by its inode): one whose disk isn't connected, or is another disk mounted in its
     /// place, is out of reach.
@@ -1525,7 +1526,7 @@ public enum FileOps {
         var st = stat()
         guard fstat(fd, &st) == 0 else { return .outOfReach(errno) }
         guard r.isOnItsDisk(r.path) else { return r.volume == nil ? .notOurs : .outOfReach(EXDEV) }
-        guard st.st_mode & S_IFMT == S_IFDIR, st.st_ino == r.inode || localDiskKind(fd) == nil, st.st_uid == getuid() else {
+        guard st.st_mode & S_IFMT == S_IFDIR, localDiskKind(fd) == nil || st.st_ino == r.inode && st.st_uid == getuid() else {
             // Another item has its path now: the recorded folder may have moved with the folder it was in, and
             // something been put in its place since (a copy of the folder it was in, say). That one is left alone.
             return removeMoved(r, device: st.st_dev) ?? .notOurs
