@@ -18,9 +18,9 @@ pub use updates::{UpdateChoice, UpdateScreen, Updates};
 use crate::system;
 use crate::ui::{HomeWindow, LogsWindow, Look, PanelWindow, Press, ProgressWindow, RecoveryCodeWindow, RecoveryEntryWindow, UpdatesWindow};
 use slint::platform::WindowEvent;
-use slint::winit_030::WinitWindowAccessor;
-use slint::winit_030::winit::{self, window::UserAttentionType};
-use slint::{ComponentHandle, Global, LogicalSize, ModelRc, Timer, VecModel};
+use slint::winit_030::winit::{event, window::UserAttentionType};
+use slint::winit_030::{EventResult, WinitWindowAccessor};
+use slint::{ComponentHandle, LogicalSize, ModelRc, PhysicalSize, Timer, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -117,46 +117,53 @@ impl<T> Told<T> {
     }
 }
 
-/// How large a window is when it opens. Most are always as large as what's in them.
-trait Fitted: ComponentHandle + 'static {
+/// One of FileKey's windows. Most are always as large as what's in them, and `size` is what a window opens with.
+trait Shown: ComponentHandle + 'static {
     fn size(&self) -> LogicalSize;
+    fn look(&self) -> Look<'_>;
 }
 
-macro_rules! fitted {
+macro_rules! shown {
     ($($window:ty),*) => {
-        $(impl Fitted for $window {
+        $(impl Shown for $window {
             fn size(&self) -> LogicalSize {
                 LogicalSize::new(self.get_wide(), self.get_tall())
+            }
+
+            fn look(&self) -> Look<'_> {
+                self.global()
             }
         })*
     };
 }
 
-fitted!(HomeWindow, PanelWindow, ProgressWindow, RecoveryCodeWindow, RecoveryEntryWindow, UpdatesWindow);
-
-impl Fitted for LogsWindow {
-    fn size(&self) -> LogicalSize {
-        LogicalSize::new(600.0, 440.0)
-    }
-}
+shown!(HomeWindow, LogsWindow, PanelWindow, ProgressWindow, RecoveryCodeWindow, RecoveryEntryWindow, UpdatesWindow);
 
 /// Get a new window ready: what the system has to be asked for once, and the font for text in columns.
-fn prepare<W: Fitted>(window: &W)
-where
-    for<'a> Look<'a>: Global<'a, W>,
-{
-    window.global::<Look>().set_mono(system::MONOSPACE.into());
+fn prepare<W: Shown>(window: &W) {
+    window.look().set_mono(system::MONOSPACE.into());
     listen(window, |_| ());
 }
 
-/// Hear what happens to a window, before it does. The system sees to its size with that, where it has to.
-fn listen<W: Fitted>(window: &W, told: impl FnMut(&winit::event::WindowEvent) + 'static) {
+/// Hear what happens to a window, before it does.
+fn listen<W: Shown>(window: &W, mut told: impl FnMut(&event::WindowEvent) + 'static) {
+    use event::{ElementState, TouchPhase, WindowEvent};
     let weak = window.as_weak();
-    system::listen(window.window(), move || weak.upgrade().map(|window| window.size()), told);
+    window.window().on_winit_window_event(move |its, what| {
+        told(what);
+        let Some(window) = weak.upgrade() else { return EventResult::Propagate };
+        let is_dealt_with = match what {
+            WindowEvent::MouseInput { state: ElementState::Pressed, .. } => window.look().get_just_opened(),
+            WindowEvent::Touch(touch) if touch.phase == TouchPhase::Started => window.look().get_just_opened(),
+            WindowEvent::Resized(size) => system::keep_size(its, window.size(), PhysicalSize::new(size.width, size.height)),
+            _ => false,
+        };
+        if is_dealt_with { EventResult::PreventDefault } else { EventResult::Propagate }
+    });
 }
 
 /// Show a window in front: in the middle of the screen in use, if it was closed.
-fn show<W: Fitted>(window: &W, was_open: bool) {
+fn show<W: Shown>(window: &W, was_open: bool) {
     if !was_open {
         // The pointer isn't on a closed window anyway. Being told so makes it lay out what's in it now.
         window.window().dispatch_event(WindowEvent::PointerExited);
@@ -164,18 +171,26 @@ fn show<W: Fitted>(window: &W, was_open: bool) {
         if let Some(at) = system::middle_of_screen(size.width, size.height) {
             window.window().set_position(at);
         }
+        // A press comes too soon to be meant for this window: it's the second of a double one, on what was there before.
+        window.look().set_just_opened(true);
+        let weak = window.as_weak();
+        Timer::single_shot(Duration::from_millis(500), move || {
+            if let Some(window) = weak.upgrade() {
+                window.look().set_just_opened(false);
+            }
+        });
     }
     put_forward(window, !was_open);
 }
 
 /// Bring a window that's open in front of the other programs'.
-fn bring_forward<W: Fitted>(window: &W) {
+fn bring_forward<W: Shown>(window: &W) {
     put_forward(window, false);
 }
 
 /// Where a program may not put itself in front (on Wayland, or on Windows while the person types elsewhere), its button in the taskbar
 /// asks for attention instead.
-fn put_forward<W: Fitted>(window: &W, is_new: bool) {
+fn put_forward<W: Shown>(window: &W, is_new: bool) {
     let _ = window.show();
     let weak = window.as_weak();
     let forward = async move {

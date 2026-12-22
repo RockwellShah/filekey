@@ -17,6 +17,8 @@ export global Look {
     out property <brush> bad: Palette.color-scheme == ColorScheme.dark ? #FF99A4 : #C42B1C;
     /// The font for text in columns, which main sets: each system has its own.
     in property <string> mono: "monospace";
+    /// The window only just came up.
+    in-out property <bool> just-opened;
 }
 
 export component Headline inherits Text {

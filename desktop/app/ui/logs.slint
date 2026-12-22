@@ -21,11 +21,13 @@ export component LogsWindow inherits Window {
         list.content-y = min(0px, list.visible-height - list.content-height);
         return true;
     }
+    out property <length> wide: 600px;
+    out property <length> tall: 440px;
 
     title: "FileKey Logs";
     icon: Look.icon;
-    preferred-width: 600px;
-    preferred-height: 440px;
+    preferred-width: root.wide;
+    preferred-height: root.tall;
     min-width: 480px;
     min-height: 300px;
     forward-focus: scope;

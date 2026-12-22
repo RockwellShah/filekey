@@ -12,9 +12,8 @@ pub use desktop::Desktop;
 pub use window::Said;
 
 use slint::winit_030::WinitWindowAccessor;
-use slint::winit_030::winit::event::WindowEvent;
 use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use slint::{LogicalSize, PhysicalPosition};
+use slint::{LogicalSize, PhysicalPosition, PhysicalSize};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -59,8 +58,10 @@ pub fn handle(window: &slint::Window) -> Option<isize> {
     }
 }
 
-/// Hear what happens to a window. Nothing needs to be here.
-pub fn listen(_window: &slint::Window, _its_own: impl Fn() -> Option<LogicalSize> + 'static, _told: impl FnMut(&WindowEvent) + 'static) {}
+/// Windows only gives a window another size when it's asked to.
+pub fn keep_size(_window: &slint::Window, _its_own: LogicalSize, _new: PhysicalSize) -> bool {
+    false
+}
 
 thread_local!(static ICONS: RefCell<HashMap<i32, Option<HICON>>> = RefCell::default());
 
