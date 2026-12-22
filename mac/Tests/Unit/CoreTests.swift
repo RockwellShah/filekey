@@ -58,6 +58,9 @@ private func unlockedNameTests() {
     expect("UL-28", "...a name that's nothing once cleaned up comes out as filekey-output",
            FileOps.outputName("") == "filekey-output" && FileOps.outputName(".") == "filekey-output"
                && FileOps.outputName("..") == "filekey-output" && FileOps.outputName("\u{202E}") == "filekey-output")
+    expect("UL-28", "...a slash or a dot with an accent on it is still one to the disk, and becomes _ too",
+           Array(FileOps.outputName("a/\u{0301}b.txt").utf8) == Array("a_\u{0301}b.txt".utf8)
+               && Array(FileOps.outputName(".\u{0301}zshrc").utf8) == Array("_\u{0301}zshrc".utf8))
     let long = FileOps.outputName(String(repeating: "a", count: 300) + ".pdf")
     expect("UL-29", "...a name too long for the disk is shortened to 230 bytes, keeping its extension",
            long.utf8.count == 230 && long.hasSuffix(".pdf") && long.hasPrefix("aaaa"))
@@ -75,6 +78,9 @@ private func storedNameTests() {
            FileOps.metadataSafeName("  x.txt  ") == "x.txt" && FileOps.metadataSafeName("") == "file"
                && FileOps.metadataSafeName(".") == "file" && FileOps.metadataSafeName("..") == "file"
                && FileOps.metadataSafeName("   ") == "file")
+    expect("LK-14", "...a space with an accent or another mark on it too, which the format's rule takes for a space all the same",
+           Array(FileOps.metadataSafeName(" \u{0301}x.txt").utf8) == Array("\u{0301}x.txt".utf8)
+               && Array(FileOps.metadataSafeName("  \u{FE0F}x.txt ").utf8) == Array("\u{FE0F}x.txt".utf8))
 }
 
 private func lockedNameTests() {

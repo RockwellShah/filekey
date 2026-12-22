@@ -156,7 +156,7 @@ As someone who has a file with a very long name, I can still lock it so that the
 ### LK-14 The name stored inside
 As someone who locks a file and later unlocks it somewhere else, I can count on the name inside being one other systems read the same way so that it comes back with the name I gave it.
 - Accept: The name is stored composed (NFC), as browsers send names.
-- Accept: Control characters, "/" and "\" are stored as "_", spaces at the ends are trimmed, and a name of nothing, "." or ".." is stored as "file".
+- Accept: Control characters, "/" and "\" are stored as "_", spaces at the ends are trimmed (one with an accent on it too), and a name of nothing, "." or ".." is stored as "file".
 - Accept: The .filekey's own name is made from that stored name.
 - Tests: interop: "names are stored composed (NFC), like browsers send them" | unit
 - Gaps: The replacing and trimming are checked only in Tests/Unit (G-03), and no lock checks that the .filekey's own name follows them. Test idea: fkcli lock "a<tab>b.txt " and check both names.
