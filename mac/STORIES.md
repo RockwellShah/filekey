@@ -351,8 +351,9 @@ As someone who locks anything, I can count on FileKey's temp folders being priva
 As someone who might have FileKey crash mid-lock, I can count on every temp folder being recorded before anything goes in it so that a crash never leaves one that nobody will clean up.
 - Accept: Each temp folder is recorded in the ledger (~/Library/Application Support/app.filekey.mac/Scratch) before anything is written in it.
 - Accept: One that can't be recorded isn't used: the lock is refused ("FileKey can't write to its Application Support folder. ..."), and nothing is written or left.
+- Accept: If the ledger's own folder was cleared away while FileKey runs (it's empty most of the time), it's made again and the lock goes on.
 - Accept: If that folder can't be made at launch, the Logs window says "FileKey can't write to its folder in Application Support, so it can't encrypt or decrypt files."
-- Tests: interop: "a temp folder that can't be recorded in the ledger isn't used: refused, nothing written, no temp folder left" | selftest: "a temp folder that can't be recorded in the ledger is removed and the work refused"
+- Tests: interop: "a temp folder that can't be recorded in the ledger isn't used: refused, nothing written, no temp folder left" | selftest: "a temp folder that can't be recorded in the ledger is removed and the work refused" | selftest: "a ledger folder that was cleared away since FileKey opened is made again, and the work goes on, recorded"
 - Gaps: The launch line and the refusal's words aren't read. Test idea: start the test build with an unwritable ledger folder and read the Logs window.
 
 ### LK-38 A drop folder
