@@ -210,3 +210,60 @@ jobs:
             $picture.Save($jpeg, [System.Drawing.Imaging.ImageFormat]::Jpeg)
             "PICTURE $($file.Directory.Name)-$($file.Name) " + [Convert]::ToBase64String($jpeg.ToArray())
           }
+
+  # On the oldest system that they're for, so that they run on every newer one too.
+  linux-packages:
+    needs: licenses
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, processor: x64 }
+          - { os: ubuntu-24.04-arm, processor: arm64 }
+    runs-on: ${{ matrix.os }}
+    container: ubuntu:22.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - run: |
+          apt-get update -qq
+          apt-get install -yqq build-essential ca-certificates curl dpkg-dev git libdbus-1-dev libfontconfig1-dev pkg-config rpm
+          curl -fsS https://sh.rustup.rs | sh -s -- -yq --profile minimal
+          echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        working-directory: /
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: licenses
+          path: desktop/built
+      - run: cargo build --release --locked -p filekey
+      - run: ./linux/make-packages.sh built/packages target/release/filekey built/licenses.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: FileKey-for-Linux-${{ matrix.processor }}
+          path: desktop/built/packages
+
+  install-on-linux:
+    needs: linux-packages
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        processor: [x64]
+        system: ["ubuntu:22.04", "ubuntu:rolling", "debian:stable", "fedora:latest", "opensuse/tumbleweed", "archlinux:latest"]
+        include:
+          - { os: ubuntu-24.04-arm, processor: arm64, system: "ubuntu:22.04" }
+          - { os: ubuntu-24.04-arm, processor: arm64, system: "fedora:latest" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: FileKey-for-Linux-${{ matrix.processor }}
+          path: desktop/built
+      - run: docker run --rm -v "$PWD:/desktop:ro" "${{ matrix.system }}" /desktop/tests/packages.sh /desktop/built
