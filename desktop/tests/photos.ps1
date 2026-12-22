@@ -3,20 +3,27 @@
 param([Parameter(Mandatory)] [string] $Folder, [Parameter(Mandatory)] [scriptblock] $Run)
 $ErrorActionPreference = "Stop"
 $Folder = (New-Item -ItemType Directory -Force $Folder).FullName
+# What a new computer asks first, and the runner's own window, would cover it all.
+Get-Process WWAHost, CloudExperienceHost, UserOOBEBroker, SystemSettings -ErrorAction Ignore | Stop-Process -Force -ErrorAction Continue
+(New-Object -ComObject Shell.Application).MinimizeAll()
 $camera = Start-ThreadJob -ArgumentList $Folder {
     param($Folder)
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-    $last = ""
-    for ($n = 0; ; Start-Sleep -Milliseconds 500) {
+    # The picture made small, for telling a window from a blinking cursor.
+    function Glance($picture) {
+        $small = [System.Drawing.Bitmap]::new($picture, 64, 48)
+        foreach ($y in 0..47) { foreach ($x in 0..63) { $small.GetPixel($x, $y).GetBrightness() } }
+    }
+    $last = $null
+    for ($n = 0; ; Start-Sleep -Milliseconds 400) {
         $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
         $picture = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
         [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
-        $png = [System.IO.MemoryStream]::new()
-        $picture.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
-        $hash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($png.ToArray()))
-        if ($hash -ne $last) {
-            [System.IO.File]::WriteAllBytes((Join-Path $Folder ("{0:d3}.png" -f $n++)), $png.ToArray())
-            $last = $hash
+        $now = Glance $picture
+        $changed = if ($last) { (0..($now.Count - 1) | Where-Object { [Math]::Abs($now[$_] - $last[$_]) -gt 0.04 }).Count } else { $now.Count }
+        if ($changed -gt 6) {
+            $picture.Save((Join-Path $Folder ("{0:d3}.png" -f $n++)))
+            $last = $now
         }
     }
 }

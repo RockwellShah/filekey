@@ -144,7 +144,7 @@ const fn hresult(error: u32) -> HRESULT {
 /// One time that the person is asked for a passkey.
 pub struct Asking<'a> {
     pub rp_id: &'a str,
-    /// FileKey's window (an `HWND`), which Windows' goes over.
+    /// FileKey's window (an `HWND`), which Windows' goes over. Windows turns the request down without one, but a hidden one will do.
     pub window: isize,
     pub cancel: &'a CancelFlag,
 }

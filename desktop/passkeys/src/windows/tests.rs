@@ -302,7 +302,7 @@ fn windows_takes_the_requests() {
     let library = Library::windows().expect("this Windows has webauthn.dll");
     println!("webauthn.dll version {}", library.version);
     let mut turned_down = Vec::new();
-    for (kind, window) in [("no", 0), ("a hidden", open_window(false)), ("a shown", open_window(true))] {
+    for (kind, window) in [("a hidden", open_window(false)), ("a shown", open_window(true))] {
         for saves in [false, true] {
             let cancel = CancelFlag::new();
             let stop = cancel.clone();
