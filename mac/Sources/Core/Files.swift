@@ -1348,6 +1348,10 @@ public enum FileOps {
         let volume = volumeIdentity(fd: fd).map { Data($0.utf8).hex } ?? "-"
         let line = "\(getpid()) \(ownStart) \(UInt32(bitPattern: st.st_dev)) \(st.st_ino) \(volume)\n\(d.path)"
         do {
+            // The ledger's own folder, made again if it's gone: it's empty most of the time, so something that tidies up
+            // may have cleared it away since FileKey opened.
+            try FileManager.default.createDirectory(at: entry.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
             try Data(line.utf8).write(to: entry, options: .atomic)
         } catch {
             throw FileKeyError("ledger_failed", "FileKey can't write to its Application Support folder. \(error.localizedDescription)")
