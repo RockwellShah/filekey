@@ -200,16 +200,6 @@ jobs:
           name: installer-${{ matrix.os }}
           path: desktop/photos
           retention-days: 7
-      - if: ${{ !cancelled() }}
-        name: Print the pictures (while this is being built)
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          foreach ($file in Get-ChildItem photos/*.png | Select-Object -First 170) {
-            $picture = [System.Drawing.Image]::FromFile($file.FullName)
-            $jpeg = [System.IO.MemoryStream]::new()
-            $picture.Save($jpeg, [System.Drawing.Imaging.ImageFormat]::Jpeg)
-            "PICTURE $($file.Directory.Name)-$($file.Name) " + [Convert]::ToBase64String($jpeg.ToArray())
-          }
 
   # On the oldest system that they're for, so that they run on every newer one too.
   linux-packages:
