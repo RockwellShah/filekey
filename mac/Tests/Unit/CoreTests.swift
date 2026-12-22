@@ -23,6 +23,7 @@ func coreTests() {
     folderTripTests()
     networkZipTests()
     refusedPermissionTests()
+    networkCleanupTests()
     progressTests()
     stopTests()
     cloudTests()
@@ -1051,6 +1052,46 @@ private func refusedPermissionTests() {
                modeOK && ruleOK && rule.terminationStatus == 0 && hasACL(shared))
     } catch {
         expect("LK-15", "a disk that refuses permissions can be tried in a temp folder (\(error))", false)
+    }
+}
+
+/// The launch cleanup on a network disk, where others can put things in a temp folder FileKey left, and where a link made on
+/// the server in its place looks like an ordinary folder. Here the Mac's own disk plays one.
+private func networkCleanupTests() {
+    let dir = scratchFolder("leftovers")
+    let ledger = dir.appendingPathComponent("ledger")
+    let fm = FileManager.default
+    func names(_ d: URL) -> [String] { ((try? fm.contentsOfDirectory(atPath: d.path)) ?? []).sorted() }
+    /// A temp folder as a crash could leave it, holding everything FileKey makes in one, and `more`; then a launch's cleanup.
+    func cleanUp(with more: [String]) throws -> (folder: URL, summary: String) {
+        let left = dir.appendingPathComponent(".filekey-scratch-\(UUID().uuidString)")
+        for item in ["pending", "._pending", "done", "folder.zip", "folder/sub/a.txt"] + more {
+            let file = left.appendingPathComponent(item)
+            try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try bytes("x").write(to: file)
+        }
+        // Another launch's entry (process 1 isn't FileKey), for a folder with another number then.
+        let volume = FileOps.volumeIdentity(left.path).map { Data($0.utf8).hex } ?? "-"
+        try bytes("1 1 1 1 \(volume)\n\(left.path)").write(to: ledger.appendingPathComponent("entry"))
+        FileOps.scratchLedger = ledger
+        FileOps.testRemoteDisk = true
+        defer {
+            FileOps.scratchLedger = nil
+            FileOps.testRemoteDisk = false
+        }
+        return (left, FileOps.sweepAbandonedScratch().summary)
+    }
+    do {
+        try fm.createDirectory(at: ledger, withIntermediateDirectories: true)
+        let own = try cleanUp(with: [])
+        expect("UL-61", "a temp folder a crash left on a network disk goes with all FileKey makes in one, whatever number the server gives it now",
+               own.summary == "removed=1" && !fm.fileExists(atPath: own.folder.path) && names(ledger).isEmpty)
+        let shared = try cleanUp(with: ["notes.txt", "theirs/b.txt"])
+        expect("UL-61", "...but anything else in it stays, and the folder with it, as that's someone else's",
+               shared.summary == "removed=0 refused=1" && names(shared.folder) == ["notes.txt", "theirs"]
+                   && names(shared.folder.appendingPathComponent("theirs")) == ["b.txt"] && names(ledger).isEmpty)
+    } catch {
+        expect("UL-61", "a leftover temp folder can be made in a temp folder (\(error))", false)
     }
 }
 

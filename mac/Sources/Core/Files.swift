@@ -1260,28 +1260,37 @@ public enum FileOps {
         madeLock.unlock()
         guard let fd else { return }
         defer { close(fd) }
-        if removeFolder(fd, at: d.path) { unrecord(d) }
+        if case .removed = removeFolder(fd, at: d.path) { unrecord(d) }
     }
 
-    /// Remove the folder open as `fd`: everything in it, then the folder itself, by the name it has now (`path`,
-    /// or wherever it was moved) as long as that name still leads to it. True when it's gone, or empty with no
-    /// name leading to it; false when that can't be told (a disk that went away meanwhile).
-    static func removeFolder(_ fd: Int32, at path: String) -> Bool {
-        guard emptyFolder(fd) else { return false }
+    /// Remove the temp folder open as `fd`: everything in it, then the folder itself, by the name it has now (`path`,
+    /// or wherever it was moved) as long as that name still leads to it. Removed when it's gone, or empty with no name
+    /// leading to it; out of reach when that can't be told (a disk that went away meanwhile).
+    /// On a network disk only what FileKey makes in a temp folder goes (`isScratchItem`), and if there's anything else,
+    /// that stays, and the folder with it. Others can put things in it there, and a link made on the server in its place
+    /// looks like an ordinary folder from here, whatever folder it leads to.
+    static func removeFolder(_ fd: Int32, at path: String) -> Removal {
+        let onNetwork = localDiskKind(fd) == nil
+        guard let all = names(in: fd) else { return .outOfReach(errno) }
+        let own = onNetwork ? all.filter(isScratchItem) : all
+        guard remove(own, in: fd) else { return .outOfReach(errno) }
+        guard own.count == all.count else { return .notOurs }
         var st = stat(), named = stat()
-        guard fstat(fd, &st) == 0 else { return false }
+        guard fstat(fd, &st) == 0 else { return .outOfReach(errno) }
         let name = currentPath(fd) ?? path
-        guard lstat(name, &named) == 0 else { return errno == ENOENT || errno == ENOTDIR } // empty, and no name leads to it
-        guard named.st_dev == st.st_dev, named.st_ino == st.st_ino else { return true } // empty, and moved
-        return rmdir(name) == 0
+        guard lstat(name, &named) == 0 else {
+            return errno == ENOENT || errno == ENOTDIR ? .removed : .outOfReach(errno) // empty, and no name leads to it
+        }
+        guard named.st_dev == st.st_dev, named.st_ino == st.st_ino else { return .removed } // empty, and moved
+        return rmdir(name) == 0 ? .removed : .outOfReach(errno)
     }
 
-    /// Remove the folder at `url` and everything in it, never through a link (what a stop or a refused zip leaves).
-    static func removeTree(_ url: URL) {
-        let fd = open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { return }
-        defer { close(fd) }
-        _ = removeFolder(fd, at: url.path)
+    /// Whether `name` is one FileKey gives what it makes in a temp folder: the file being written, the finished one, a
+    /// folder's zip and the folder being unpacked, or the "._" file beside one, where macOS keeps its extended attributes
+    /// on a disk that can't. (An update has others, but never on a network disk.)
+    static func isScratchItem(_ name: [UInt8]) -> Bool {
+        let own = isSidecarName(name) ? name.dropFirst(2) : name[...]
+        return ["pending", "done", "folder.zip", "folder"].contains { own.elementsEqual($0.utf8) }
     }
 
     /// Remove the folder `name` in the folder open as `dirFD`, and everything in it, never through a link, and only
@@ -1297,14 +1306,19 @@ public enum FileOps {
         _ = unlinkat(dirFD, name, AT_REMOVEDIR)
     }
 
-    /// Remove everything in the folder open as `fd`, each item by its name in the folder holding it and never
-    /// through a link, so nothing outside it goes. True when it's empty.
+    /// Remove everything in the folder open as `fd`. True when it's empty.
     private static func emptyFolder(_ fd: Int32) -> Bool {
+        guard let all = names(in: fd) else { return false }
+        return remove(all, in: fd)
+    }
+
+    /// The names in the folder open as `fd`, "." and ".." left out, or nil when it can't be listed to the end.
+    private static func names(in fd: Int32) -> [[UInt8]]? {
         let copy = dup(fd)
-        guard copy >= 0 else { return false }
+        guard copy >= 0 else { return nil }
         guard let listing = fdopendir(copy) else {
             close(copy)
-            return false
+            return nil
         }
         rewinddir(listing)
         var names: [[UInt8]] = []
@@ -1319,30 +1333,35 @@ public enum FileOps {
             if name != [0x2E], name != [0x2E, 0x2E] { names.append(name) }
         }
         closedir(listing)
-        guard listed else { return false }
-        var empty = true
+        return listed ? names : nil
+    }
+
+    /// Remove the items with these names in the folder open as `fd`, folders with everything in them, each by its name
+    /// in the folder holding it and never through a link, so nothing outside it goes. True when they're all gone.
+    private static func remove(_ names: [[UInt8]], in fd: Int32) -> Bool {
+        var gone = true
         for name in names {
             withCName(name) { c in
                 var st = stat()
                 guard fstatat(fd, c, &st, AT_SYMLINK_NOFOLLOW) == 0 else {
-                    if errno != ENOENT { empty = false } // gone meanwhile: on exFAT, a "._" file goes with its item
+                    if errno != ENOENT { gone = false } // gone meanwhile: on exFAT, a "._" file goes with its item
                     return
                 }
                 if st.st_mode & S_IFMT == S_IFDIR {
                     let sub = openat(fd, c, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
                     guard sub >= 0 else {
-                        empty = false
+                        gone = false
                         return
                     }
                     let emptied = emptyFolder(sub)
                     close(sub)
-                    if !emptied || !removeEntry(fd, c, folder: true) { empty = false }
+                    if !emptied || !removeEntry(fd, c, folder: true) { gone = false }
                 } else if !removeEntry(fd, c, folder: false) {
-                    empty = false
+                    gone = false
                 }
             }
         }
-        return empty
+        return gone
     }
 
     /// The name in an entry `readdir` gave. An entry is only as long as its name, and the last one ends where the listing's
@@ -1498,14 +1517,15 @@ public enum FileOps {
         }
     }
 
-    /// What became of the folder a ledger entry records.
+    /// What became of a temp folder, or of the one a ledger entry records.
     enum Removal { case removed, gone, notOurs, outOfReach(Int32) }
 
     /// Remove the folder a ledger entry records, if it's still that folder: on the disk it was made on (by volume,
     /// not device number, which a disk can get anew when it comes back), the same inode, a folder of this user's. A
     /// network disk may give its folders other inodes when it comes back (a WebDAV share does), or say they're someone
     /// else's (an NFS server can take everyone for one user of its own), so there its path says it: the last part is a
-    /// random name of FileKey's or macOS's for it (`isScratchPath`).
+    /// random name of FileKey's or macOS's for it (`isScratchPath`). Only FileKey's own items in it go there, though, as
+    /// even that can be another folder (`removeFolder`).
     /// Gone only when its disk is there and it isn't, at its path or anywhere else on that disk (one moved with the
     /// folder it was in is found by its inode): one whose disk isn't connected, or is another disk mounted in its
     /// place, is out of reach.
@@ -1531,7 +1551,7 @@ public enum FileOps {
             // something been put in its place since (a copy of the folder it was in, say). That one is left alone.
             return removeMoved(r, device: st.st_dev) ?? .notOurs
         }
-        return removeFolder(fd, at: r.path) ? .removed : .outOfReach(errno)
+        return removeFolder(fd, at: r.path)
     }
 
     /// The recorded folder, found by its inode on its disk (open as `device` now) after it moved with the folder it
@@ -1546,7 +1566,7 @@ public enum FileOps {
         guard fstat(fd, &st) == 0, st.st_dev == device, st.st_ino == r.inode, st.st_mode & S_IFMT == S_IFDIR,
               st.st_uid == getuid(), let now = currentPath(fd), now != r.path, isScratchPath(now),
               (now as NSString).lastPathComponent == (r.path as NSString).lastPathComponent else { return nil }
-        return removeFolder(fd, at: now) ? .removed : .outOfReach(errno)
+        return removeFolder(fd, at: now)
     }
 
     /// What a sweep did, for the app's log. `kept` entries stay in the ledger for a later launch: their
