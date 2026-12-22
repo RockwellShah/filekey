@@ -5,6 +5,7 @@ import AppKit
 import AuthenticationServices
 import CryptoKit
 import Foundation
+import IOKit.pwr_mgt
 
 @MainActor
 func appTests() {
@@ -14,6 +15,7 @@ func appTests() {
     progressRowTests()
     keyFailureTests()
     stopLineTests()
+    keepAwakeTests()
     updateTests()
     updatePageTests()
     whatsNewTests()
@@ -152,6 +154,37 @@ private func stopLineTests() {
                && Wording.stopLine(.sleep, inProgress: 0, waiting: 1, waitingForCode: 0) == "The Mac went to sleep, so FileKey stopped 1 job waiting for your passkey.")
     expect("PK-21 AP-53", "...three kinds read as a list",
            Wording.stopLine(.stop, inProgress: 2, waiting: 1, waitingForCode: 1) == "Stopped 2 jobs in progress, 1 waiting for your passkey and 1 waiting for a recovery code.")
+}
+
+// MARK: Keeping the Mac awake
+
+/// Why this process keeps an idle Mac from going to sleep, as macOS has it (what `pmset -g assertions` lists).
+private func reasonsAwake() -> [String] {
+    var all: Unmanaged<CFDictionary>?
+    guard IOPMCopyAssertionsByProcess(&all) == kIOReturnSuccess,
+          let byProcess = all?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else { return [] }
+    return (byProcess[NSNumber(value: getpid())] ?? [])
+        .filter { $0[kIOPMAssertionTypeKey] as? String == kIOPMAssertionTypePreventUserIdleSystemSleep }
+        .compactMap { $0[kIOPMAssertionNameKey] as? String }.sorted()
+}
+
+@MainActor
+private func keepAwakeTests() {
+    /// Whether macOS has just these reasons, or does within 2 seconds.
+    func settles(on reasons: [String]) -> Bool {
+        let limit = Date(timeIntervalSinceNow: 2)
+        while reasonsAwake() != reasons, Date() < limit { usleep(20_000) }
+        return reasonsAwake() == reasons
+    }
+    let before = reasonsAwake()
+    let lock = Job(mode: .lock, keySource: .passkey).keepAwake(), unlock = Job(mode: .unlock, keySource: .recoveryCode).keepAwake()
+    let both = settles(on: ["Decrypting files", "Encrypting files"])
+    ProcessInfo.processInfo.endActivity(lock)
+    let one = settles(on: ["Decrypting files"])
+    ProcessInfo.processInfo.endActivity(unlock)
+    let none = settles(on: [])
+    expect("AP-57", "while a request's work goes on, macOS is told not to put the Mac to sleep when it's left alone, in words that name no file, and each request takes its own back when its work ends",
+           before.isEmpty && both && one && none)
 }
 
 // MARK: Check for Updates

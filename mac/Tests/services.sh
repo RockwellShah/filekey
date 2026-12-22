@@ -131,6 +131,8 @@ TESTKEY=$(printf '11%.0s' {1..32})
 new_key() { printf '%s%s' "$TESTKEY" "$1" | xxd -r -p | shasum -a 256 | cut -c1-64; }
 # The menu's items as last read back (menu option=0 or 1), joined by |.
 menu_line() { grep -o "event menu option=$1 items=.*" "$W/events.log" | tail -n 1 | sed 's/^event menu option=. items=//'; }
+# Why the test app keeps an idle Mac from going to sleep, as macOS lists it (nothing when it doesn't).
+awake() { /usr/bin/pmset -g assertions | grep "(FileKeyTest)" | sed -n 's/.*PreventUserIdleSystemSleep named: "\([^"]*\)".*/\1/p' | tr '\n' '|'; }
 # The progress window as it is now, read back from its views (test build only, file names left out), such as
 # "open=yes | title=Encrypt “*” | parts=request,footer | buttons=Stop | report=0".
 progress_line() { post_and_wait progress-window "progress-window open=" && grep -o "event progress-window open=.*" "$W/events.log" | tail -n 1 | sed 's/^event progress-window //'; }
@@ -2594,11 +2596,15 @@ PSPID=$!
 if wait_for 'started lock $before' 10; then
   paths="$(ledger_paths)"
   background; inactive=$?
+  told="$(awake)"
   "$PS" --post "$BID.stop" > /dev/null
   wait_for '[ "$(ledger_count)" = 0 ]' 10
   wait_for 'all_freed' 3
+  wait_for '[ -z "$(awake)" ]' 3; untold=$?
   check '[ $inactive = 0 ] && [ "$(events "stop by=test jobs=1")" = $((stops + 1)) ] && [ "$(events "stopped mode=lock")" = $((stopped + 1)) ] && [ ! -e "$W/big/big.bin.filekey" ] && all_gone "$paths" && only_in "$W/big" big.bin && all_freed' \
     "Stop in the background during a lock stops it at the next chunk: no output, nothing left beside the file, key freed"
+  check '[ "$told" = "Encrypting files|" ] && [ $untold = 0 ]' \
+    "...and until then macOS was told not to put the Mac to sleep when it's left alone, in words that name no file" "told=$told untold=$untold"
 else
   fail "Stop during a lock: the lock never started"
 fi

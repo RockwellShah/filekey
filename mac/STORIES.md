@@ -1627,7 +1627,8 @@ As someone who pressed Stop just as a file was saved, I can read that it finishe
 As someone who puts the Mac to sleep mid-job, I can find out what was stopped so that I know to start it again.
 - Accept: Sleep stops everything as Stop does, and the report says "The Mac went to sleep, so FileKey stopped 1 job in progress." (the counts can also be "waiting for your passkey" and "waiting for a recovery code").
 - Accept: Nothing is said when nothing was stopped.
-- Tests: services: "sleep and then a screen lock (a lid closed mid-job): the lock clears the logs but keeps the note about what sleep stopped" | unit
+- Accept: While FileKey works on files, a Mac left alone doesn't go to sleep by itself, so a long job isn't lost that way. The screen can still go dark, and a closed lid or Sleep in the Apple menu still puts the Mac to sleep.
+- Tests: services: "sleep and then a screen lock (a lid closed mid-job): the lock clears the logs but keeps the note about what sleep stopped" | services: "...and until then macOS was told not to put the Mac to sleep when it's left alone, in words that name no file" | unit
 - Gaps: Only the test build's stand-in is sent, never macOS's own sleep notice (README), and the app's line isn't read back; its words are pinned by Tests/Unit's G-25 checks (Wording.stopLine), which aren't tagged AP-57 yet; a by-hand sleep in the checklist would cover the real notice.
 
 ### AP-58 A screen lock stops everything and says so
