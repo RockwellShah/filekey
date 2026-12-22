@@ -4,11 +4,13 @@ mod chooser;
 mod copy;
 mod desktop;
 mod login;
+mod package;
 mod passkeys;
 mod window;
 
 pub use copy::{NAME, Name, OnlyCopy, claim, errand};
 pub use desktop::Desktop;
+pub use package::for_installer;
 pub use window::Said;
 
 use slint::winit_030::WinitWindowAccessor;

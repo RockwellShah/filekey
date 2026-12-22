@@ -119,6 +119,19 @@ jobs:
       - run: ./tests/exchange.sh open exchanged
 
   # What people install, as it's released.
+  licenses:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - run: cargo install cargo-about --version 0.9.3 --features cli --locked
+      - run: ./licenses/make.sh licenses.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: licenses
+          path: desktop/licenses.txt
+          retention-days: 7
+
   build-windows:
     strategy:
       fail-fast: false
@@ -131,16 +144,23 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: cargo build --release --locked -p filekey -p filekey-explorer
+      # Nobody trusts this signature but the computers of install-on-windows.
+      - run: |
+          ./windows/make-package.ps1 target/release "CN=FileKey for a test"
+          ./tests/sign.ps1 target/release/FileKey.msix "CN=FileKey for a test" target/release/test.cer
+        shell: powershell
       - uses: actions/upload-artifact@v6
         with:
           name: windows-${{ matrix.processor }}
           path: |
             desktop/target/release/filekey.exe
             desktop/target/release/filekey_explorer.dll
+            desktop/target/release/FileKey.msix
+            desktop/target/release/test.cer
           retention-days: 7
 
   windows-installer:
-    needs: build-windows
+    needs: [build-windows, licenses]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -148,9 +168,9 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -yqq nsis
       - uses: actions/download-artifact@v7
         with:
-          pattern: windows-*
+          pattern: "{windows-*,licenses}"
           path: desktop/built
-      - run: ./windows/make-installer.sh built/FileKey-Setup.exe built/windows-x64 built/windows-arm64
+      - run: ./windows/make-installer.sh built/FileKey-Setup.exe built/licenses/licenses.txt built/windows-x64 built/windows-arm64
       - uses: actions/upload-artifact@v6
         with:
           name: FileKey-for-Windows
@@ -161,16 +181,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, windows-11-arm]
+        include:
+          - { os: windows-latest, processor: x64 }
+          - { os: windows-11-arm, processor: arm64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
         with:
-          name: FileKey-for-Windows
+          pattern: "{FileKey-for-Windows,windows-${{ matrix.processor }}}"
+          merge-multiple: true
           path: desktop/built
-      - run: ./tests/photos.ps1 photos { ./tests/installer.ps1 built/FileKey-Setup.exe }
+      - run: ./tests/photos.ps1 photos { ./tests/installer.ps1 built/FileKey-Setup.exe built/test.cer }
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
         with:
@@ -181,7 +204,7 @@ jobs:
         name: Print the pictures (while this is being built)
         run: |
           Add-Type -AssemblyName System.Drawing
-          foreach ($file in Get-ChildItem photos/*.png | Select-Object -First 90) {
+          foreach ($file in Get-ChildItem photos/*.png | Select-Object -First 170) {
             $picture = [System.Drawing.Image]::FromFile($file.FullName)
             $jpeg = [System.IO.MemoryStream]::new()
             $picture.Save($jpeg, [System.Drawing.Imaging.ImageFormat]::Jpeg)

@@ -6,6 +6,8 @@ $Folder = (New-Item -ItemType Directory -Force $Folder).FullName
 # What a new computer asks first, and the runner's own window, would cover it all.
 Get-Process WWAHost, CloudExperienceHost, UserOOBEBroker, SystemSettings -ErrorAction Ignore | Stop-Process -Force -ErrorAction Continue
 (New-Object -ComObject Shell.Application).MinimizeAll()
+Add-Type -AssemblyName System.Windows.Forms
+[System.Windows.Forms.SendKeys]::SendWait("{ESC}") # Windows 11 opens the Start menu by itself the first time.
 $camera = Start-ThreadJob -ArgumentList $Folder {
     param($Folder)
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing

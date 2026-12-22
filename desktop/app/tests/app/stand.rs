@@ -221,6 +221,7 @@ pub struct Stand {
     pub at_login: Cell<bool>,
     pub refuses_login: Cell<bool>,
     pub in_a_temporary_place: Cell<bool>,
+    pub needs_shift: Cell<bool>,
     /// Someone waits for what's the newest version.
     pub update_check: RefCell<Option<oneshot::Sender<Found>>>,
 }
@@ -334,6 +335,10 @@ impl Computer for Stand {
 
     fn is_installed(&self) -> bool {
         !self.in_a_temporary_place.get()
+    }
+
+    fn right_click_needs_shift(&self) -> bool {
+        self.needs_shift.get()
     }
 
     fn opens_at_login(&self) -> bool {

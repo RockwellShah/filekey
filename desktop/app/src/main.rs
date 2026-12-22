@@ -25,6 +25,10 @@ FileKey asks for your passkey in a window of its own.";
 
 fn main() -> ExitCode {
     let mut arguments = env::args_os().skip(1).peekable();
+    #[cfg(windows)]
+    if let Some(done) = arguments.peek().and_then(|first| system::for_installer(first)) {
+        return done;
+    }
     if arguments.peek().is_some_and(|first| first == "--version") {
         system::use_terminal();
         println!("{}", updates::version_line());

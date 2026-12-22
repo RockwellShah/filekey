@@ -118,6 +118,10 @@ impl Computer for Desktop {
         login::is_installed()
     }
 
+    fn right_click_needs_shift(&self) -> bool {
+        false
+    }
+
     fn opens_at_login(&self) -> bool {
         login::is_on()
     }

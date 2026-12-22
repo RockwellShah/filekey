@@ -24,7 +24,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, Owned, PCWSTR, PWSTR};
-use windows_registry::LOCAL_MACHINE;
+use windows_registry::{CURRENT_USER, LOCAL_MACHINE};
 
 pub struct Desktop {
     said: Cell<Option<UnboundedReceiver<Said>>>,
@@ -137,6 +137,11 @@ impl Computer for Desktop {
 
     fn is_installed(&self) -> bool {
         login::is_installed()
+    }
+
+    /// The installer puts them into the older menu only where Windows doesn't take FileKey's package.
+    fn right_click_needs_shift(&self) -> bool {
+        CURRENT_USER.open(r"Software\Classes\AllFilesystemObjects\shell\FileKey.Encrypt").is_ok()
     }
 
     fn opens_at_login(&self) -> bool {

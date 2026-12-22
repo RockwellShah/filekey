@@ -1,5 +1,5 @@
 ; FileKey's installer for Windows. Whoever runs it installs FileKey for themselves, so it never asks for an administrator. A newer one
-; updates FileKey. make-installer.sh makes it, and gives VERSION, NUMBERS, X64, ARM64 and OUT.
+; updates FileKey. make-installer.sh makes it, and gives VERSION, NUMBERS, LICENSES, X64, ARM64 and OUT.
 
 Unicode true
 SetCompressor /SOLID lzma
@@ -45,21 +45,34 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 ; FileKey turns these on and off itself, for Open at Login.
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
 !define RUN_APPROVED "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
-; The two items of the right-click menu, as explorer/src/lib.rs has them.
+; The two items of the older right-click menu, as explorer/src/lib.rs has them.
 !define ENCRYPT "{e7fa040e-48e8-4f06-bcd5-15fda973ba97}"
 !define DECRYPT "{42b65e5a-1e46-4e3a-983b-ff641985f2d6}"
 
 Var WasRunning
 
-; Files and folders have the item. Explorer asks the library whether it fits what's selected.
-!macro ADD_ITEM NAME CLASS
+; What's in the folder that FileKey was built in, for one kind of processor. The package is there only if it was made, and signed.
+!macro PROGRAM FROM
+    File "/oname=FileKey.exe" "${FROM}\filekey.exe"
+    File "${FROM}\filekey_explorer.dll"
+!if /FileExists "${FROM}\FileKey.msix"
+    File "${FROM}\FileKey.msix"
+!endif
+!macroend
+
+; Files and folders have the item if they're what WHEN says. Explorer asks that only of the one that was right-clicked, and then hands the
+; library everything that's selected. It isn't told to ask the library for the item's text and whether it fits (ExplorerCommandHandler),
+; because it leaves out items that do so with a class that's registered for one person only.
+!macro ADD_ITEM NAME CLASS WHEN
   WriteRegStr HKCU "${CLASSES}\CLSID\${CLASS}" "" "${NAME} with FileKey"
   WriteRegStr HKCU "${CLASSES}\CLSID\${CLASS}\InprocServer32" "" "$INSTDIR\filekey_explorer.dll"
   WriteRegStr HKCU "${CLASSES}\CLSID\${CLASS}\InprocServer32" "ThreadingModel" "Apartment"
   WriteRegStr HKCU "${CLASSES}\AllFilesystemObjects\shell\FileKey.${NAME}" "" "${NAME} with FileKey"
-  WriteRegStr HKCU "${CLASSES}\AllFilesystemObjects\shell\FileKey.${NAME}" "ExplorerCommandHandler" "${CLASS}"
+  WriteRegStr HKCU "${CLASSES}\AllFilesystemObjects\shell\FileKey.${NAME}" "AppliesTo" '${WHEN}'
+  WriteRegStr HKCU "${CLASSES}\AllFilesystemObjects\shell\FileKey.${NAME}" "Icon" '"$INSTDIR\FileKey.exe"'
   WriteRegStr HKCU "${CLASSES}\AllFilesystemObjects\shell\FileKey.${NAME}" "MultiSelectModel" "Player"
   WriteRegStr HKCU "${CLASSES}\AllFilesystemObjects\shell\FileKey.${NAME}" "NeverDefault" ""
+  WriteRegStr HKCU "${CLASSES}\AllFilesystemObjects\shell\FileKey.${NAME}\command" "DelegateExecute" "${CLASS}"
 !macroend
 
 !macro REMOVE_ITEM NAME CLASS
@@ -148,17 +161,16 @@ Section
   Call RemoveLibrary
   ${If} ${IsNativeARM64}
 !ifdef ARM64
-    File "/oname=FileKey.exe" "${ARM64}\filekey.exe"
-    File "${ARM64}\filekey_explorer.dll"
+    !insertmacro PROGRAM "${ARM64}"
 !else
     MessageBox MB_ICONSTOP "This installer isn't for computers with an ARM processor." /SD IDOK
     Abort
 !endif
   ${Else}
-    File "/oname=FileKey.exe" "${X64}\filekey.exe"
-    File "${X64}\filekey_explorer.dll"
+    !insertmacro PROGRAM "${X64}"
   ${EndIf}
   File "/oname=License.txt" "..\..\LICENSE"
+  File "/oname=Third-party licenses.txt" "${LICENSES}"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\FileKey.lnk" "$INSTDIR\FileKey.exe"
 
@@ -168,9 +180,21 @@ Section
   WriteRegStr HKCU "${CLASSES}\.filekey" "" "${KIND}"
   WriteRegStr HKCU "${CLASSES}\.filekey" "Content Type" "application/x-filekey"
   WriteRegStr HKCU "${CLASSES}\.filekey\OpenWithProgids" "${KIND}" ""
-  !insertmacro ADD_ITEM "Encrypt" "${ENCRYPT}"
-  !insertmacro ADD_ITEM "Decrypt" "${DECRYPT}"
   WriteRegStr HKCU "${APP_PATH}" "" "$INSTDIR\FileKey.exe"
+
+  ; Windows 11's own right-click menu has room only for apps that come as packages, and Windows takes a package only if it trusts who
+  ; signed it. An item from there is in the older menu too, which "Show more options" opens. Without it, FileKey is only in that one.
+  StrCpy $0 1
+  ${If} ${FileExists} "$INSTDIR\FileKey.msix"
+    ExecWait '"$INSTDIR\FileKey.exe" --add-package' $0
+  ${EndIf}
+  ${If} $0 = 0
+    !insertmacro REMOVE_ITEM "Encrypt" "${ENCRYPT}"
+    !insertmacro REMOVE_ITEM "Decrypt" "${DECRYPT}"
+  ${Else}
+    !insertmacro ADD_ITEM "Encrypt" "${ENCRYPT}" 'NOT System.FileName:"*.filekey"'
+    !insertmacro ADD_ITEM "Decrypt" "${DECRYPT}" 'System.FileName:"*.filekey"'
+  ${EndIf}
 
   WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "FileKey"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "${VERSION}"
@@ -189,18 +213,30 @@ Section
   System::Call "shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)"
 
   ; An update that nobody sees leaves FileKey as it was.
-  ${IfNot} ${Silent}
+  UserInfo::GetAccountType
+  Pop $0
+  ${If} ${Silent}
+    ${If} $WasRunning != ""
+      Exec '"$INSTDIR\FileKey.exe" --at-login'
+    ${EndIf}
+  ${ElseIf} $0 == "Admin"
+    ; Through Explorer, so that FileKey doesn't run as an administrator only because the installer does.
+    Exec '"$WINDIR\explorer.exe" "$INSTDIR\FileKey.exe"'
+  ${Else}
     Exec '"$INSTDIR\FileKey.exe"'
-  ${ElseIf} $WasRunning != ""
-    Exec '"$INSTDIR\FileKey.exe" --at-login'
   ${EndIf}
 SectionEnd
 
 Section "Uninstall"
   Call un.Quit
+  ${If} ${FileExists} "$INSTDIR\FileKey.msix"
+    ExecWait '"$INSTDIR\FileKey.exe" --remove-package'
+  ${EndIf}
   Call un.RemoveLibrary
+  Delete "$INSTDIR\FileKey.msix"
   Delete "$INSTDIR\FileKey.exe"
   Delete "$INSTDIR\License.txt"
+  Delete "$INSTDIR\Third-party licenses.txt"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\FileKey.lnk"

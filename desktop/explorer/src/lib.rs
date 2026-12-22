@@ -4,6 +4,7 @@
 //! It runs inside of Explorer. So it does as little as it can there, and no panic ever leaves it: that would end Explorer.
 #![cfg(windows)]
 
+use std::cell::RefCell;
 use std::ffi::{OsString, c_void};
 use std::os::windows::ffi::OsStringExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -11,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use windows::Win32::Foundation::{
     CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, CloseHandle, E_NOTIMPL, E_POINTER, E_UNEXPECTED, HANDLE, HANDLE_FLAG_INHERIT,
-    HMODULE, S_FALSE, S_OK, SetHandleInformation,
+    HMODULE, POINT, S_FALSE, S_OK, SetHandleInformation,
 };
 use windows::Win32::Storage::FileSystem::WriteFile;
 use windows::Win32::System::Com::{CoTaskMemFree, IBindCtx, IClassFactory, IClassFactory_Impl};
@@ -25,29 +26,29 @@ use windows::Win32::System::Threading::{
     STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW, UpdateProcThreadAttribute,
 };
 use windows::Win32::UI::Shell::{
-    ECF_DEFAULT, ECS_ENABLED, ECS_HIDDEN, IEnumExplorerCommand, IExplorerCommand, IExplorerCommand_Impl, IShellItem, IShellItemArray,
-    SHStrDupW, SIGDN, SIGDN_FILESYSPATH, SIGDN_PARENTRELATIVEPARSING,
+    ECF_DEFAULT, ECS_ENABLED, IEnumExplorerCommand, IExecuteCommand, IExecuteCommand_Impl, IExplorerCommand, IExplorerCommand_Impl,
+    IObjectWithSelection, IObjectWithSelection_Impl, IShellItem, IShellItemArray, SHStrDupW, SIGDN, SIGDN_FILESYSPATH,
+    SIGDN_PARENTRELATIVEPARSING,
 };
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_SETFOREGROUND, MessageBoxW};
 use windows::core::{BOOL, Error, GUID, HRESULT, HSTRING, IUnknown, Interface, PCWSTR, PWSTR, Ref, Result, implement, w};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 enum What {
     Encrypt,
     Decrypt,
 }
 
 impl What {
-    /// By the class that Explorer asks for. The installer tells it of these.
-    fn of(class: GUID) -> Option<Self> {
-        [Self::Encrypt, Self::Decrypt].into_iter().find(|what| what.class() == class)
-    }
-
-    const fn class(self) -> GUID {
-        match self {
-            Self::Encrypt => GUID::from_u128(0xe7fa040e_48e8_4f06_bcd5_15fda973ba97),
-            Self::Decrypt => GUID::from_u128(0x42b65e5a_1e46_4e3a_983b_ff641985f2d6),
+    /// Nothing but encrypted files is decrypted, and any other selection encrypted.
+    fn fits(items: &IShellItemArray) -> Result<Self> {
+        for item in all(items)? {
+            let name = text(&item?, SIGDN_PARENTRELATIVEPARSING)?.to_string_lossy().to_lowercase();
+            if !name.ends_with(".filekey") {
+                return Ok(Self::Encrypt);
+            }
         }
+        Ok(Self::Decrypt)
     }
 
     const fn title(self) -> PCWSTR {
@@ -64,16 +65,23 @@ impl What {
             Self::Decrypt => "decrypt",
         }
     }
+}
 
-    /// Only one of the two shows: a selection of nothing but encrypted files can be decrypted, and any other encrypted.
-    fn fits(self, items: &IShellItemArray) -> Result<bool> {
-        for item in all(items)? {
-            let name = text(&item?, SIGDN_PARENTRELATIVEPARSING)?.to_string_lossy().to_lowercase();
-            if !name.ends_with(".filekey") {
-                return Ok(self == Self::Encrypt);
-            }
+/// What Explorer asks for, by class. FileKey's package (windows/AppxManifest.xml) tells it of the first, and the installer of the others.
+#[derive(Clone, Copy)]
+enum Class {
+    Item,
+    Command(What),
+}
+
+impl Class {
+    fn of(id: GUID) -> Option<Self> {
+        match id.to_u128() {
+            0x19e61a0d_f9c5_403e_879a_578d1f3b4f21 => Some(Self::Item),
+            0xe7fa040e_48e8_4f06_bcd5_15fda973ba97 => Some(Self::Command(What::Encrypt)),
+            0x42b65e5a_1e46_4e3a_983b_ff641985f2d6 => Some(Self::Command(What::Decrypt)),
+            _ => None,
         }
-        Ok(self == Self::Decrypt)
     }
 }
 
@@ -207,17 +215,31 @@ fn start(errand: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// One of the two items.
+/// Do what was chosen, or say that it can't be done.
+fn run(errand: impl FnOnce() -> Result<Vec<u8>>) -> Result<()> {
+    let started = guard(|| start(&errand()?));
+    if started.is_err() {
+        // SAFETY: The words are part of the library.
+        unsafe {
+            let words = w!("FileKey couldn't start. Install it again from filekey.app.");
+            MessageBoxW(None, words, w!("FileKey"), MB_ICONERROR | MB_SETFOREGROUND)
+        };
+    }
+    started
+}
+
+/// FileKey's one item in Windows 11's own menu, which has room only for apps that come as packages. It asks the item everything, and
+/// the item is Encrypt or Decrypt, by what's selected. A package with two would get a menu of its own for them.
 #[implement(IExplorerCommand)]
-struct Command {
-    what: What,
+struct Item {
     _in_use: InUse,
 }
 
-impl IExplorerCommand_Impl for Command_Impl {
-    fn GetTitle(&self, _: Ref<IShellItemArray>) -> Result<PWSTR> {
+impl IExplorerCommand_Impl for Item_Impl {
+    fn GetTitle(&self, items: Ref<IShellItemArray>) -> Result<PWSTR> {
+        let what = guard(|| What::fits(items.ok()?)).unwrap_or(What::Encrypt);
         // SAFETY: The title is part of the library.
-        unsafe { SHStrDupW(self.what.title()) }
+        unsafe { SHStrDupW(what.title()) }
     }
 
     fn GetIcon(&self, _: Ref<IShellItemArray>) -> Result<PWSTR> {
@@ -234,24 +256,18 @@ impl IExplorerCommand_Impl for Command_Impl {
     }
 
     fn GetCanonicalName(&self) -> Result<GUID> {
-        Ok(self.what.class())
+        Err(E_NOTIMPL.into())
     }
 
-    fn GetState(&self, items: Ref<IShellItemArray>, _: BOOL) -> Result<u32> {
-        let fits = guard(|| self.what.fits(items.ok()?)).unwrap_or(false);
-        Ok(if fits { ECS_ENABLED.0 } else { ECS_HIDDEN.0 } as u32)
+    fn GetState(&self, _: Ref<IShellItemArray>, _: BOOL) -> Result<u32> {
+        Ok(ECS_ENABLED.0 as u32)
     }
 
     fn Invoke(&self, items: Ref<IShellItemArray>, _: Ref<IBindCtx>) -> Result<()> {
-        let started = guard(|| start(&errand(self.what, items.ok()?)?));
-        if started.is_err() {
-            // SAFETY: The words are part of the library.
-            unsafe {
-                let words = w!("FileKey couldn't start. Install it again from filekey.app.");
-                MessageBoxW(None, words, w!("FileKey"), MB_ICONERROR | MB_SETFOREGROUND)
-            };
-        }
-        started
+        run(|| {
+            let items = items.ok()?;
+            errand(What::fits(items)?, items)
+        })
     }
 
     fn GetFlags(&self) -> Result<u32> {
@@ -263,10 +279,70 @@ impl IExplorerCommand_Impl for Command_Impl {
     }
 }
 
-/// Makes the items for Explorer.
+/// Encrypt or Decrypt in the older menu. That knows the item from the registry: its text, and for which files it is. It makes this once
+/// the item is chosen, tells it what's selected, and has it run, all on one thread.
+#[implement(IExecuteCommand, IObjectWithSelection, Agile = false)]
+struct Command {
+    what: What,
+    selection: RefCell<Option<IShellItemArray>>,
+    _in_use: InUse,
+}
+
+impl IObjectWithSelection_Impl for Command_Impl {
+    fn SetSelection(&self, items: Ref<IShellItemArray>) -> Result<()> {
+        self.selection.replace(items.cloned());
+        Ok(())
+    }
+
+    fn GetSelection(&self, interface: *const GUID, object: *mut *mut c_void) -> Result<()> {
+        if object.is_null() || interface.is_null() {
+            return Err(E_POINTER.into());
+        }
+        // SAFETY: Explorer gives a place for the selection, and gets nothing there if there's none.
+        unsafe {
+            *object = std::ptr::null_mut();
+            self.selection.borrow().as_ref().ok_or(E_UNEXPECTED)?.query(interface, object).ok()
+        }
+    }
+}
+
+impl IExecuteCommand_Impl for Command_Impl {
+    fn Execute(&self) -> Result<()> {
+        // It's taken out, since Explorer goes on with other things while a message shows.
+        let items = self.selection.take();
+        run(|| errand(self.what, items.as_ref().ok_or(E_UNEXPECTED)?))
+    }
+
+    // Which keys were down, where the mouse was and the like make no difference.
+    fn SetKeyState(&self, _: u32) -> Result<()> {
+        Ok(())
+    }
+
+    fn SetParameters(&self, _: &PCWSTR) -> Result<()> {
+        Ok(())
+    }
+
+    fn SetPosition(&self, _: &POINT) -> Result<()> {
+        Ok(())
+    }
+
+    fn SetShowWindow(&self, _: i32) -> Result<()> {
+        Ok(())
+    }
+
+    fn SetNoShowUI(&self, _: BOOL) -> Result<()> {
+        Ok(())
+    }
+
+    fn SetDirectory(&self, _: &PCWSTR) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// Makes either for Explorer.
 #[implement(IClassFactory)]
 struct Factory {
-    what: What,
+    class: Class,
     _in_use: InUse,
 }
 
@@ -275,14 +351,18 @@ impl IClassFactory_Impl for Factory_Impl {
         if object.is_null() || interface.is_null() {
             return Err(E_POINTER.into());
         }
-        // SAFETY: Explorer gives a place for the item, and gets nothing there if this fails.
+        // SAFETY: Explorer gives a place for what's made, and gets nothing there if this fails.
         unsafe { *object = std::ptr::null_mut() };
         if outer.is_some() {
             return Err(CLASS_E_NOAGGREGATION.into());
         }
-        let command: IExplorerCommand = Command { what: self.what, _in_use: InUse::new() }.into();
+        let _in_use = InUse::new();
+        let made: IUnknown = match self.class {
+            Class::Item => Item { _in_use }.into(),
+            Class::Command(what) => Command { what, selection: RefCell::default(), _in_use }.into(),
+        };
         // SAFETY: As above.
-        unsafe { command.query(interface, object).ok() }
+        unsafe { made.query(interface, object).ok() }
     }
 
     fn LockServer(&self, lock: BOOL) -> Result<()> {
@@ -296,7 +376,7 @@ impl IClassFactory_Impl for Factory_Impl {
     }
 }
 
-/// Explorer asks for what makes the items of a class.
+/// Explorer asks for what makes the things of a class.
 ///
 /// # Safety
 /// The first two point to a class and an interface, and the last to a place for what's made.
@@ -308,8 +388,8 @@ pub unsafe extern "system" fn DllGetClassObject(class: *const GUID, interface: *
     // SAFETY: The caller sees to it.
     unsafe {
         *object = std::ptr::null_mut();
-        let Some(what) = What::of(*class) else { return CLASS_E_CLASSNOTAVAILABLE };
-        let factory: IClassFactory = Factory { what, _in_use: InUse::new() }.into();
+        let Some(class) = Class::of(*class) else { return CLASS_E_CLASSNOTAVAILABLE };
+        let factory: IClassFactory = Factory { class, _in_use: InUse::new() }.into();
         factory.query(interface, object)
     }
 }

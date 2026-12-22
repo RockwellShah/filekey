@@ -22,11 +22,14 @@ mod menu {
     use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     use windows::Win32::UI::Shell::Common::ITEMIDLIST;
     use windows::Win32::UI::Shell::{
-        ECS_ENABLED, ECS_HIDDEN, IExplorerCommand, IShellItemArray, SHCreateShellItemArrayFromIDLists, SHParseDisplayName,
+        ECS_ENABLED, IExecuteCommand, IExplorerCommand, IObjectWithSelection, IShellItemArray, SHCreateShellItemArrayFromIDLists,
+        SHParseDisplayName,
     };
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_CLOSE};
-    use windows::core::{GUID, HRESULT, HSTRING, Interface, PWSTR, s, w};
+    use windows::core::{GUID, HRESULT, HSTRING, IUnknown, Interface, PWSTR, Result, s, w};
 
+    /// The one that FileKey's package has, and the two that the installer registers.
+    const ITEM: GUID = GUID::from_u128(0x19e61a0d_f9c5_403e_879a_578d1f3b4f21);
     const ENCRYPT: GUID = GUID::from_u128(0xe7fa040e_48e8_4f06_bcd5_15fda973ba97);
     const DECRYPT: GUID = GUID::from_u128(0x42b65e5a_1e46_4e3a_983b_ff641985f2d6);
 
@@ -46,7 +49,7 @@ mod menu {
         // SAFETY: It's this thread's first use of COM.
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.unwrap();
         let scenarios: [(&str, fn()); 5] = [
-            ("one_item_shows_for_a_selection", one_item_shows_for_a_selection),
+            ("the_item_says_what_it_would_do", the_item_says_what_it_would_do),
             ("filekey_gets_the_whole_selection", filekey_gets_the_whole_selection),
             ("a_large_selection_arrives_too", a_large_selection_arrives_too),
             ("a_missing_filekey_is_reported", a_missing_filekey_is_reported),
@@ -102,7 +105,7 @@ mod menu {
             Self { library, program, files }
         }
 
-        fn command(&self, class: &GUID) -> IExplorerCommand {
+        fn make<T: Interface>(&self, class: &GUID) -> T {
             // SAFETY: That's what the library calls it, and what it is.
             unsafe {
                 let get = GetProcAddress(self.library, s!("DllGetClassObject")).unwrap();
@@ -110,6 +113,22 @@ mod menu {
                 let mut factory = std::ptr::null_mut();
                 get(class, &IClassFactory::IID, &mut factory).unwrap();
                 IClassFactory::from_raw(factory).CreateInstance(None).unwrap()
+            }
+        }
+
+        /// Choose something as Explorer has it done: in Windows 11's own menu by the item itself, and in the older one by a command.
+        fn choose(&self, class: &GUID, selection: &IShellItemArray) -> Result<()> {
+            // SAFETY: The selection is there until each call returns.
+            unsafe {
+                if *class == ITEM {
+                    return self.make::<IExplorerCommand>(class).Invoke(selection, None);
+                }
+                let command: IExecuteCommand = self.make(class);
+                let told: IObjectWithSelection = command.cast()?;
+                told.SetSelection(selection)?;
+                assert_eq!(told.GetSelection::<IShellItemArray>()?, *selection);
+                command.SetShowWindow(1)?;
+                command.Execute()
             }
         }
 
@@ -181,34 +200,34 @@ mod menu {
         fs::canonicalize(path).unwrap()
     }
 
-    fn one_item_shows_for_a_selection() {
+    fn the_item_says_what_it_would_do() {
         let there = Installed::new();
         let [text, umlaut, locked, loud] = ["a.txt", "Übung 100%.txt", "a.txt.filekey", "B.FILEKEY"].map(|name| there.file(name));
         let folder = there.files.path().join("Folder");
         fs::create_dir(&folder).unwrap();
-        for (selected, is_locked) in [
-            (vec![text.clone()], false),
-            (vec![folder.clone()], false),
-            (vec![umlaut, folder, text.clone()], false),
-            (vec![locked.clone()], true),
-            (vec![locked.clone(), loud.clone()], true),
-            (vec![locked, text, loud], false),
+        let item: IExplorerCommand = there.make(&ITEM);
+        for (selected, title) in [
+            (vec![text.clone()], "Encrypt with FileKey"),
+            (vec![folder.clone()], "Encrypt with FileKey"),
+            (vec![umlaut, folder, text.clone()], "Encrypt with FileKey"),
+            (vec![locked.clone()], "Decrypt with FileKey"),
+            (vec![locked.clone(), loud.clone()], "Decrypt with FileKey"),
+            (vec![locked, text, loud], "Encrypt with FileKey"),
         ] {
             let selection = select(&selected);
-            for (class, title, shows) in [(ENCRYPT, "Encrypt with FileKey", !is_locked), (DECRYPT, "Decrypt with FileKey", is_locked)] {
-                let item = there.command(&class);
-                // SAFETY: The selection is there throughout.
-                unsafe {
-                    let state = if shows { ECS_ENABLED } else { ECS_HIDDEN };
-                    assert_eq!(item.GetState(&selection, false).unwrap(), state.0 as u32, "{title} for {selected:?}");
-                    assert_eq!(taken(item.GetTitle(&selection).unwrap()), title);
-                    assert_eq!(item.GetToolTip(&selection).unwrap_err().code(), E_NOTIMPL);
-                    let icon = taken(item.GetIcon(&selection).unwrap());
-                    let program = there.program.path().join("FileKey.exe");
-                    assert_eq!(whole(Path::new(icon.strip_suffix(",0").unwrap())), whole(&program));
-                }
+            // SAFETY: The selection is there throughout.
+            unsafe {
+                assert_eq!(taken(item.GetTitle(&selection).unwrap()), title, "for {selected:?}");
+                assert_eq!(item.GetState(&selection, false).unwrap(), ECS_ENABLED.0 as u32);
+                assert_eq!(item.GetToolTip(&selection).unwrap_err().code(), E_NOTIMPL);
+                let icon = taken(item.GetIcon(&selection).unwrap());
+                let program = there.program.path().join("FileKey.exe");
+                assert_eq!(whole(Path::new(icon.strip_suffix(",0").unwrap())), whole(&program));
             }
         }
+        // Explorer can ask before anything is selected.
+        // SAFETY: As above.
+        assert_eq!(taken(unsafe { item.GetTitle(None) }.unwrap()), "Encrypt with FileKey");
     }
 
     fn filekey_gets_the_whole_selection() {
@@ -217,21 +236,22 @@ mod menu {
         // Windows' names can have half a letter in them, but not Wine's.
         let half = there.files.path().join(OsString::from_wide(&"half ".encode_utf16().chain([0xD83D]).collect::<Vec<_>>()));
         odd.extend(fs::write(&half, "").is_ok().then_some(half));
-        for (class, errand, files) in [(ENCRYPT, "encrypt", odd), (DECRYPT, "decrypt", vec![there.file("a.txt.filekey")])] {
-            // SAFETY: The selection is there until the call returns.
-            unsafe { there.command(&class).Invoke(&select(&files), None) }.unwrap();
-            let (name, paths) = there.given();
-            assert_eq!(name, errand);
-            assert_eq!(paths.iter().map(|path| whole(path)).collect::<Vec<_>>(), files.iter().map(|path| whole(path)).collect::<Vec<_>>());
+        for (command, errand, files) in [(ENCRYPT, "encrypt", odd), (DECRYPT, "decrypt", vec![there.file("a.txt.filekey")])] {
+            for class in [command, ITEM] {
+                there.choose(&class, &select(&files)).unwrap();
+                let (name, paths) = there.given();
+                assert_eq!(name, errand);
+                assert!(paths.iter().map(|path| whole(path)).eq(files.iter().map(|path| whole(path))), "{paths:?} for {files:?}");
+            }
         }
     }
 
     fn a_large_selection_arrives_too() {
         let there = Installed::new();
         let files: Vec<_> = (0..2_000).map(|n| there.file(format!("{n:04} {}.txt", "long ".repeat(20).trim_end()))).collect();
+        let selection = select(&files);
         let started = Instant::now();
-        // SAFETY: As above.
-        unsafe { there.command(&ENCRYPT).Invoke(&select(&files), None) }.unwrap();
+        there.choose(&ENCRYPT, &selection).unwrap();
         println!("     (2,000 files took Explorer {:?})", started.elapsed());
         let (_, paths) = there.given();
         let length: usize = paths.iter().map(|path| path.as_os_str().encode_wide().count()).sum();
@@ -255,17 +275,18 @@ mod menu {
             }
             false
         });
-        // SAFETY: As above.
-        assert!(unsafe { there.command(&ENCRYPT).Invoke(&select(&[there.file("a.txt")]), None) }.is_err());
+        assert!(there.choose(&ENCRYPT, &select(&[there.file("a.txt")])).is_err());
         assert!(reader.join().unwrap(), "there was no message");
     }
 
     fn explorer_can_let_go_of_it() {
         let there = Installed::new();
         assert!(there.is_let_go());
-        let item = there.command(&ENCRYPT);
-        assert!(!there.is_let_go());
-        drop(item);
-        assert!(there.is_let_go());
+        for class in [ITEM, ENCRYPT] {
+            let made: IUnknown = there.make(&class);
+            assert!(!there.is_let_go());
+            drop(made);
+            assert!(there.is_let_go());
+        }
     }
 }

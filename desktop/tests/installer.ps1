@@ -1,22 +1,20 @@
-# Installs FileKey as a person does, uses it from Explorer's right-click menu, updates it while it runs, and removes it again. FileKey's
-# settings on this computer go too, so it's for a computer that nobody uses:
-#   ./tests/installer.ps1 FileKey-1.0.exe
+# Installs FileKey as a person does, uses it from Explorer's right-click menu, updates it, and removes it again. FileKey's settings on
+# this computer go too, so it's for a computer that nobody uses:
+#   ./tests/installer.ps1 FileKey-Setup.exe [CERTIFICATE]
+# At first Windows doesn't trust FileKey's package, so FileKey is in the older menu that "Show more options" opens. CERTIFICATE is the
+# one that the package is signed with (tests/sign.ps1). Once it's trusted, FileKey has to be in Windows 11's own menu too.
 using namespace System.Windows.Automation
-param([Parameter(Mandatory)] [string] $Installer)
+param([Parameter(Mandatory)] [string] $Installer, [string] $Certificate)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, UIAutomationClient, UIAutomationTypes
-Add-Type @"
-using System; using System.Runtime.InteropServices;
-public static class Screen {
-    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr of, IntPtr after, string kind, string title);
-}
-"@
+Add-Type -Path "$PSScriptRoot/windows.cs"
+Import-Module Appx -UseWindowsPowerShell -WarningAction Ignore
 $Installer = (Resolve-Path $Installer).Path
 $there = "$env:LOCALAPPDATA\Programs\FileKey"
 $settings = "$env:LOCALAPPDATA\FileKey"
 $classes = "HKCU:\Software\Classes"
-$run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+$windows = "HKCU:\Software\Microsoft\Windows\CurrentVersion"
+$package = "app.filekey.FileKey"
 $failed = 0
 
 function Check([string] $What, $Is) {
@@ -34,7 +32,7 @@ function Until([string] $What, [scriptblock] $Look, [int] $Seconds = 30) {
     throw "waited for $What, which never came. $why"
 }
 
-# Runs an installer that shows nothing. Start-Process -Wait would wait for the FileKey that it opens too.
+# Runs an installer that shows nothing, and gives its exit code. Start-Process -Wait would wait for the FileKey that it opens too.
 function Silently([string] $Program) {
     $process = Start-Process $Program "/S" -PassThru
     [void] $process.Handle
@@ -42,135 +40,251 @@ function Silently([string] $Program) {
     $process.ExitCode
 }
 
-function Find-In($Parent, [string] $How, [ControlType] $Kind, [string] $Name) {
-    $conditions = @([PropertyCondition]::new([AutomationElement]::ControlTypeProperty, $Kind))
-    if ($Name) { $conditions += [PropertyCondition]::new([AutomationElement]::NameProperty, $Name) }
-    $which = if ($conditions.Count -gt 1) { [AndCondition]::new([Condition[]] $conditions) } else { $conditions[0] }
-    $Parent.FindAll([TreeScope] $How, $which)
-}
+# FileKey
 
-function Press($Element) { $Element.GetCurrentPattern([InvokePattern]::Pattern).Invoke() }
-
-# FileKey's windows, and what they say.
 function Get-FileKeyWindow {
     $ids = @(Get-Process FileKey -ErrorAction Ignore).Id
-    [AutomationElement]::RootElement.FindAll("Children", [Condition]::TrueCondition) | Where-Object { $_.Current.ProcessId -in $ids }
+    $all = [AutomationElement]::RootElement.FindAll("Children", [Condition]::TrueCondition)
+    $all | Where-Object { $_.Current.ProcessId -in $ids -and $_.Current.Name }
 }
+
 function Get-FileKeyText {
     Get-FileKeyWindow | ForEach-Object { $_.FindAll("Descendants", [Condition]::TrueCondition) } | ForEach-Object { $_.Current.Name }
 }
-function Quit { Start-Process "$there\FileKey.exe" "--quit" -Wait; Until "FileKey to quit" { -not (Get-Process FileKey -ErrorAction Ignore) } }
 
-# "Show more options", in the short menu that Windows 11 opens first. That menu is a window of its own.
-function Get-MoreOptions {
-    $window = [IntPtr]::Zero
-    while (($window = [Screen]::FindWindowEx([IntPtr]::Zero, $window, "Microsoft.UI.Content.PopupWindowSiteBridge", [NullString]::Value)) -ne [IntPtr]::Zero) {
-        Find-In ([AutomationElement]::FromHandle($window)) "Descendants" ([ControlType]::MenuItem) "Show more options"
+function Quit {
+    Start-Process "$there\FileKey.exe" "--quit" -Wait
+    [void] (Until "FileKey to quit" { -not (Get-Process FileKey -ErrorAction Ignore) })
+}
+
+# It's in the background all day, so it mustn't do anything there.
+function Test-Rest([string] $When) {
+    Start-Sleep 3
+    $process = Get-Process FileKey
+    $before = $process.TotalProcessorTime
+    Start-Sleep 10
+    $process.Refresh()
+    $busy = ($process.TotalProcessorTime - $before).TotalMilliseconds
+    Check "$When, FileKey rests (it was busy for $busy ms of 10 seconds)" ($busy -lt 100)
+}
+
+# Explorer's menus
+
+# The items called $Name in Windows 11's own menu, which is a window of its own kind.
+function Get-MenuItem([string] $Name) {
+    $what = [AndCondition]::new(
+        [PropertyCondition]::new([AutomationElement]::ControlTypeProperty, [ControlType]::MenuItem),
+        [PropertyCondition]::new([AutomationElement]::NameProperty, $Name))
+    foreach ($window in [Screen]::Find("Microsoft.UI.Content.PopupWindowSiteBridge")) {
+        [AutomationElement]::FromHandle($window).FindAll("Descendants", $what)
     }
 }
 
-# Selects these in Explorer, opens the whole right-click menu, and gives FileKey's items in it.
-function Open-Menu([string[]] $Names) {
-    $view = $explorer.Document
-    $how = 1 + 4 + 8 + 16 # selected, nothing else, in view, and with the keyboard
-    foreach ($name in $Names) { $view.SelectItem($view.Folder.ParseName($name), $how); $how = 1 }
+function Select-File([string[]] $Names) {
+    $how = 1 + 4 + 8 + 16 # selected, and nothing else, in view, and with the keyboard
+    foreach ($name in $Names) { $explorer.Document.SelectItem($explorer.Document.Folder.ParseName($name), $how); $how = 1 }
     [void] [Screen]::SetForegroundWindow($explorer.HWND)
     Start-Sleep -Milliseconds 300
-    [System.Windows.Forms.SendKeys]::SendWait("+{F10}")
-    try {
-        $more = Until "Explorer's menu" { Get-MoreOptions | Select-Object -First 1 }
-        Press $more
-        $menu = Until "Explorer's whole menu" { Find-In ([AutomationElement]::RootElement) "Children" ([ControlType]::Menu) | Select-Object -First 1 }
-    } catch {
-        Write-Host "What's on the screen, and then what has the keyboard:"
-        [AutomationElement]::RootElement.FindAll("Children", [Condition]::TrueCondition) | ForEach-Object { Write-Host "  $($_.Current.ClassName) “$($_.Current.Name)”" }
-        for ($it = [AutomationElement]::FocusedElement; $it; $it = [TreeWalker]::ControlViewWalker.GetParent($it)) { Write-Host "  $($it.Current.ClassName) “$($it.Current.Name)”" }
-        throw
-    }
-    Start-Sleep -Milliseconds 700
-    Find-In $menu "Children" ([ControlType]::MenuItem) | Where-Object { $_.Current.Name -match "FileKey" }
 }
-function Close-Menu { [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep -Milliseconds 300 }
 
-# Something to encrypt and to decrypt.
+function Open-Menu([string[]] $Names) {
+    Select-File $Names
+    [System.Windows.Forms.SendKeys]::SendWait("+{F10}")
+    [void] (Until "Explorer's menu" { Get-MenuItem "Show more options" })
+    Start-Sleep -Milliseconds 700
+}
+
+# Goes on to the older menu, by the key that the menu shows for that once it has been open for a moment.
+function Open-OlderMenu {
+    [System.Windows.Forms.SendKeys]::SendWait("w")
+    [void] (Until "Explorer's older menu" { [OlderMenu]::Items() })
+    Start-Sleep -Milliseconds 700
+}
+
+function Close-Menu {
+    foreach ($menu in 1..2) { [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep -Milliseconds 300 }
+}
+
+# What FileKey is started with shows nowhere, so there's something else in its place meanwhile, which writes that down.
+function Use-StandIn([scriptblock] $Work) {
+    Move-Item "$there\FileKey.exe" "$notes\FileKey.exe"
+    Copy-Item "$notes\stand-in.exe" "$there\FileKey.exe"
+    try { & $Work } finally { Move-Item "$notes\FileKey.exe" "$there\FileKey.exe" -Force }
+}
+
+function Get-Told { Get-ChildItem "$notes\*.told" | ForEach-Object { Get-Content -Raw $_; Remove-Item $_ } }
+
+# Checks that $What started FileKey once, for exactly these.
+function Test-Told([string] $What, [string] $Item, [string[]] $Names) {
+    $told = try { Until "FileKey to be started" { Get-Told } 15 } catch { "nothing. $_" }
+    Start-Sleep 1
+    $told = @($told) + @(Get-Told)
+    $errand, $paths = "$told".TrimEnd("`0") -split "`0"
+    $is_so = $errand -eq $Item.Split(" ")[0] -and -not (Compare-Object @($paths) @($Names | ForEach-Object { "$folder\$_" }))
+    Check $What $is_so
+    if (-not $is_so) { Write-Host "     FileKey was told $("$told".Replace("`0", " | "))" }
+}
+
 $folder = (New-Item -ItemType Directory "$env:USERPROFILE\Documents\Things of mine").FullName
 [void] (New-Item -ItemType Directory "$folder\Photos")
 foreach ($name in "report.txt", "Übung 100% & more.txt", "a.txt.filekey", "b.txt.filekey") { Set-Content "$folder\$name" "Hello" }
+$notes = (New-Item -ItemType Directory "$env:TEMP\FileKey notes").FullName
+Set-Content "$notes\stand-in.cs" @'
+using System;
+using System.IO;
+using System.Text;
+class StandIn {
+    static void Main() {
+        var told = new MemoryStream();
+        Console.OpenStandardInput().CopyTo(told);
+        var note = Path.Combine(Path.GetTempPath(), "FileKey notes", Guid.NewGuid().ToString());
+        File.WriteAllText(note, Encoding.Unicode.GetString(told.ToArray()));
+        File.Move(note, note + ".told");
+    }
+}
+'@
+# Only Windows' own PowerShell makes programs.
+$make = "Add-Type -OutputType WindowsApplication -OutputAssembly '$notes\stand-in.exe' -Path '$notes\stand-in.cs'"
+powershell.exe -NoProfile -Command $make
 
 # Installing it
 Start-Process $Installer
-$main = Until "FileKey's window" { Get-FileKeyWindow | Where-Object { $_.Current.Name -match "FileKey" } } 90
-Check "it installs, and then FileKey opens" $main
-Until "the installer to end" { -not (Get-Process ([IO.Path]::GetFileNameWithoutExtension($Installer)) -ErrorAction Ignore) } | Out-Null
+Check "it installs, and then FileKey opens" (Until "FileKey's window" { Get-FileKeyWindow } 90)
+[void] (Until "the installer to end" { -not (Get-Process ([IO.Path]::GetFileNameWithoutExtension($Installer)) -ErrorAction Ignore) })
 Check "it's in the Start menu" (Until "the Start menu" { Get-StartApps FileKey })
-Check "it's in the list of installed apps" ((Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FileKey").DisplayName -eq "FileKey")
+Check "it's in the list of installed apps" ((Get-ItemProperty "$windows\Uninstall\FileKey").DisplayName -eq "FileKey")
 $shell = New-Object -ComObject Shell.Application
 Check "Windows knows its files" ($shell.NameSpace($folder).ParseName("a.txt.filekey").Type -eq "FileKey encrypted file")
-Quit | Out-Null
+Test-Rest "with a window open"
+Quit
 # As if a passkey had been used here before, so FileKey asks for it at once.
 Set-Content "$settings\settings.json" '{"passkey_ready": true, "welcomed": true, "open_at_login_set": true}'
 
-# Using it in Explorer
+# Using it from the older menu
 $shell.Open($folder)
-$explorer = Until "Explorer's window" { $shell.Windows() | Where-Object { $_.Document.Folder.Self.Path -eq $folder } | Select-Object -First 1 }
+$is_it = { $_.Document.Folder.Self.Path -eq $folder }
+$explorer = Until "Explorer's window" { $shell.Windows() | Where-Object $is_it | Select-Object -First 1 }
 Start-Sleep 2
-foreach ($case in @(
-        @{ what = "a file"; names = , "report.txt"; item = "Encrypt with FileKey" }
-        @{ what = "a folder"; names = , "Photos"; item = "Encrypt with FileKey" }
-        @{ what = "files and a folder"; names = "report.txt", "Übung 100% & more.txt", "Photos"; item = "Encrypt with FileKey" }
-        @{ what = "encrypted files"; names = "a.txt.filekey", "b.txt.filekey"; item = "Decrypt with FileKey" }
-        @{ what = "both kinds"; names = "report.txt", "a.txt.filekey"; item = "Encrypt with FileKey" })) {
-    $items = @(Open-Menu $case.names)
-    Check "for $($case.what), its menu has $($case.item)" (($items | ForEach-Object { $_.Current.Name }) -join ", " -eq $case.item)
-    if ($items) {
-        Press $items[0]
-        $said = Until "what FileKey says about $($case.what)" {
-            $text = @(Get-FileKeyText) -join "`n"
-            if (@($case.names | Where-Object { -not $text.Contains($_) }).Count -eq 0) { $text }
-        }
-        Check "and FileKey has $($case.names -join ", ")" $said
-        Quit | Out-Null
-    } else {
-        Close-Menu
-    }
+$cases = @(
+    @{ names = , "report.txt"; item = "Encrypt with FileKey" }
+    @{ names = , "Photos"; item = "Encrypt with FileKey" }
+    @{ names = "report.txt", "Übung 100% & more.txt", "Photos"; item = "Encrypt with FileKey" }
+    @{ names = "a.txt.filekey", "b.txt.filekey"; item = "Decrypt with FileKey" }
+    @{ names = "report.txt", "a.txt.filekey"; item = "Encrypt with FileKey" })
+function Test-OlderMenu($Case) {
+    $what = "the older menu for $($Case.names -join ", ")"
+    Open-Menu $Case.names
+    Open-OlderMenu
+    $items = @([OlderMenu]::Items()) -match "FileKey"
+    Check "$what has $($Case.item)" ("$items" -eq $Case.item)
+    if ($items) { [OlderMenu]::Press($items[0]); Test-Told "and that starts FileKey with them" $Case.item $Case.names } else { Close-Menu }
 }
-Invoke-Item "$folder\a.txt.filekey"
-Check "an encrypted file opens with it" (Until "FileKey" { @(Get-FileKeyText) -match "a\.txt\.filekey" })
+Use-StandIn {
+    foreach ($case in $cases) { Test-OlderMenu $case }
+    # Enter opens what's selected, whatever that is.
+    $open = @(Get-Process notepad -ErrorAction Ignore).Id
+    Select-File "report.txt", "Photos"
+    [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+    Start-Sleep 4
+    Check "Enter never encrypts anything" (-not (Get-Told))
+    Get-Process notepad -ErrorAction Ignore | Where-Object { $_.Id -notin $open } | Stop-Process
+    $explorer.Navigate2($folder)
+    [void] (Until "Explorer to be back" { $explorer.Document.Folder.Self.Path -eq $folder })
+}
+# These aren't FileKey's files at all, and it says so at once.
+function Test-Decrypt([string] $What) {
+    Check $What (Until "what FileKey says" {
+        $text = "$(Get-FileKeyText)"
+        $text -match "a\.txt\.filekey" -and $text -match "b\.txt\.filekey"
+    })
+}
+Open-Menu "a.txt.filekey", "b.txt.filekey"
+Open-OlderMenu
+[OlderMenu]::Press("Decrypt with FileKey")
+Test-Decrypt "FileKey itself takes them"
+Quit
+foreach ($name in "a", "b") { Invoke-Item "$folder\$name.txt.filekey" }
+Test-Decrypt "encrypted files open with it, all at once"
 
 # Updating it while it runs, and while Explorer has its library
 $library = "$there\filekey_explorer.dll"
-Check "Explorer has its library" (Get-Process explorer | Where-Object { $_.Modules.FileName -contains $library })
+$used = [Library]::LoadLibraryW($library)
 $first = (Get-Process FileKey).Id
 $file = fsutil file queryFileID $library
 Check "it updates" ((Silently $Installer) -eq 0)
 Check "FileKey runs again" (Until "FileKey" { Get-Process FileKey -ErrorAction Ignore | Where-Object { $_.Id -ne $first } })
-Start-Sleep 3
-Check "with nothing open" (-not (Get-FileKeyWindow))
+Test-Rest "with nothing open"
+Check "nothing opened" (-not (Get-FileKeyWindow))
 Check "the library is a new one" ((fsutil file queryFileID $library) -ne $file)
-$items = @(Open-Menu "report.txt")
-Check "Explorer's menu still has it" ($items.Count -eq 1)
-Press $items[0]
-Check "and it still works" (Until "FileKey" { @(Get-FileKeyText) -match "report\.txt" })
-Quit | Out-Null
+[void] [Library]::FreeLibrary($used)
+Quit
 Check "it updates while it doesn't run" ((Silently $Installer) -eq 0)
 Start-Sleep 2
 Check "and doesn't start then" (-not (Get-Process FileKey -ErrorAction Ignore))
+Check "nothing old is left" (-not (Get-ChildItem "$there\*.old"))
+Use-StandIn { Test-OlderMenu $cases[0] }
+
+# Using it from Windows 11's own menu
+if ($Certificate) {
+    Check "Windows doesn't take a package from just anyone" (-not (Get-AppxPackage $package))
+    $trusted = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Resolve-Path $Certificate).Path)
+    $people = [Security.Cryptography.X509Certificates.X509Store]::new("TrustedPeople", "LocalMachine")
+    $people.Open("ReadWrite")
+    $people.Add($trusted)
+    foreach ($time in "it installs with its package", "and once more") {
+        Check $time ((Silently $Installer) -eq 0)
+        Get-AppxPackage $package | Format-List Name, Version, Architecture, Status | Out-String | Write-Host
+        Check "Windows has it" ((Get-AppxPackage $package).Status -eq "Ok")
+        Start-Sleep 3
+        Use-StandIn {
+            foreach ($case in $cases + @{ names = "a.txt.filekey", "report.txt"; item = "Encrypt with FileKey" }) {
+                Open-Menu $case.names
+                $item = Get-MenuItem $case.item | Select-Object -First 1
+                Check "Windows 11's own menu for $($case.names -join ", ") has $($case.item)" $item
+                if ($item) {
+                    $at = $item.Current.BoundingRectangle
+                    [Screen]::Click($at.X + $at.Width / 2, $at.Y + $at.Height / 2)
+                    Test-Told "and that starts FileKey with them" $case.item $case.names
+                } else {
+                    Close-Menu
+                }
+            }
+            # It's in the older menu too, and not twice.
+            Test-OlderMenu $cases[0]
+        }
+    }
+}
 
 # Removing it, while it runs
-New-ItemProperty $run "FileKey" -Value "`"$there\FileKey.exe`" --at-login" -Force | Out-Null
+New-ItemProperty "$windows\Run" "FileKey" -Value "`"$there\FileKey.exe`" --at-login" -Force | Out-Null
 Start-Process "$there\FileKey.exe" "--at-login"
 Start-Sleep 3
 Check "it's removed" ((Silently "$there\Uninstall.exe") -eq 0)
-$rest = @($there, $settings, "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\FileKey.lnk", "$classes\.filekey", "$classes\FileKey.EncryptedFile",
-    "$classes\AllFilesystemObjects", "$classes\CLSID\{e7fa040e-48e8-4f06-bcd5-15fda973ba97}", "$classes\CLSID\{42b65e5a-1e46-4e3a-983b-ff641985f2d6}",
-    "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FileKey", "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\FileKey.exe")
-try { [void] (Until "all of it to go" { -not ($rest | Where-Object { Test-Path $_ }) }) } catch { Write-Host $_ }
-foreach ($what in $rest) { if (Test-Path $what) { Check "$what is gone" $false; Get-ChildItem $what -Recurse -ErrorAction Ignore | Out-String | Write-Host } }
-Check "it no longer opens at login" ($null -eq (Get-Item $run).GetValue("FileKey"))
+$all = @(
+    $there
+    $settings
+    "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\FileKey.lnk"
+    "$windows\Uninstall\FileKey"
+    "$windows\App Paths\FileKey.exe"
+    "$classes\.filekey"
+    "$classes\FileKey.EncryptedFile"
+    "$classes\AllFilesystemObjects"
+    "$classes\CLSID\{e7fa040e-48e8-4f06-bcd5-15fda973ba97}"
+    "$classes\CLSID\{42b65e5a-1e46-4e3a-983b-ff641985f2d6}")
+try { [void] (Until "all of it to go" { -not ($all | Where-Object { Test-Path $_ }) }) } catch { Write-Host $_ }
+foreach ($what in $all) {
+    Check "$what is gone" (-not (Test-Path $what))
+    Get-ChildItem $what -Recurse -ErrorAction Ignore | Out-String | Write-Host
+}
+Check "Windows no longer has its package" (-not (Get-AppxPackage $package))
+Check "it no longer opens at login" ($null -eq (Get-Item "$windows\Run").GetValue("FileKey"))
 Check "it no longer runs" (-not (Get-Process FileKey -ErrorAction Ignore))
-Check "its items are gone from Explorer's menu" (@(Open-Menu "report.txt").Count -eq 0)
+Open-Menu "report.txt"
+Open-OlderMenu
+Check "nothing of it is in Explorer's menu" (-not (@([OlderMenu]::Items()) -match "FileKey"))
 Close-Menu
 Check "the person's files are still there" ((Get-ChildItem $folder).Count -eq 5)
 $explorer.Quit()
+if ($Certificate) { $people.Remove($trusted) }
 if ($failed) { Write-Host "$failed failed" } else { Write-Host "all passed" }
 exit $failed

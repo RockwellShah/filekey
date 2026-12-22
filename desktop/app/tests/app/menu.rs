@@ -267,6 +267,7 @@ pub async fn the_first_launch_welcomes_once() {
     let window = t.app.welcome.window();
     assert_eq!(texts(window)[0], "Welcome to FileKey");
     says(window, "Right-click any file or folder to encrypt");
+    says(window, if cfg!(windows) { "In File Explorer, choose “Encrypt" } else { "In your file manager, choose “Encrypt" });
     says(window, "Double-click to decrypt");
     has_buttons(window, &["Let's Go"]);
     // Opening it again brings that forward.
@@ -281,6 +282,11 @@ pub async fn the_first_launch_welcomes_once() {
     a_moment().await;
     assert!(!t.app.welcome.is_open() && t.app.home.is_open());
 
+    let t = never_welcomed();
+    t.computer.needs_shift.set(true);
+    t.app.launch(Errand::Open, true);
+    shows(&t.app.welcome, "welcome").await;
+    says(t.app.welcome.window(), "Hold Shift as you do, and choose “Encrypt with FileKey”.");
 }
 
 pub async fn a_first_launch_with_something_to_do_does_that() {

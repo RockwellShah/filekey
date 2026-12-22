@@ -40,6 +40,9 @@ zbus = "5.19.0"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = [
+  "ApplicationModel",
+  "Foundation_Collections",
+  "Management_Deployment",
   "Win32_Graphics_Gdi",
   "Win32_Security",
   "Win32_Storage_FileSystem",
@@ -57,6 +60,7 @@ windows = { version = "0.62.2", features = [
   "Win32_UI_Shell_Common",
   "Win32_UI_WindowsAndMessaging",
 ] }
+windows-future = "0.3.2"
 windows-registry = "0.101.0"
 
 [build-dependencies]

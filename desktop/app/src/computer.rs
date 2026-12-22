@@ -91,6 +91,9 @@ pub trait Computer {
     /// This copy is where it stays, and not somewhere that's gone after a restart.
     fn is_installed(&self) -> bool;
 
+    /// FileKey's items aren't in the menu that a right-click opens here, but only in the one that it opens with the Shift key down.
+    fn right_click_needs_shift(&self) -> bool;
+
     fn opens_at_login(&self) -> bool;
 
     fn set_open_at_login(&self, on: bool) -> Result<()>;

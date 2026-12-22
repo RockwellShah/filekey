@@ -55,7 +55,7 @@ impl App {
         self.skip_welcome();
         let app = self.clone();
         tasks::start(async move {
-            if app.welcome.ask(&welcome_screen()).await == Choice::Ok {
+            if app.welcome.ask(&welcome_screen(app.computer.right_click_needs_shift())).await == Choice::Ok {
                 app.welcome.close("done");
                 app.home.show();
             }
@@ -224,13 +224,17 @@ fn done_buttons() -> Vec<Button<Choice>> {
 }
 
 /// FileKey in three lines. The words are Rockwell's, for the Mac app, with this system's own places in them.
-pub fn welcome_screen() -> Screen {
+pub fn welcome_screen(right_click_needs_shift: bool) -> Screen {
     let row = |symbol, title: &str, text: &str| Row { symbol, title: title.into(), text: text.into() };
     let (files, up) = if cfg!(windows) {
         ("File Explorer", row(Symbol::Lock, "Find us by the clock", "Look for the little lock in your taskbar, behind the ^ arrow."))
     } else {
         // Some desktops show no such icon.
         ("your file manager", row(Symbol::Lock, "Find us in your panel", "Look for the little lock, or open FileKey from your apps."))
+    };
+    let encrypt = match right_click_needs_shift {
+        true => "Hold Shift as you do, and choose “Encrypt with FileKey”.".into(),
+        false => format!("In {files}, choose “Encrypt with FileKey”."),
     };
     Screen {
         state: "welcome",
@@ -239,7 +243,7 @@ pub fn welcome_screen() -> Screen {
         buttons: vec![Button::preferred("Let's Go", Choice::Ok)],
         centered: true,
         rows: vec![
-            row(Symbol::Document, "Right-click any file or folder to encrypt", &format!("In {files}, choose “Encrypt with FileKey”.")),
+            row(Symbol::Document, "Right-click any file or folder to encrypt", &encrypt),
             row(Symbol::Click, "Double-click to decrypt", "Only you can open it."),
             up,
         ],
