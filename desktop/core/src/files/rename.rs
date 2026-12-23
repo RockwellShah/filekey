@@ -48,8 +48,15 @@ impl Rename<'_> {
 
     fn link(&self, to: &OsStr) -> io::Result<()> {
         self.from_dir.link(self.from, &self.dest.dir, to)?;
-        let _ = self.from_dir.remove_file(self.from);
+        self.let_go();
         Ok(())
+    }
+
+    /// Remove its first name, now that it has another. If the disk won't, `Staged::publish` sees that it's still there.
+    fn let_go(&self) {
+        if !self.files.switches.keeps_first_names {
+            let _ = self.from_dir.remove_file(self.from);
+        }
     }
 
     /// Whether this very item has the name `to` now. If it still has its first one as well, that goes.
@@ -59,7 +66,7 @@ impl Rename<'_> {
             return false;
         }
         if !self.folder && is(self.from_dir, self.from) {
-            let _ = self.from_dir.remove_file(self.from);
+            self.let_go();
         }
         true
     }
@@ -77,10 +84,10 @@ impl Rename<'_> {
             Miss::Failed(e)
         })?;
         // What a server says of a file just made can change once it's closed (a WebDAV share then gives it another
-        // number), so on a network disk an empty item of the same kind is taken for it.
+        // number), so where numbers don't last an empty item of the same kind is taken for it.
         let still_ours = || {
             dir.look(to).is_ok_and(|now| {
-                now.kind == placeholder.kind && (folder || now.size == 0) && (!self.dest.disk.local || now.id == placeholder.id)
+                now.kind == placeholder.kind && (folder || now.size == 0) && (!self.dest.disk.keeps_numbers || now.id == placeholder.id)
             })
         };
         let _ = self.files.checkpoint("placeholder", &self.dest.path.join(to));

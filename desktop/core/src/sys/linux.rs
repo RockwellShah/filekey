@@ -211,6 +211,12 @@ impl Dir {
     pub fn sync_disk(&self) -> io::Result<()> {
         Ok(unix::syncfs(self)?)
     }
+
+    /// Have what's called what in this folder really on its disk, as far as that does this for a folder.
+    pub fn sync_names(&self) {
+        // This one may be open only to find things in it.
+        let _ = self.dir(OsStr::new(".")).map(unix::fsync);
+    }
 }
 
 /// A file open to read.
@@ -378,6 +384,9 @@ pub struct Disk {
     /// It's attached to this computer. A network disk's server has the last word on its files' times, owners and
     /// permissions. One Linux says too little about is taken for a network disk.
     pub local: bool,
+    /// An item has the same number there for good. Linux makes the numbers up for some disks, FAT and exFAT among them. There an item has
+    /// another one once the disk is plugged in again, or even once nobody has looked at it for a while.
+    pub keeps_numbers: bool,
     /// It keeps permissions, so one it won't set is a failure.
     pub keeps_modes: bool,
     /// It's a Windows share, where another computer could get in between the two halves of an exclusive rename.
@@ -395,6 +404,7 @@ impl Disk {
         let tick = Duration::from_millis(10);
         let own = Self {
             local: true,
+            keeps_numbers: true,
             keeps_modes: true,
             links_first: false,
             names: NameRules { longest: name_length, ..NameRules::UNIX },
@@ -402,16 +412,18 @@ impl Disk {
         };
         let windows = Self { keeps_modes: false, names: NameRules::WINDOWS, ..own };
         // Some servers give times to the second (SFTP, WebDAV), and a server's own disk can be a FAT one.
-        let network = Self { local: false, keeps_modes: false, grain: Duration::from_secs(2), ..own };
+        let network = Self { local: false, keeps_numbers: false, keeps_modes: false, grain: Duration::from_secs(2), ..own };
         #[allow(clippy::unnecessary_cast)]
         Ok(match s.f_type as u32 {
-            // ext2 to ext4, XFS, Btrfs, Bcachefs, F2FS, ZFS, tmpfs, overlay, eCryptfs, ReiserFS, JFS, NILFS2, UBIFS
-            0xEF53 | 0x5846_5342 | 0x9123_683E | 0xCA45_1A4E | 0xF2F5_2010 | 0x2FC1_2FC1 | 0x0102_1994 | 0x794C_7630 | 0xF15F
-            | 0x5265_4973 | 0x3153_464A | 0x3434 | 0x2405_1905 => own,
+            // ext2 to ext4, XFS, Btrfs, Bcachefs, F2FS, ZFS, tmpfs, eCryptfs, ReiserFS, JFS, NILFS2, UBIFS
+            0xEF53 | 0x5846_5342 | 0x9123_683E | 0xCA45_1A4E | 0xF2F5_2010 | 0x2FC1_2FC1 | 0x0102_1994 | 0xF15F | 0x5265_4973
+            | 0x3153_464A | 0x3434 | 0x2405_1905 => own,
+            // Several disks on top of each other, as a system that runs from a stick has them
+            0x794C_7630 => Self { keeps_numbers: false, ..own },
             // HFS+, whose times are to the second
             0x482B | 0x4858 => Self { grain: Duration::from_secs(1), ..own },
             // FAT and exFAT
-            0x4D44 | 0x2011_BAB0 => Self { grain: Duration::from_secs(2), ..windows },
+            0x4D44 | 0x2011_BAB0 => Self { keeps_numbers: false, grain: Duration::from_secs(2), ..windows },
             // NTFS
             0x7366_746E | 0x5346_544E => windows,
             // Windows shares
@@ -419,7 +431,7 @@ impl Disk {
             // FUSE: a program shows a disk, or whatever it likes, as one. Linux says when it's a real disk, but not of which
             // kind: it's NTFS or exFAT then.
             0x6573_5546 => match mount_of(&item).map(|m| m.kind) {
-                Some(kind) if kind.starts_with("fuseblk") => Self { grain: Duration::from_secs(2), ..windows },
+                Some(kind) if kind.starts_with("fuseblk") => Self { keeps_numbers: false, grain: Duration::from_secs(2), ..windows },
                 // GNOME's file manager reaches servers through one of these. A Windows share has Windows' rules for names there:
                 // some can't be made, and others come out as something else. (Linux itself has a way around that.)
                 Some(kind) if kind == "fuse.gvfsd-fuse" && is_gvfs_share(&item) => Self { names: NameRules::WINDOWS, ..network },

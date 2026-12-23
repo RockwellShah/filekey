@@ -93,9 +93,11 @@ impl Job<'_> {
     }
 }
 
-/// Called at the moments that matter: "destination" before the folder a result goes into is opened, "publish" before a
-/// result gets its name, "placeholder" once an empty item has that name, "unpack" after each file of a folder, and
-/// "published" once a result is in place. An error stops the work there, but for the last.
+/// Called at the moments that matter: "look" and "try" before a FileKey file is looked at and before a key is tried on it,
+/// "destination" before the folder a result goes into is opened, "sync" before what's written is seen onto the disk, "read
+/// back" before a recovery file is read again to check it, "publish" before a result gets its name, "placeholder" once an empty
+/// item has that name, "unpack" after each file of a folder, and "published" once a result is in place. An error stops the work
+/// there, but for the last.
 #[doc(hidden)]
 pub type Checkpoint = Box<dyn Fn(&str, &Path) -> Result<()> + Send + Sync>;
 
@@ -111,10 +113,14 @@ pub struct Switches {
     pub no_exclusive_rename: bool,
     /// ...or hard links.
     pub no_links: bool,
+    /// A file that gets a second name keeps the first, whatever's asked.
+    pub keeps_first_names: bool,
     /// ...or puts a folder in an empty one's place.
     pub keeps_folders: bool,
     /// Every change of permissions is refused.
     pub refuse_modes: bool,
+    /// No disk keeps its items' numbers.
+    pub loses_numbers: bool,
     /// Every disk has Windows' rules for names.
     pub windows_names: bool,
     /// Nothing can be marked as downloaded...
@@ -179,6 +185,7 @@ impl Files {
         let mut disk = Disk::of(item)?;
         disk.local &= !self.switches.network;
         disk.keeps_modes &= disk.local;
+        disk.keeps_numbers &= disk.local && !self.switches.loses_numbers;
         if self.switches.windows_names {
             disk.names = names::NameRules::WINDOWS;
         }
@@ -312,6 +319,7 @@ impl Files {
     /// Check a file before any passkey is asked for: a FileKey file for one of `namespaces`.
     pub fn preflight_unlock(&self, path: &Path, namespaces: &[Namespace]) -> Result<()> {
         let path = full(path)?;
+        self.checkpoint("look", &path)?;
         let head = require_locked(&path)?;
         let header = format::parse_header(&head)?;
         if !namespaces.iter().any(|n| n.tag() == header.tag) {
@@ -324,8 +332,18 @@ impl Files {
     /// fails as `decrypt` would, with `auth_failed` for a key that isn't the file's.
     pub fn trial_open(&self, path: &Path, namespaces: &[Namespace], identity: &Identity) -> Result<OpenedFile> {
         let path = full(path)?;
+        self.checkpoint("try", &path)?;
         require_locked(&path)?;
         format::open_head(&FileSource::open(&path)?, namespaces, &mut |_| Ok(identity))
+    }
+
+    /// Whether `identity` opens the file. `None` if it couldn't be read to tell, which says nothing about the key.
+    pub fn opens(&self, path: &Path, namespaces: &[Namespace], identity: &Identity) -> Option<bool> {
+        match self.trial_open(path, namespaces, identity) {
+            Ok(_) => Some(true),
+            Err(e) if is_another_key(&e) => Some(false),
+            Err(_) => None,
+        }
     }
 
     /// Decrypt a FileKey file beside itself. `identity` is asked for only once the file's header is checked.
@@ -401,7 +419,7 @@ fn check_lockable(path: &Path) -> Result<Kind> {
     let kind = item_kind(path)?;
     if kind == Kind::File {
         let shown = display(path);
-        match format::classify(&read_head(path)?, &shown) {
+        match kind_by_head(&read_head(path)?, path) {
             FileKind::Locked { .. } | FileKind::Unsupported(_) => {
                 return Err(Error::new("already_locked", format!("{shown} is already encrypted")));
             }
@@ -417,7 +435,7 @@ fn check_lockable(path: &Path) -> Result<Kind> {
 fn require_locked(path: &Path) -> Result<Vec<u8>> {
     let shown = display(path);
     let head = read_head(path)?;
-    match format::classify(&head, &shown) {
+    match kind_by_head(&head, path) {
         FileKind::Locked { .. } => Ok(head),
         FileKind::Unsupported(_) => Err(Error::new("unsupported_file", format!("{shown} is damaged, or needs a newer version of FileKey"))),
         FileKind::VaultPackage => Err(Error::new("vault_package", format!("{shown} is a FileKey Vault package. Open it in FileKey Vault"))),
@@ -426,6 +444,16 @@ fn require_locked(path: &Path) -> Result<Vec<u8>> {
         }
         FileKind::Plain => Err(Error::new("not_locked", format!("{shown} isn't a FileKey file"))),
     }
+}
+
+/// Whether that's what opening a file with a key that isn't its own fails with.
+fn is_another_key(e: &Error) -> bool {
+    matches!(e.code, "auth_failed" | "hpke_setup_failed")
+}
+
+/// What a file's first bytes and its name say it is. (Not its name as it's shown, which some characters are left out of.)
+fn kind_by_head(head: &[u8], path: &Path) -> FileKind {
+    format::classify(head, &path.file_name().unwrap_or(path.as_os_str()).to_string_lossy())
 }
 
 /// Whether `path` leads to a file or a folder. Pipes, sockets and devices are refused.

@@ -13,7 +13,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// What FileKey makes in a scratch folder.
 pub(super) const FOLDER: &str = "folder";
@@ -23,13 +23,31 @@ pub(super) struct Entry<'f> {
     files: &'f Files,
     path: PathBuf,
     /// Open, and so locked.
-    _held: File,
+    held: File,
+    /// What it names is on another disk than the record.
+    is_elsewhere: bool,
 }
 
 impl Entry<'_> {
-    /// What it names is gone, or a result by now.
-    pub fn strike(self) {
+    /// What it names isn't in the folder `dir` any more: it's gone, or it's a result by now.
+    pub fn strike(self, dir: &Dir) {
+        // On another disk that has to be there for good first. A power cut could bring the item back otherwise, with nothing left that
+        // knows of it. (One disk keeps the order of things by itself.)
+        if self.is_elsewhere {
+            dir.sync_names();
+        }
         let _ = fs::remove_file(&self.path);
+    }
+}
+
+impl Entry<'_> {
+    /// Keep other copies of FileKey from taking it for a leftover. On a disk without locks (some network disks) they can't tell.
+    fn lock(&self) {
+        // One of them may be looking at it right now, which takes a moment. It leaves one alone that's still empty.
+        let until = Instant::now() + Duration::from_secs(5);
+        while matches!(self.held.try_lock(), Err(TryLockError::WouldBlock)) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 }
 
@@ -37,6 +55,11 @@ impl Drop for Entry<'_> {
     fn drop(&mut self) {
         self.files.live.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.path);
     }
+}
+
+/// Whether a name is one that `record` gives an entry. Whatever else is in the record's folder isn't FileKey's.
+fn is_entry_name(name: &OsStr) -> bool {
+    name.to_str().is_some_and(|name| name.len() == 32 && name.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')))
 }
 
 /// What an entry says: which item it is, and where.
@@ -122,15 +145,15 @@ impl Files {
             self.live.lock().unwrap_or_else(|e| e.into_inner()).remove(&at);
             failed(e)
         })?;
-        let mut entry = Entry { files: self, path: at, _held: made_file };
+        let is_elsewhere = sys::stat(&made_file).map_or(true, |here| here.id.disk != made.id.disk);
+        let mut entry = Entry { files: self, path: at, held: made_file, is_elsewhere };
         let text = Record { folder: made.kind == Kind::Folder, item: made.id.item, disk: disk.unwrap_or_default(), path: path.to_owned() }
             .to_text();
-        // A disk without locks (some network disks) does without: then two copies of FileKey can't tell each other's apart.
-        let _ = entry._held.try_lock();
-        match entry._held.write_all(text.as_bytes()).and_then(|()| entry._held.sync_all()) {
+        entry.lock();
+        match entry.held.write_all(text.as_bytes()).and_then(|()| entry.held.sync_all()) {
             Ok(()) => Ok(Some(entry)),
             Err(e) => {
-                entry.strike();
+                let _ = fs::remove_file(&entry.path);
                 Err(failed(e))
             }
         }
@@ -146,7 +169,7 @@ impl Files {
     pub fn sweep(&self) -> Sweep {
         let mut did = Sweep::default();
         let Some(entries) = self.ledger.as_ref().and_then(|ledger| fs::read_dir(ledger).ok()) else { return did };
-        for entry in entries.flatten() {
+        for entry in entries.flatten().filter(|entry| is_entry_name(&entry.file_name())) {
             let path = entry.path();
             if self.live.lock().unwrap_or_else(|e| e.into_inner()).contains(&path) {
                 did.live += 1;
@@ -161,7 +184,16 @@ impl Files {
                 continue;
             }
             let mut text = String::new();
-            let record = file.read_to_string(&mut text).ok().and_then(|_| Record::parse(&text));
+            let record = match file.read_to_string(&mut text) {
+                Ok(_) => Record::parse(&text),
+                // That's no text at all.
+                Err(e) if e.kind() == io::ErrorKind::InvalidData => None,
+                // It can't be read just now, so what it names isn't known.
+                Err(_) => {
+                    did.kept += 1;
+                    continue;
+                }
+            };
             match record.map(|r| self.remove_recorded(&r)) {
                 Some(Removal::Removed) => did.removed += 1,
                 Some(Removal::Gone) => did.gone += 1,
@@ -182,10 +214,10 @@ impl Files {
         did
     }
 
-    /// Remove what a record names, if it's still that. On a disk of this computer it's the same item, by its number, and
-    /// this user's. A network disk may number its items anew when it's connected again (a WebDAV share does), or say they're
-    /// someone else's (an NFS server can take everyone for one user of its own), so there its name tells: it's one FileKey
-    /// made up, with 122 random bits in it.
+    /// Remove what a record names, if it's still that. Where items keep their numbers it's the same item, by that, and where
+    /// they keep their owners it's this user's. Some disks number their items anew once they're connected again (a FAT one
+    /// does on Linux, and so does a WebDAV share), or say they're someone else's (an NFS server can take everyone for one user
+    /// of its own). There its name tells: it's one FileKey made up, with 122 random bits in it.
     fn remove_recorded(&self, r: &Record) -> Removal {
         let (Some(parent), Some(name)) = (r.path.parent(), r.path.file_name()) else { return Removal::NotOurs };
         if !is_scratch_name(name) {
@@ -229,14 +261,14 @@ impl Files {
         let Ok(dir) = Dir::open(parent) else { return Removal::OutOfReach };
         let (Ok(st), Ok(disk)) = (dir.look(name), self.disk(&dir)) else { return Removal::OutOfReach };
         let same_kind = st.kind == if r.folder { Kind::Folder } else { Kind::File };
-        if !same_kind || disk.local && (st.id.item != r.item || !st.mine) {
+        if !same_kind || disk.keeps_numbers && st.id.item != r.item || disk.keeps_modes && !st.mine {
             return Removal::NotOurs;
         }
         if !r.folder {
             return if dir.remove_file(name).is_ok() { Removal::Removed } else { Removal::OutOfReach };
         }
         let Ok(folder) = dir.dir(name) else { return Removal::OutOfReach };
-        match empty_scratch_folder(&folder, disk.local) {
+        match empty_scratch_folder(&folder, disk.keeps_numbers) {
             Ok(true) => {
                 drop(folder);
                 if dir.remove_dir(name).is_ok() { Removal::Removed } else { Removal::OutOfReach }
@@ -273,11 +305,11 @@ fn is_new(file: &File) -> bool {
     age.is_none_or(|age| age < Duration::from_secs(60))
 }
 
-/// Remove everything in a scratch folder. On a network disk only what FileKey makes in one goes, and it's `false` when
-/// there's anything else. Others can put things in it there, and a link made on the server in its place looks like an
-/// ordinary folder from here, whatever folder it leads to.
-pub(super) fn empty_scratch_folder(dir: &Dir, local: bool) -> io::Result<bool> {
-    if local {
+/// Remove everything in a scratch folder. Unless it's `surely` the one FileKey made, only what FileKey makes in one goes, and
+/// it's `false` when there's anything else. On a network disk it never is: others can put things in it there, and a link made on
+/// the server in its place looks like an ordinary folder from here, whatever folder it leads to.
+pub(super) fn empty_scratch_folder(dir: &Dir, surely: bool) -> io::Result<bool> {
+    if surely {
         remove_contents(dir)?;
         return Ok(true);
     }

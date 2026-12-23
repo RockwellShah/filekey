@@ -11,7 +11,7 @@
 
 use super::scratch::{Destination, Staged};
 use super::source::FileSource;
-use super::{CancelFlag, Files, display, full, locked_name, now_ms, open_failure, require_locked, sys};
+use super::{CancelFlag, Files, display, full, is_another_key, locked_name, now_ms, open_failure, require_locked, sys};
 use crate::bytes::{ByteSource, MemorySource, decode_utf8_strict};
 use crate::error::{Error, Result};
 use crate::format::{self, Identity, Metadata, Namespace, OpenedFile, SUITE_SELF};
@@ -67,7 +67,8 @@ pub fn is_recovery_file(opened: &OpenedFile) -> bool {
 }
 
 /// Read what a recovery file holds into memory, and check it: at most 4 KiB, UTF-8 with no carriage return, a strict code
-/// for this file's own site in the extra, and that code's 24 words on exactly one line. Anything else is damage.
+/// for this file's own site in the extra, and that code's 24 words on exactly one line. Anything else is damage, unless the
+/// disk can't read it: that's `read_failed`.
 pub(super) fn read(
     source: &dyn ByteSource,
     opened: &OpenedFile,
@@ -92,7 +93,7 @@ pub(super) fn read(
         text.extend_from_slice(bytes);
         Ok(())
     })
-    .map_err(|e| if e.code == "cancelled" { e } else { damaged() })?;
+    .map_err(|e| if matches!(e.code, "cancelled" | "read_failed") { e } else { damaged() })?;
     let words = recovery::to_words(&master);
     let lines = text.split(|b| *b == b'\n').filter(|line| *line == words.as_bytes()).count();
     if decode_utf8_strict(&text).is_none() || text.contains(&b'\r') || lines != 1 {
@@ -167,32 +168,41 @@ impl RecoveryFolder<'_> {
         &self.dest.path
     }
 
-    /// Write a recovery file that holds `main`'s code, encrypted for `backup`.
+    /// Write a recovery file that holds `main`'s code, encrypted for `backup`, and see it onto the disk.
     pub fn stage(&self, main: &Identity, backup: &Identity) -> Result<StagedRecoveryFile<'_>> {
         let staged = Staged::new(self.files, &self.dest, false)?;
         if !staged.is_unnamed() && !sys::TEMP_FILES_VANISH {
             return Err(wrong_folder());
         }
         staged.writer().write(&recovery_file_bytes(main, backup)?)?;
+        // Before it's checked and named, both of which can be tried again with this file. This can't.
+        staged.sync()?;
         Ok(StagedRecoveryFile(staged))
     }
 }
 
 impl StagedRecoveryFile<'_> {
     /// Read the file back and open it with `backup`, a fresh answer from the backup key: it must be a recovery file whose
-    /// code restores `main`.
+    /// code restores `main`. An answer that doesn't open it is `recovery_check`. Any other failure is the disk's doing, and says
+    /// nothing about the key.
     pub fn check(&self, backup: &Identity, main: &Identity, namespaces: &[Namespace]) -> Result<()> {
         let source = FileSource::written(self.0.files(), self.0.file())?;
-        let contents = format::open_head(&source, namespaces, &mut |_| Ok(backup)).and_then(|opened| {
+        let contents = || {
+            self.0.checkpoint("read back")?;
+            let opened = format::open_head(&source, namespaces, &mut |_| Ok(backup))?;
             if !is_recovery_file(&opened) {
                 return Err(damaged());
             }
             read(&source, &opened, namespaces, &CancelFlag::new())
-        });
-        match contents {
+        };
+        match contents() {
             Ok(held) if bool::from(held.identity.master_prk().ct_eq(main.master_prk())) => Ok(()),
             Ok(_) => Err(Error::new("recovery_check", "the file holds another passkey's code")),
-            Err(e) => Err(Error::new("recovery_check", format!("the backup key's answer doesn't open the file just written ({})", e.code))),
+            Err(e) if is_another_key(&e) => {
+                Err(Error::new("recovery_check", format!("the backup key's answer doesn't open the file just written ({})", e.code)))
+            }
+            Err(e) if e.code == "read_failed" => Err(e),
+            Err(_) => Err(Error::new("write_failed", "the disk didn't keep it as it was written")),
         }
     }
 

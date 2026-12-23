@@ -72,18 +72,17 @@ pub fn output_name(name: &str, rules: NameRules) -> String {
     if s.starts_with('.') {
         s = format!("_{}", s.trim_start_matches('.'));
     }
-    if rules.windows {
-        s = s.trim_end_matches(ends_badly).to_owned();
-        if is_windows_device(&s) {
-            s.insert(0, '_');
-        }
-    }
+    let trim = |s: String| if rules.windows { s.trim_end_matches(ends_badly).to_owned() } else { s };
+    s = trim(s);
     if s.is_empty() || s == "_" {
         s = "filekey-output".to_owned();
     }
-    let s = fitting(&s, rules.longest.saturating_sub(25), rules);
-    // Cutting a name short can leave a space or a dot at its end again.
-    if rules.windows { s.trim_end_matches(ends_badly).to_owned() } else { s }
+    // Cutting a name short can leave a space or a dot at its end again, or a device's name: "CON" and 240 spaces before an "x".
+    s = trim(fitting(&s, rules.longest.saturating_sub(25), rules));
+    if rules.windows && is_windows_device(&s) {
+        s.insert(0, '_');
+    }
+    s
 }
 
 /// A locked file's name: "a.pdf.filekey", then "a (2).pdf.filekey". It shows in folders, so it has no direction
@@ -287,6 +286,8 @@ mod tests {
         // A cut that lands on a space or a dot.
         let cut = output_name(&format!("{} {}", "a".repeat(229), "b".repeat(100)), WINDOWS);
         assert_eq!(cut, "a".repeat(229));
+        // One that leaves a device's name.
+        assert_eq!(output_name(&format!("CON{}x", " ".repeat(240)), WINDOWS), "_CON");
     }
 
     #[test]

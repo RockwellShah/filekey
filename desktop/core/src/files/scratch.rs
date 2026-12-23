@@ -147,6 +147,10 @@ impl<'a> Staged<'a> {
         self.files
     }
 
+    pub fn checkpoint(&self, name: &str) -> Result<()> {
+        self.files.checkpoint(name, &self.dest.path)
+    }
+
     /// The rules for names where it's going.
     pub fn rules(&self) -> NameRules {
         self.dest.disk.names
@@ -160,11 +164,18 @@ impl<'a> Staged<'a> {
         Writer { file: self.file(), what: &self.dest.path, at: 0 }
     }
 
+    /// See what's been written onto the disk. One that couldn't write it all says so only the first time it's asked, so then
+    /// there's no trying again with this file.
+    pub fn sync(&self) -> Result<()> {
+        self.checkpoint("sync")?;
+        self.file().sync_all().map_err(|e| write_failure(&e, self.dest.path.display()))
+    }
+
     /// See the finished file onto the disk, give it the permissions `mode`, and then its first free name.
     pub fn publish(&mut self, mode: u32, cancel: &CancelFlag, name: &dyn Fn(u32) -> String) -> Result<PathBuf> {
         cancel.check()?;
         let (files, dest) = (self.files, self.dest);
-        self.file().sync_all().map_err(|e| write_failure(&e, dest.path.display()))?;
+        self.sync()?;
         files.set_mode(self.file(), &dest.disk, mode).map_err(|e| write_failure(&e, "can't set permissions"))?;
         let placed = match &self.temp {
             None => {
@@ -189,8 +200,13 @@ impl<'a> Staged<'a> {
         if placed.is_ok() {
             // It's the person's now, and Windows lets nobody else have what's open here.
             self.file = None;
-            if let Some(entry) = self.temp.take().and_then(|temp| temp.entry) {
-                entry.strike();
+            // It may still have its first name too, when a disk let it have both and then wouldn't let go of that one. The next
+            // launch does.
+            if let Some(temp) = self.temp.take()
+                && let Some(entry) = temp.entry
+                && dest.dir.look(&temp.name).is_err_and(|e| sys::is_gone(&e))
+            {
+                entry.strike(&dest.dir);
             }
         }
         placed
@@ -205,7 +221,7 @@ impl Drop for Staged<'_> {
         if let Some(entry) = temp.entry
             && removed.map_or_else(|e| sys::is_gone(&e), |()| true)
         {
-            entry.strike();
+            entry.strike(&self.dest.dir);
         }
     }
 }
@@ -297,7 +313,7 @@ impl Drop for ScratchFolder<'_> {
         let emptied = self.dir.take().is_none_or(|dir| empty_scratch_folder(&dir, self.dest.disk.local).unwrap_or(false));
         let gone = emptied && self.dest.dir.remove_dir(&self.name).map_or_else(|e| sys::is_gone(&e), |()| true);
         if gone && let Some(entry) = self.entry.take() {
-            entry.strike();
+            entry.strike(&self.dest.dir);
         }
     }
 }

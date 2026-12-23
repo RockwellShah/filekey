@@ -294,6 +294,11 @@ impl Dir {
         Ok(())
     }
 
+    /// Have what's called what in this folder really on its disk, as far as that does this for a folder.
+    pub fn sync_names(&self) {
+        let _ = self.sync_disk();
+    }
+
     /// Open `name` itself, and fail when it's a link. What's only kept in the cloud is a link of a kind too, to Windows, and
     /// opens as what it stands for.
     fn open_itself(&self, name: &OsStr, access: u32, options: u32, share: u32) -> io::Result<OwnedHandle> {
@@ -834,6 +839,8 @@ pub fn path_from_bytes(bytes: Vec<u8>) -> Option<PathBuf> {
 pub struct Disk {
     /// It's attached to this computer. A network disk's server has the last word on its files' times and on who may open them.
     pub local: bool,
+    /// An item has the same number there for good. On a FAT disk that says where its name is, which can move.
+    pub keeps_numbers: bool,
     /// It keeps Unix permissions, which no disk does here.
     pub keeps_modes: bool,
     pub names: NameRules,
@@ -865,6 +872,7 @@ impl Disk {
         let longest = usize::try_from(longest).ok().filter(|n| (1..=255).contains(n)).unwrap_or(255);
         Ok(Self {
             local,
+            keeps_numbers: !coarse,
             keeps_modes: false,
             names: NameRules { longest, ..NameRules::WINDOWS },
             grain: Duration::from_millis(if coarse { 2000 } else { 20 }),

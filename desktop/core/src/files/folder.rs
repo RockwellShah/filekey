@@ -31,8 +31,14 @@ pub(super) struct Item<'a> {
     pub stat: Stat,
     /// The folder it's in, and its name there. The top folder has neither.
     pub place: Option<(&'a Dir, &'a OsStr)>,
-    /// It's on a disk of this computer.
-    pub local: bool,
+    /// The disk it's on. One that nothing is known of is taken for a network disk.
+    pub disk: Option<Disk>,
+}
+
+impl Item<'_> {
+    fn is_local(&self) -> bool {
+        self.disk.is_some_and(|disk| disk.local)
+    }
 }
 
 pub(super) type Visit<'v> = &'v mut dyn FnMut(&Item) -> Result<()>;
@@ -100,7 +106,7 @@ impl<'a> Reader<'a> {
             return Ok(true);
         }
         // A server may have settled its times since, so there it's read again.
-        let Some((dir, name)) = item.place.filter(|_| !item.local) else { return Ok(false) };
+        let Some((dir, name)) = item.place.filter(|_| !item.is_local()) else { return Ok(false) };
         let reading = dir.read_file(name).map_err(|e| item_failure(&e, name, self.shown))?;
         self.reads_as(&reading.file, name, item.stat.size, read.sum)
     }
@@ -142,11 +148,11 @@ impl Files {
             seen: 0,
             offset: 0,
             directory: 0,
-            local: HashMap::new(),
+            disks: HashMap::new(),
         };
         let path = [name, b"/"].concat();
-        let local = walk.is_local(top.id.disk, root);
-        walk.add(&Item { zip_name: &path, stat: top, place: None, local })?;
+        walk.ask_disk(&top, root);
+        walk.add(&path, top, None)?;
         walk.inside(root, &path, None, 2)?;
         cancel.check()?;
         Ok(Summary { digest: walk.hash.finalize().into(), bytes: walk.bytes, items: walk.items })
@@ -204,7 +210,7 @@ impl Files {
         let failure = |e: io::Error| item_failure(&e, name, shown);
         let Reading { file, in_use } = dir.read_file(name).map_err(failure)?;
         let opened = sys::stat(&file).map_err(failure)?;
-        let trust = Trust { local: found.local, in_use };
+        let trust = Trust { local: found.is_local(), in_use };
         // (Nothing is read yet, so when its times don't tell there's nothing to compare, and nothing to mix up.)
         let same = trust.is_unchanged(&found.stat, &opened) != Some(false);
         if opened.kind != Kind::File || opened.id != found.stat.id || opened.mode != found.stat.mode || !same {
@@ -234,12 +240,13 @@ struct Walk<'a> {
     /// Where the zip's next entry starts, and how long its directory is so far, for its limits.
     offset: u64,
     directory: u64,
-    /// Whether each disk is this computer's own.
-    local: HashMap<u64, bool>,
+    /// The disks that the folders found so far are on.
+    disks: HashMap<u64, Disk>,
 }
 
 impl Walk<'_> {
-    fn add(&mut self, item: &Item) -> Result<()> {
+    fn add(&mut self, zip_name: &[u8], stat: Stat, place: Option<(&Dir, &OsStr)>) -> Result<()> {
+        let item = Item { zip_name, stat, place, disk: self.disks.get(&stat.id.disk).copied() };
         let st = &item.stat;
         let size = if st.kind == Kind::Folder { 0 } else { st.size };
         let sizes = zip::entry_sizes(item.zip_name.len(), size, self.offset);
@@ -254,22 +261,29 @@ impl Walk<'_> {
         // Not a folder's size: that's the disk's own affair, and NTFS-3G says another one once it has read it again.
         self.hash.update(u64::from(st.mode).to_le_bytes());
         self.hash.update(size.to_le_bytes());
-        // A server may still settle these times, and may number an item anew whenever it's asked.
-        if item.local {
+        // A server may still settle these times.
+        if item.is_local() {
             self.hash.update(st.modified.seconds.to_le_bytes());
             self.hash.update(st.modified.nanos.to_le_bytes());
+        }
+        // Elsewhere an item may have another number whenever it's asked for.
+        if item.disk.is_some_and(|disk| disk.keeps_numbers) {
             self.hash.update(st.id.disk.to_le_bytes());
             self.hash.update(st.id.item.to_le_bytes());
         }
         if st.kind == Kind::File {
             self.bytes += size;
         }
-        (self.visit)(item)
+        (self.visit)(&item)
     }
 
-    fn is_local(&mut self, disk: u64, dir: &Dir) -> bool {
-        let files = self.files;
-        *self.local.entry(disk).or_insert_with(|| files.disk(dir).is_ok_and(|disk: Disk| disk.local))
+    /// Learn about the disk that the open folder `dir` is on, unless it's known already.
+    fn ask_disk(&mut self, stat: &Stat, dir: &Dir) {
+        if !self.disks.contains_key(&stat.id.disk)
+            && let Ok(disk) = self.files.disk(dir)
+        {
+            self.disks.insert(stat.id.disk, disk);
+        }
     }
 
     /// Everything in the folder `dir`, called `prefix` in the zip and `leaf` in the folder it's in. `parts`: how many parts
@@ -313,16 +327,18 @@ impl Walk<'_> {
             if self.check && st.kind != Kind::Link {
                 dir.may_read(name, st.kind == Kind::Folder).map_err(failure)?;
             }
-            let item = Item { zip_name: &path, stat: st, place: Some((dir, name)), local: self.is_local(st.id.disk, dir) };
+            let place = Some((dir, name));
             if st.kind == Kind::Folder {
                 let inner = dir.dir(name).map_err(failure)?;
                 if inner.stat().map_err(failure)?.id != st.id {
                     return Err(changed(shown));
                 }
-                self.add(&item)?;
+                // Another disk can be mounted here, and only what's in it is on that.
+                self.ask_disk(&st, &inner);
+                self.add(&path, st, place)?;
                 self.inside(&inner, &path, Some(name), parts + 1)?;
             } else {
-                self.add(&item)?;
+                self.add(&path, st, place)?;
             }
         }
         Ok(())

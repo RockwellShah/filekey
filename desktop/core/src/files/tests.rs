@@ -2,6 +2,7 @@
 //! folder on another disk to try that one.
 
 use super::*;
+use crate::bytes::MemorySource;
 use crate::format::encrypt_for;
 use std::collections::BTreeMap;
 use std::fs;
@@ -129,6 +130,9 @@ fn disk_of(dir: &Temp) -> Disk {
     Files::new(None).disk(sys::Dir::open(&dir.0).unwrap()).unwrap()
 }
 
+/// A FAT disk on Linux, say.
+const NEW_NUMBERS: &str = "a disk that numbers its items anew";
+
 /// The ways a disk can be, by what the tests take away from this one.
 fn disks() -> Vec<(&'static str, Switches)> {
     let named = || Switches { no_unnamed_files: true, ..Switches::default() };
@@ -137,6 +141,7 @@ fn disks() -> Vec<(&'static str, Switches)> {
         ("no unnamed files", named()),
         ("no exclusive rename", Switches { no_exclusive_rename: true, ..named() }),
         ("neither that nor links", Switches { no_exclusive_rename: true, no_links: true, ..named() }),
+        (NEW_NUMBERS, Switches { loses_numbers: true, no_exclusive_rename: true, no_links: true, ..named() }),
         ("a network disk", Switches { network: true, ..named() }),
         (
             "a network disk that has none of it",
@@ -223,6 +228,9 @@ fn a_file_locks_and_unlocks() {
         assert_eq!(message(files.preflight_unlock(&file, &site())), "Notes.txt isn't a FileKey file");
         assert_eq!(code(files.trial_open(&locked, &site(), &alice())), "ok");
         assert_eq!(code(files.trial_open(&locked, &site(), &bob())), "auth_failed");
+        let opens = |name, who: Identity| files.opens(&dir.at(name), &site(), &who);
+        assert_eq!((opens("Notes.txt.filekey", alice()), opens("Notes.txt.filekey", bob())), (Some(true), Some(false)), "{disk}");
+        assert_eq!((opens("gone.txt.filekey", alice()), opens("Notes.txt", alice())), (None, None), "{disk}");
         assert_eq!(message(lock(&files, &locked)), "Notes.txt.filekey is already encrypted");
         assert_eq!(dir.names(), before, "{disk}");
         assert!(ledger.names().is_empty(), "{disk}");
@@ -737,6 +745,47 @@ fn a_folder_that_changes_meanwhile_isnt_locked() {
     }
 }
 
+#[test]
+fn an_item_with_another_number_is_another_only_where_they_last() {
+    let dir = Temp::new("numbers");
+    if !sets_times(&dir) || !disk_of(&dir).keeps_numbers || cfg!(windows) {
+        return; // Windows moves nothing that's open
+    }
+    for (loses_numbers, wanted) in [(false, "source_changed"), (true, "ok")] {
+        let dir = Temp::new("numbers");
+        dir.write("Fo/big.bin", vec![7; 3_000_000]);
+        let time = sys::Time { seconds: 1_000_000_000, nanos: 0 };
+        for path in [dir.at("Fo/sub"), dir.at("other")] {
+            fs::create_dir(&path).unwrap();
+            sys::set_modified(sys::Dir::open_to_list(&path).unwrap(), time).unwrap();
+        }
+        let top = sys::look_path(&dir.at("Fo")).unwrap().modified;
+        let locked = lock_while(Switches { loses_numbers, ..Switches::default() }, &dir.at("Fo"), Stage::Zipping, &|| {
+            fs::rename(dir.at("Fo/sub"), dir.at("was")).unwrap();
+            fs::rename(dir.at("other"), dir.at("Fo/sub")).unwrap();
+            sys::set_modified(sys::Dir::open_to_list(&dir.at("Fo")).unwrap(), top).unwrap();
+        });
+        assert_eq!(code(locked), wanted);
+    }
+}
+
+/// Another disk that's mounted in a folder is gone by as what it is. `FILEKEY_TEST_MOUNTS` is a folder that has some.
+#[test]
+fn a_disk_in_a_folder_is_asked_itself() {
+    let Some(folder) = std::env::var_os("FILEKEY_TEST_MOUNTS").map(PathBuf::from) else { return };
+    let (files, root) = (Files::new(None), sys::Dir::open_to_list(&folder).unwrap());
+    let mut kinds = HashSet::new();
+    let walked = files.walk(&folder, &root, &CancelFlag::new(), false, &mut |item| {
+        let Some((dir, name)) = item.place else { return Ok(()) };
+        let on = if item.stat.kind == Kind::Folder { files.disk(dir.dir(name).unwrap()) } else { files.disk(dir) };
+        let shown = String::from_utf8_lossy(item.zip_name);
+        assert_eq!(item.disk.map(|disk| (disk.local, disk.keeps_numbers)), on.ok().map(|on| (on.local, on.keeps_numbers)), "{shown}");
+        kinds.insert(item.disk.map(|disk| disk.local));
+        Ok(())
+    });
+    assert!(walked.is_ok() && kinds == [Some(true), Some(false)].into(), "{:?} {kinds:?}", walked.err());
+}
+
 /// Wine loses track of which disk something open is on once a folder on its path is renamed (Windows lets none be), and gives
 /// the wrong path for an item that's opened by its number.
 fn loses_what_moves() -> bool {
@@ -1091,6 +1140,70 @@ fn a_leftover_is_found_where_its_folder_went() {
     }
 }
 
+/// The record as it is once the disk has given every item in it another number.
+fn renumber(ledger: &Temp) {
+    for name in ledger.names() {
+        let text = fs::read_to_string(ledger.at(&name)).unwrap();
+        let [version, kind, number, rest] = text.splitn(4, ' ').collect::<Vec<_>>()[..] else { panic!("{text}") };
+        ledger.write(&name, format!("{version} {kind} {number}1 {rest}"));
+    }
+}
+
+#[test]
+fn a_leftover_goes_from_a_disk_that_numbers_its_items_anew() {
+    let (dir, ledger) = (Temp::new("renumbered"), Temp::ledger());
+    let file = dir.write("a.txt", vec![1u8; 300_000]);
+    fill(&dir, "Fo");
+    let locked = lock(&Files::new(None), &dir.at("Fo")).unwrap();
+    let before = dir.names();
+    for (item, moment) in [(&file, "publish"), (&locked, "unpack")] {
+        crash_in(&ledger, item, moment, NEW_NUMBERS);
+        let left = leftovers(&dir).len();
+        renumber(&ledger);
+        let files = Files::with_switches(Some(ledger.0.clone()), Switches { loses_numbers: true, ..Switches::default() });
+        let swept = files.sweep();
+        assert_eq!((swept.removed, swept.refused, swept.kept), (left, 0, 0), "{moment}: {swept}");
+        assert_eq!((dir.names(), ledger.names().len()), (before.clone(), 0), "{moment}");
+    }
+}
+
+/// `tests/disks.sh` has this pull out a real one, with a command that connects it again.
+#[test]
+#[ignore = "disconnects a disk"]
+fn a_leftover_goes_once_its_disk_is_connected_again() {
+    let connect_again = std::env::var("FILEKEY_TEST_RECONNECT").unwrap();
+    let (dir, ledger) = (Temp::new("reconnected"), Temp::ledger());
+    fill(&dir, "Fo");
+    let locked = lock(&Files::new(None), &dir.at("Fo")).unwrap();
+    let before = dir.names();
+    crash_in(&ledger, &locked, "unpack", "no unnamed files");
+    assert!(!leftovers(&dir).is_empty());
+    assert!(std::process::Command::new("sh").args(["-c", &connect_again]).status().unwrap().success());
+    // Others are looked at first, so numbers that are given out one after another are others now.
+    assert!(!tree(&dir.at("Fo")).is_empty());
+    let swept = Files::new(Some(ledger.0.clone())).sweep();
+    assert_eq!((dir.names(), ledger.names().len()), (before, 0), "{swept}");
+}
+
+#[test]
+fn a_first_name_that_wouldnt_go_goes_at_the_next_launch() {
+    if !sys::MAKES_LINKS {
+        return; // a temp file is renamed there
+    }
+    let (dir, ledger) = (Temp::new("two-names"), Temp::ledger());
+    let file = dir.write("a.txt", "a");
+    let stubborn = Switches { no_unnamed_files: true, no_exclusive_rename: true, keeps_first_names: true, ..Switches::default() };
+    let files = Files::with_switches(Some(ledger.0.clone()), stubborn);
+    let locked = lock(&files, &file).unwrap();
+    if leftovers(&dir).is_empty() {
+        return; // this disk has no links
+    }
+    assert_eq!(ledger.names().len(), 1);
+    assert_eq!(files.sweep(), Sweep { removed: 1, ..Sweep::default() });
+    assert_eq!((dir.names(), ledger.names().len()), (names_of(["a.txt", "a.txt.filekey"]), 0));
+    assert_eq!(fs::read(unlock(&files, &locked).unwrap().output).unwrap(), b"a");
+}
+
 #[test]
 fn a_leftover_that_went_already_is_let_go_of() {
     let disk = "a network disk";
@@ -1129,7 +1242,7 @@ fn a_leftover_that_isnt_filekeys_any_more_is_left_alone() {
     let swept = files(disk).sweep();
     assert_eq!((swept.refused, swept.kept, names(&left)), (1, 0, vec!["notes.txt".to_owned()]), "{swept}");
     fs::remove_dir_all(&left).unwrap();
-    if !disk_of(&dir).local {
+    if !disk_of(&dir).keeps_numbers {
         return;
     }
     // On this computer's own disk, another item with its name isn't it.
@@ -1155,13 +1268,49 @@ fn work_under_way_is_left_alone() {
     let locked = files.lock(&file, &alice(), &mut Job { cancel: &CancelFlag::new(), progress: &mut progress });
     assert!(locked.is_ok() && swept.len() > 2);
     assert!(swept.iter().all(|s| *s == Sweep { live: 1, ..Sweep::default() }), "{swept:?}");
-    // What nobody can read is let go of, once it isn't new.
-    fs::write(ledger.at("junk"), "junk").unwrap();
+    // An entry that makes no sense is let go of, once it isn't new. What isn't an entry stays.
+    let damaged = "0123456789abcdef0123456789abcdef";
+    for (name, bytes) in [(damaged, &b"\xFFjunk"[..]), ("notes.txt", b"junk"), (&damaged[1..], b"junk")] {
+        ledger.write(name, bytes);
+    }
     assert_eq!(files.sweep(), Sweep { live: 1, ..Sweep::default() });
-    set_modified(&ledger.at("junk"), SystemTime::now() - Duration::from_secs(120));
+    for name in ledger.names() {
+        set_modified(&ledger.at(&name), SystemTime::now() - Duration::from_secs(120));
+    }
     // A disk that a program shows (FUSE) lets go of a lock a moment after its file is closed.
     let settled = (0..100).map(|_| files.sweep()).inspect(|_| std::thread::sleep(Duration::from_millis(10))).find(|s| s.live == 0);
     assert_eq!(settled, Some(Sweep { refused: 1, ..Sweep::default() }));
+    assert_eq!(ledger.names(), [&damaged[1..], "notes.txt"]);
+}
+
+#[test]
+fn work_that_starts_while_another_copy_looks_is_left_alone() {
+    let (dir, ledger) = (Temp::new("looked-at"), Temp::ledger());
+    let (files, other) = (Files::new(Some(ledger.0.clone())), Files::new(Some(ledger.0.clone())));
+    let folder = sys::Dir::open(&dir.0).unwrap();
+    let done = CancelFlag::new();
+    std::thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| {
+                while !done.is_cancelled() {
+                    other.sweep();
+                }
+            });
+        }
+        let ended = std::time::Instant::now() + Duration::from_secs(1);
+        let mut taken = 0;
+        while std::time::Instant::now() < ended {
+            let name = scratch::scratch_name().unwrap();
+            let made = sys::stat(folder.new_file(&name).unwrap()).unwrap();
+            let entry = files.record(&dir.0.join(&name), &made, sys::disk_identity(&folder)).unwrap().unwrap();
+            std::thread::sleep(Duration::from_micros(200));
+            taken += u32::from(folder.remove_file(&name).is_err());
+            entry.strike(&folder);
+        }
+        done.cancel();
+        assert_eq!(taken, 0);
+    });
+    assert!(ledger.names().is_empty());
 }
 
 #[test]
@@ -1740,6 +1889,57 @@ fn a_recovery_file_is_checked_before_its_named() {
     assert_eq!(dir.names().iter().filter(|name| !super::scratch::is_scratch_name(name.as_ref())).count(), 2);
     // One that couldn't have its name can be tried again.
     assert_eq!(name(&staged.publish(&CancelFlag::new()).unwrap()), "FileKey recovery code (3).txt.filekey");
+}
+
+/// Files that fail this way at a moment, once.
+fn failing_at(moment: &'static str, code: &'static str) -> Files {
+    let failed = AtomicBool::new(false);
+    let check =
+        move |at: &str, _: &Path| if at == moment && !failed.swap(true, Ordering::Relaxed) { Err(Error::bare(code)) } else { Ok(()) };
+    Files::with_switches(None, Switches { checkpoint: Some(Box::new(check)), ..Switches::default() })
+}
+
+#[test]
+fn a_recovery_file_the_disk_couldnt_write_is_never_named() {
+    let dir = Temp::new("unwritten");
+    let (main, backup) = (alice(), bob());
+    // A disk says so once, and then no more of the same file.
+    let files = failing_at("sync", "write_failed");
+    let Ok(folder) = files.recovery_folder(&dir.0) else { return };
+    assert_eq!(code(folder.stage(&main, &backup).map(drop)), "write_failed");
+    assert!(dir.names().is_empty());
+    let mut staged = folder.stage(&main, &backup).unwrap();
+    assert_eq!(code(staged.check(&backup, &main, &site())), "ok");
+    assert_eq!(name(&staged.publish(&CancelFlag::new()).unwrap()), "FileKey recovery code.txt.filekey");
+}
+
+#[test]
+fn a_disk_that_cant_read_a_recovery_file_is_said_as_that() {
+    let (dir, main, backup) = (Temp::new("unreadable"), alice(), bob());
+    let files = failing_at("read back", "read_failed");
+    if let Ok(folder) = files.recovery_folder(&dir.0) {
+        let staged = folder.stage(&main, &backup).unwrap();
+        assert_eq!(code(staged.check(&backup, &main, &site())), "read_failed");
+        assert_eq!(code(staged.check(&backup, &main, &site())), "ok");
+    }
+    // Its start can be read, and the rest can't.
+    struct Bad(Vec<u8>, u64);
+    impl ByteSource for Bad {
+        fn size(&self) -> u64 {
+            self.0.len() as u64
+        }
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<usize> {
+            if offset + buf.len() as u64 > self.1 { Err(Error::bare("read_failed")) } else { MemorySource(&self.0).read_at(offset, buf) }
+        }
+    }
+    let bytes = recovery_file_bytes(&main, &backup).unwrap();
+    let all = bytes.len() as u64;
+    let mut source = Bad(bytes, all);
+    let opened = format::open_head(&source, &site(), &mut |_| Ok(&backup)).unwrap();
+    let read = |source: &Bad| code(recovery_file::read(source, &opened, &site(), &CancelFlag::new()));
+    assert_eq!(read(&source), "ok");
+    source.1 = all - 1;
+    assert_eq!(read(&source), "read_failed");
 }
 
 #[test]

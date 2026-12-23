@@ -3,7 +3,7 @@
 use super::{CancelFlag, Files, display, open_failure};
 use crate::bytes::ByteSource;
 use crate::error::{Error, Result, os_message};
-use crate::sys::{self, Dir, Kind, Stat, Time};
+use crate::sys::{self, Dir, Disk, Kind, Stat, Time};
 use std::cell::RefCell;
 use std::ffi::OsStr;
 use std::fs::File;
@@ -183,22 +183,29 @@ impl Files {
         if !times.into_iter().any(recent) {
             return Ok(());
         }
-        self.disk(item).map_or(Ok(()), |disk| wait_until_later(&times, disk.grain, cancel))
+        // Some ext disks, small or old ones, keep whole seconds only. Just the times on them say so.
+        let whole = stat.changed.nanos == 0;
+        let grain = |disk: Disk| if whole { disk.grain.max(Duration::from_secs(1)) } else { disk.grain };
+        self.disk(item).map_or(Ok(()), |disk| wait_until_later(&times, grain(disk), cancel))
     }
 }
 
 fn wait_until_later(times: &[f64], grain: Duration, cancel: &CancelFlag) -> Result<()> {
-    let grain = grain.as_secs_f64();
-    // A moment more than the disk needs, as clocks aren't exact either.
-    let spare = grain.min(0.1);
-    let now = Time::now().as_seconds();
-    let newest = times.iter().copied().filter(|t| *t > now - grain - spare && *t < now + grain).fold(f64::MIN, f64::max);
-    let until = (newest / grain).floor() * grain + grain + spare;
+    let until = later(times, grain, Time::now().as_seconds());
     while Time::now().as_seconds() < until {
         cancel.check()?;
         std::thread::sleep(Duration::from_millis(5));
     }
     Ok(())
+}
+
+/// From when on a change gets another time than these, on a disk that keeps times as coarsely as `grain`.
+fn later(times: &[f64], grain: Duration, now: f64) -> f64 {
+    let grain = grain.as_secs_f64();
+    // A moment more than the disk needs, as clocks aren't exact either.
+    let spare = grain.min(0.1);
+    let newest = times.iter().copied().filter(|t| *t > now - grain - spare && *t < now + grain).fold(f64::MIN, f64::max);
+    (newest / grain).floor() * grain + grain + spare
 }
 
 #[cfg(test)]
@@ -207,21 +214,34 @@ mod tests {
 
     #[test]
     fn a_moment_is_waited_out_as_coarsely_as_the_disk_keeps_it() {
-        let wait = |times: &[f64], grain: u64| {
-            let from = std::time::Instant::now();
-            wait_until_later(times, Duration::from_millis(grain), &CancelFlag::new()).unwrap();
-            from.elapsed().as_secs_f64()
-        };
+        let now = 1_000.5;
+        for (times, grain, wait) in [
+            (vec![now - 10.0, now - 60.0], 2_000, 0.0),
+            (vec![now + 100.0], 2_000, 0.0), // a clock that's off can't be waited out
+            (vec![now + 100.0, now - 0.3, now], 1_000, 0.6),
+            (vec![now - 0.7], 1_000, 0.0),
+            (vec![now - 0.7], 2_000, 0.0),
+            (vec![now], 2_000, 1.6),
+            (vec![now + 0.003], 10, 0.02),
+        ] {
+            let until = later(&times, Duration::from_millis(grain), now);
+            assert!(((until - now).max(0.0) - wait).abs() < 1e-6, "{times:?} {grain}: {until}");
+        }
         let now = Time::now().as_seconds();
-        assert!(wait(&[now - 10.0, now - 60.0], 2000) < 0.01);
-        assert!(wait(&[now + 100.0], 2000) < 0.01, "a clock that's off can't be waited out");
-        let now = Time::now().as_seconds();
-        let waited = wait(&[now + 100.0, now], 1000);
-        assert!(waited > 0.09 && waited < 1.3, "{waited}");
-        assert!(Time::now().as_seconds() >= now.floor() + 1.1);
-        let now = Time::now().as_seconds();
-        assert!(wait(&[now], 10) < 0.05);
-        assert!(Time::now().as_seconds() > now + 0.01);
+        wait_until_later(&[now], Duration::from_millis(100), &CancelFlag::new()).unwrap();
+        assert!(Time::now().as_seconds() > now + 0.1);
+    }
+
+    #[test]
+    fn a_disk_that_keeps_whole_seconds_is_noticed() {
+        let path = std::env::temp_dir().join(format!("filekey-test-{}-seconds", std::process::id()));
+        let file = File::create(&path).unwrap();
+        let mut stat = sys::stat(&file).unwrap();
+        let now = Time { nanos: 0, ..Time::now() };
+        (stat.modified, stat.changed) = (now, now);
+        Files::new(None).wait_out_coarse_times(&file, &stat, &CancelFlag::new()).unwrap();
+        assert!(Time::now().as_seconds() > now.as_seconds() + 1.0);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
