@@ -101,12 +101,45 @@ final class Job {
         self.keySource = keySource
     }
 
-    /// Tell macOS that the person's work is under way, until the activity it gives back is ended: a Mac left alone then
-    /// doesn't go to sleep in the middle of it (which would stop the work, with nothing saved), and FileKey isn't slowed
-    /// down while its windows are out of sight (App Nap). The screen can still go dark and lock. Anyone on this Mac can
-    /// read the reason (`pmset -g assertions`), so it names no file.
-    func keepAwake() -> NSObjectProtocol {
-        ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: mode == .lock ? "Encrypting files" : "Decrypting files")
+    private var activity: NSObjectProtocol?
+
+    /// Tell macOS that the person's work is under way, until `letSleep`: a Mac left alone then doesn't go to sleep in
+    /// the middle of it (which would stop the work, with nothing saved), and FileKey isn't slowed down while its windows
+    /// are out of sight (App Nap). The screen can still go dark and lock. Anyone on this Mac can read the reason
+    /// (`pmset -g assertions`), so it names no file.
+    func keepAwake() {
+        guard activity == nil else { return }
+        activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: mode == .lock ? "Encrypting files" : "Decrypting files")
+    }
+
+    /// The work is over, or it has been stopped: stopped work can hang on for as long as a disk that went away does
+    /// (a server that no longer answers), and that's no reason to keep the Mac awake.
+    func letSleep() {
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
+    }
+}
+
+/// A line the progress window reports. `keep` marks the lines that name no file (what sleep or a screen lock stopped,
+/// say), which a screen lock doesn't clear.
+struct ReportLine {
+    let text: String
+    var keep = false
+    /// The same without the file's name, for when a screen lock clears the line while its request (`job`) goes on. How
+    /// the rest of that request goes may need no word, so nothing else would say that this file is one that didn't.
+    var nameless: String?
+    weak var job: Job?
+    /// It's that way whatever became of its request: a file saved although its work was stopped, where all that's left
+    /// otherwise is the note that the work was stopped.
+    var lasting = false
+
+    /// What a screen lock leaves of it, if anything, which names no file. `goesOn` says whether a request goes on past
+    /// the lock.
+    @MainActor
+    func afterLock(goesOn: (Job) -> Bool) -> ReportLine? {
+        if keep { return self }
+        guard let nameless, lasting || job.map(goesOn) == true else { return nil }
+        return ReportLine(text: nameless, keep: true)
     }
 }
 
@@ -284,12 +317,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var testIconSymbol = "none"
     #endif
 
-    /// A line the progress window reports. `keep` marks the lines that name no file (what sleep or a screen
-    /// lock stopped), which a screen lock doesn't clear.
-    private struct ReportLine {
-        let text: String
-        let keep: Bool
-    }
     /// What the progress window reports until the person has seen it (OK, or its close button): things that
     /// didn't happen.
     private var report: [ReportLine] = []
@@ -388,8 +415,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.chooser = nil
                 open.panel.cancel(nil)
             }
+            // Sleep, a screen lock and quitting stop everything right after this, and say what they stopped: they end
+            // these requests too then.
+            let endsAll = !["done", "cancel", "close", "another"].contains(how)
             for job in self.jobs.values where job.preset != nil && job.presetSession == closedSession && job.state != .working {
-                job.cancel.cancel()
+                if !endsAll { job.cancel.cancel() }
                 job.preset = nil
             }
         }
@@ -827,9 +857,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// code, files still being checked), while work that has its key goes on: a big job is mostly left alone, and a Mac
     /// left alone locks its screen. A screen lock first clears what FileKey has shown since it started, the Logs window
     /// and the progress window's report, since both name files. It keeps the notes about what sleep or an earlier lock
-    /// stopped, which name none (a lid closed in the middle of a job sleeps first, then locks), and then says what this
-    /// lock stopped, if anything. `test` marks the stand-ins test builds use for the system's notices, in the log event
-    /// only.
+    /// stopped, which name none (a lid closed in the middle of a job sleeps first, then locks), and, without the names,
+    /// what already didn't happen in work that goes on (`ReportLine.afterLock`), and then says what this lock stopped,
+    /// if anything. `test` marks the stand-ins test builds use for the system's notices, in the log event only.
     private func systemStop(_ reason: StopReason, test: Bool) {
         // A recovery code on screen or on the clipboard goes first, as an unattended Mac's would.
         let by = "\(test ? "test-" : "")\(reason.rawValue)"
@@ -839,9 +869,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             screenLocks += 1
             for job in jobs.values { job.nameless = true }
             logs.clear()
-            report = report.filter(\.keep)
+            var left: [ReportLine] = [], stillUnseen: [String] = []
+            for line in report {
+                guard let stays = line.afterLock(goesOn: { jobs[ObjectIdentifier($0)] === $0 && $0.state == .working && !$0.cancel.isCancelled })
+                else { continue }
+                left.append(stays)
+                if unseen.contains(line.text) { stillUnseen.append(stays.text) }
+            }
+            report = left
+            unseen = stillUnseen
             for line in report { say(line.text) }
-            unseen = unseen.filter { line in report.contains { $0.text == line } }
             if unseen.isEmpty {
                 unseenBatch += 1
                 NSApp.dockTile.badgeLabel = nil
@@ -882,12 +919,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if job.keySource == .recoveryCode { waitingForCode += 1 } else { waiting += 1 }
             }
             job.cancel.cancel()
+            job.letSleep()
         }
         let stopped = FileKeyError("cancelled", "Stopped")
         if let step = keyStep, step.ended == nil { step.ended = stopped }
         passkey.cancel(stopped) // also closes a Check Passkey Match sheet
         endKeySession("stop")
         dropKeyLine()
+        // Its file's name goes from the progress window now: letting go of a security key can take a few seconds more.
+        if keyRequest != nil { showKeyRequest() }
         let by = "\(test ? "test-" : "")\(reason.rawValue)"
         recoveryEntry.cancel(stopped, by: by)
         var lines: [String] = []
@@ -1709,10 +1749,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The passkey sheet that saves a new passkey, from the setup window, or in test builds a stand-in for it: a
     /// plain sheet, an optional pause (FKTestCreateDelayMs, or FKTestKeyHold until key-release), then the answer
-    /// FKTestCreateResult names (ok, cancel, no-prf or fail). Its answer counts only if nothing ended the step
-    /// meanwhile, but a passkey it saved is FileKey's to lock with either way. `name` is what passkey pickers will
-    /// call it; `number` is the number in the usual name, noted as soon as the save succeeds (even if a stop comes
-    /// after, or the passkey can't make FileKey's key), so the next passkey's name never repeats it.
+    /// FKTestCreateResult names (ok, cancel, no-prf, fail, or late: saved, though a stop came first). Its answer counts
+    /// only if nothing ended the step meanwhile, but a passkey it saved is FileKey's to lock with either way. `name` is
+    /// what passkey pickers will call it; `number` is the number in the usual name, noted as soon as the save succeeds
+    /// (even if a stop comes after, or the passkey can't make FileKey's key), so the next passkey's name never repeats
+    /// it.
     private func register(_ step: KeyStep, generation gen: Int, name: String, number: Int) async throws -> CreatedPasskey {
         passkey.anchor = setupWindow.window
         var made: CreatedPasskey
@@ -1725,12 +1766,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let pause = TimeInterval(max(0, UserDefaults.standard.integer(forKey: "FKTestCreateDelayMs"))) / 1000
             let until = Date().addingTimeInterval(pause)
             let hold = UserDefaults.standard.bool(forKey: "FKTestKeyHold")
-            while step.ended == nil, hold ? !testKeyReleased : Date() < until {
+            let answer = UserDefaults.standard.string(forKey: "FKTestCreateResult") ?? "ok", late = answer == "late"
+            while late || step.ended == nil, hold ? !testKeyReleased : Date() < until {
                 try? await Task.sleep(nanoseconds: 20_000_000)
             }
-            if let e = step.ended { throw e }
-            guard gen == generation else { throw FileKeyError("cancelled", "Stopped") }
-            switch UserDefaults.standard.string(forKey: "FKTestCreateResult") ?? "ok" {
+            if !late {
+                if let e = step.ended { throw e }
+                guard gen == generation else { throw FileKeyError("cancelled", "Stopped") }
+            }
+            switch answer {
             case "cancel": throw FileKeyError("cancelled", "Cancelled (test hook)")
             case "fail": throw FileKeyError("failed", "The test stand-in failed")
             case let result:
@@ -1754,6 +1798,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if made.via == "security key" { savedOnSecurityKey.insert(made.credentialID) }
         if made.via == "phone or tablet (QR)" || made.via == "security key" { markPasskeyElsewhere() }
         say("Created a passkey, via \(made.via).")
+        // Sleep or a screen lock closed the setup window while it was being saved (`stopAll`), so nothing has said yet
+        // what losing it means.
+        if gen != generation, lastStop == .sleep || lastStop == .screen {
+            say(Self.newPasskeyNote)
+            reportLines([Self.newPasskeyNote], keep: true)
+        }
         if let e = step.ended { throw e }
         guard gen == generation else { throw FileKeyError("cancelled", "Stopped") }
         return made
@@ -1997,6 +2047,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// while, and the window holds no key until the code is whole.
     private func obtainRecoveryKey(for urls: [URL], job: Job, generation gen: Int) async throws -> RequestKey {
         if let preset = job.preset {
+            // It has its code already: FileKey is checking the files again, against that.
+            job.state = .checking
+            refreshBusy()
             return try await presetRecoveryKey(preset, for: urls, session: job.presetSession, cancel: job.cancel, generation: gen)
         }
         do {
@@ -2086,8 +2139,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             closeProgressWindowIfDone()
             return
         }
-        progressWindow.setTitle(keyTitle)
-        progressWindow.showRequest(Wording.requestLine(what, waiting: keyLine.count, needsContinue: waitingForContinue != nil))
+        let over = keyStep?.ended != nil
+        progressWindow.setTitle(over ? nil : keyTitle)
+        progressWindow.showRequest(over ? nil : Wording.requestLine(what, waiting: keyLine.count, needsContinue: waitingForContinue != nil))
     }
 
     // MARK: The progress window
@@ -2120,8 +2174,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// lines would show (a moment later, for `present` and `afterSheet`), its Dock icon gets a badge until it
     /// comes forward.
     private func reportLines(_ lines: [String], keep: Bool = false, present: Bool = false, afterSheet: Bool = false) {
+        reportLines(lines.map { ReportLine(text: $0, keep: keep) }, present: present, afterSheet: afterSheet)
+    }
+
+    private func reportLines(_ lines: [ReportLine], present: Bool = false, afterSheet: Bool = false) {
         guard !lines.isEmpty else { return }
-        report += lines.map { ReportLine(text: $0, keep: keep) }
+        report += lines
         progressWindow.showReport(report.map(\.text))
         refreshBusy()
         if !sheetUnderway {
@@ -2132,9 +2190,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         if present || afterSheet {
-            noteIfUnseenSoon(lines)
+            noteIfUnseenSoon(lines.map(\.text))
         } else {
-            for line in lines { noteIfUnseen(line) }
+            for line in lines { noteIfUnseen(line.text) }
         }
     }
 
@@ -2605,12 +2663,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Stopped meanwhile (Stop, sleep, a screen lock): nothing more is said about this request.
         guard current() else { return }
         var work: [URL] = []
-        var skipped: [String] = []
+        var skipped: [ReportLine] = []
         for (url, error) in checks {
             if let error {
                 let line = "Not \(mode == .lock ? "encrypted" : "decrypted"): \(sentence(refusal(error, url)))"
                 say(line)
-                skipped.append(line)
+                skipped.append(ReportLine(text: line, nameless: namelessFailure(error, mode), job: job))
                 event("skipped mode=\(mode.rawValue) \(errorTag(error))")
             } else {
                 work.append(url)
@@ -2643,8 +2701,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         //    so the key goes when the work ends.
         job.state = .working
         job.workingSince = Date()
-        let awake = job.keepAwake()
-        defer { ProcessInfo.processInfo.endActivity(awake) }
+        job.keepAwake()
+        defer { job.letSleep() }
         refreshBusy()
         // The progress window comes up only if the work is still going a second from now (refreshProgress).
         showProgressWhileWorking()
@@ -2730,37 +2788,39 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // that lands during the rename itself comes too late to stop it. The progress window says so,
                 // since whoever stopped it expects nothing.
                 let done = mode == .lock ? "Encrypted" : "Decrypted"
+                let anyway = "\(done) a file anyway, since it was almost done."
                 if mode == .lock, named { locked.append(FileOps.displayName(out)) }
                 if mode == .lock, job.firstLocked == nil { job.firstLocked = url.deletingLastPathComponent().appendingPathComponent(out) }
                 if named {
                     say("\(done) \(name) → \(FileOps.displayName(out)) (\(secs))\(flag.isCancelled ? " (finished anyway, since it was almost done)" : "")")
-                    if flag.isCancelled { reportLines(["\(done) \(name) anyway, since it was almost done."]) }
+                    if flag.isCancelled {
+                        reportLines([ReportLine(text: "\(done) \(name) anyway, since it was almost done.", nameless: anyway, lasting: true)])
+                    }
                 } else if flag.isCancelled {
-                    let line = "\(done) a file anyway, since it was almost done."
-                    say(line)
-                    reportLines([line], keep: true)
+                    say(anyway)
+                    reportLines([anyway], keep: true)
                 } else {
                     say("\(done) a file (\(secs))")
                 }
                 if let (held, reason) = outcome.zipReason {
-                    let line = named
-                        ? "“\(held)” came back as a zip because \(reason.message)."
-                        : "A folder came back as a zip because \(reason.message)."
+                    let nameless = "A folder came back as a zip because \(reason.message)."
+                    let line = named ? "“\(held)” came back as a zip because \(reason.message)." : nameless
                     say("  \(line)")
-                    reportLines([line], keep: !named)
+                    reportLines([ReportLine(text: line, keep: !named, nameless: nameless, job: job)])
                 }
                 if !quarantined {
+                    let nameless = "That file's disk can't mark it as downloaded, so macOS won't warn before it's opened."
                     if named {
                         say(outcome.isFolder
                             ? "  This disk can't mark the files in it as downloaded, so macOS won't warn before they're opened."
                             : "  This disk can't mark the file as downloaded, so macOS won't warn before it's opened.")
-                        reportLines([outcome.isFolder
+                        reportLines([ReportLine(text: outcome.isFolder
                             ? "Decrypted \(name), but its disk can't mark the files in it as downloaded, so macOS won't warn before they're opened."
-                            : "Decrypted \(name), but its disk can't mark it as downloaded, so macOS won't warn before it's opened."])
+                            : "Decrypted \(name), but its disk can't mark it as downloaded, so macOS won't warn before it's opened.",
+                            nameless: nameless, job: job)])
                     } else {
-                        let line = "That file's disk can't mark it as downloaded, so macOS won't warn before it's opened."
-                        say(line)
-                        reportLines([line], keep: true)
+                        say(nameless)
+                        reportLines([nameless], keep: true)
                     }
                 }
                 event("done mode=\(mode.rawValue)\(quarantined ? "" : " quarantine=no")\(outcome.isFolder ? " folder=yes" : "")"
@@ -2769,16 +2829,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if (error as? FileKeyError)?.code == "cancelled" {
                     event("stopped mode=\(mode.rawValue)")
                 } else {
-                    let line = named
-                        ? "Couldn't \(mode.verb) \(name): \(sentence(message(error, via: job.keyUsed ?? job.keySource)))"
-                        : "Couldn't \(mode.verb) a file (\(errorTag(error)))."
+                    let nameless = namelessFailure(error, mode)
+                    let line = named ? "Couldn't \(mode.verb) \(name): \(sentence(message(error, via: job.keyUsed ?? job.keySource)))" : nameless
                     say(line)
-                    reportLines([line], keep: !named)
+                    reportLines([ReportLine(text: line, keep: !named, nameless: nameless, job: job)])
                     event("failed mode=\(mode.rawValue) \(errorTag(error))")
                 }
             }
         }
     }
+
+    /// What's said of a file that didn't make it once the screen has locked: no name, and why only as the log has it.
+    private func namelessFailure(_ error: Error, _ mode: Mode) -> String { "Couldn't \(mode.verb) a file (\(errorTag(error)))." }
 
     private func finished(_ key: ObjectIdentifier) {
         if let job = jobs[key], job.progressShown { event("progress-hidden mode=\(job.mode.rawValue)") }
@@ -3056,6 +3118,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func obtainBackupKey(for urls: [URL], job: Job, mode: Mode, origin: Origin, generation gen: Int) async throws -> RequestKey {
         guard let file = job.recoveryFile else { throw FileKeyError("cancelled", "No recovery file") }
         let picked = try await obtainKey(for: urls, job: job, mode: mode, origin: origin, generation: gen, role: .backup)
+        // The passkey has answered: from here it's FileKey checking files again.
+        job.state = .checking
         let namespaces = [namespace]
         let flag = job.cancel
         let stopped = { () -> Error? in gen == self.generation && !flag.isCancelled ? nil : FileKeyError("cancelled", "Stopped") }
@@ -3366,6 +3430,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             mainCredential = a.credentialID
             notePasskeyVia(a.via)
             noteKeyPasskey(a)
+            markPasskeyReady()
         }
         guard let main else { throw FileKeyError("cancelled", "Cancelled") }
         say("Set Up a Backup Key: backing up passkey code \(main.fingerprint.display)\(file.map { ", which opens \(display($0))" } ?? "").")
