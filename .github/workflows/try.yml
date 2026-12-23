@@ -1,0 +1,35 @@
+# A trial of the package's test alone, with a package that's made already. It goes again.
+name: try
+
+on:
+  push:
+    paths: [".github/try/**", ".github/workflows/try.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: FileKey-for-Microsoft-Store
+          path: desktop/built
+          run-id: 51206656910
+          github-token: ${{ github.token }}
+      - run: |
+          Copy-Item ../.github/try/package.ps1, ../.github/try/Sample.txt.filekey tests/
+          ../.github/try/run.ps1
+        working-directory: desktop
