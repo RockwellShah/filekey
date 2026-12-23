@@ -15,6 +15,9 @@ export global Look {
     out property <brush> tint: Palette.accent-background.with-alpha(0.12);
     out property <brush> good: Palette.color-scheme == ColorScheme.dark ? #6CCB5F : #0F7B0F;
     out property <brush> bad: Palette.color-scheme == ColorScheme.dark ? #FF99A4 : #C42B1C;
+    /// How large text is that doesn't say it: what's on the buttons, above all. Without this, GNOME's own size is taken for those
+    /// alone, and they no longer go with the rest.
+    out property <length> size: 12px;
     /// The font for text in columns, which main sets: each system has its own.
     in property <string> mono: "monospace";
     /// The window only just came up.

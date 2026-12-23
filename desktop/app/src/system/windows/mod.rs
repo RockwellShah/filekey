@@ -14,7 +14,7 @@ pub use window::Said;
 
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use slint::{LogicalSize, PhysicalPosition, PhysicalSize};
+use slint::{LogicalSize, PhysicalPosition, PhysicalSize, SharedString};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -123,7 +123,9 @@ pub fn documents() -> Option<PathBuf> {
 }
 
 /// The font for text in columns.
-pub const MONOSPACE: &str = "Consolas";
+pub fn monospace() -> SharedString {
+    "Consolas".into()
+}
 
 /// The screen that the pointer is on: what the taskbar leaves of it, and how many of its pixels make one of FileKey's.
 fn screen() -> Option<(RECT, f32)> {

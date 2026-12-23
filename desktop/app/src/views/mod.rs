@@ -141,7 +141,7 @@ shown!(HomeWindow, LogsWindow, PanelWindow, ProgressWindow, RecoveryCodeWindow, 
 
 /// Get a new window ready: what the system has to be asked for once, and the font for text in columns.
 fn prepare<W: Shown>(window: &W) {
-    window.look().set_mono(system::MONOSPACE.into());
+    window.look().set_mono(system::monospace());
     listen(window, |_| ());
 }
 

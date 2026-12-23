@@ -11,9 +11,11 @@ pub use desktop::Desktop;
 pub use passkeys::Passkeys;
 
 use crate::errand::Errand;
+use slint::fontique_012::fontique::GenericFamily;
+use slint::fontique_012::shared_collection;
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use slint::{LogicalSize, PhysicalPosition, PhysicalSize};
+use slint::{LogicalSize, PhysicalPosition, PhysicalSize, SharedString};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -118,8 +120,12 @@ fn documents_in(text: &str, home: &Path) -> Option<PathBuf> {
     folder.is_absolute().then_some(folder)
 }
 
-/// The font for text in columns.
-pub const MONOSPACE: &str = "monospace";
+/// The font for text in columns: the one that the desktop has for it, by its own name, since Slint takes "monospace" for a font's name.
+pub fn monospace() -> SharedString {
+    let mut fonts = shared_collection();
+    let its = fonts.generic_families(GenericFamily::Monospace).next();
+    its.and_then(|font| fonts.family_name(font)).unwrap_or("monospace").into()
+}
 
 /// Where a window of this size goes to be in the middle of the screen in use. Desktops here place windows themselves.
 pub fn middle_of_screen(_width: f32, _height: f32) -> Option<PhysicalPosition> {

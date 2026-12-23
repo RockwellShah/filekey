@@ -27,7 +27,7 @@ filekey-passkeys = { path = "../passkeys" }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-slint = { version = "1.19.1", default-features = false, features = ["accessibility", "backend-winit", "compat-1-2", "renderer-software", "std", "system-tray", "unstable-winit-030"] }
+slint = { version = "1.19.1", default-features = false, features = ["accessibility", "backend-winit", "compat-1-2", "renderer-software", "std", "system-tray", "unstable-fontique-012", "unstable-winit-030"] }
 tokio = { version = "1.55.0", default-features = false, features = ["sync"] }
 ureq = { version = "3.6.0", default-features = false, features = ["platform-verifier", "rustls-no-provider", "win-system-proxy"] }
 zeroize = "1.9.2"
