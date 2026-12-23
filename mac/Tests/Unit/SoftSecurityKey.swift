@@ -36,7 +36,7 @@ final class SoftSecurityKey: HIDReportLink, @unchecked Sendable {
         var uvAttempts: Int?
         /// A fingerprint ask that times out (USER_ACTION_TIMEOUT) instead of reading a finger, this many times.
         var fingerprintTimeouts = 0
-        /// With neverTouched: answers the request after all when CANCEL comes, as a key might.
+        /// With neverTouched: answers the request after all when CANCEL comes, as when a touch crosses it.
         var succeedAfterCancel = false
         /// Sends only the first packet of a long answer, then other apps' packets without end.
         var floodMidAnswer = false
@@ -51,6 +51,10 @@ final class SoftSecurityKey: HIDReportLink, @unchecked Sendable {
         var fingerprintsBlocked = false
         /// PIN tries left.
         var pinTries = 8
+        /// Asked for the PIN tries left, it's busy with another app's request this many times first.
+        var busyPINTries = 0
+        /// It takes no PIN until it's unplugged, and says so with the tries left (CTAP 2.1's powerCycleState).
+        var unplugFirst = false
         /// Once touched, the CTAP 2.0 touch request gets PIN_AUTH_INVALID, not PIN_INVALID, as from many keys.
         var touchSaysAuthInvalid = false
         /// The CTAP 2.0 touch request gets OPERATION_DENIED this many times first, as from a Titan v2 nobody touches.
@@ -293,7 +297,12 @@ final class SoftSecurityKey: HIDReportLink, @unchecked Sendable {
         else { return answer(CTAP2Failure.invalidParameter) }
         switch sub {
         case 0x01:
-            answer(0, .map([3: .int(pinRetries)]))
+            if config.busyPINTries > 0 {
+                config.busyPINTries -= 1
+                outbox += packets(CTAPHID.cmdError, [0x06], on: cid)
+                return
+            }
+            answer(0, .map(config.unplugFirst ? [3: .int(pinRetries), 4: true] : [3: .int(pinRetries)]))
         case 0x02:
             answer(0, .map([1: PinUvAuth.cose(agreementKey.publicKey)]))
         case 0x07:
@@ -403,7 +412,7 @@ final class SoftSecurityKey: HIDReportLink, @unchecked Sendable {
         guard uv || config.clientPin != true else { return answer(CTAP2Failure.puatRequired) }
         if !tokenPresence { touch() }
         tokenPresence = false
-        if config.neverTouched {
+        if config.neverTouched, !config.succeedAfterCancel {
             waitingForCancel = true
             return
         }
@@ -423,7 +432,13 @@ final class SoftSecurityKey: HIDReportLink, @unchecked Sendable {
         auth.append(key.id)
         auth.append(PinUvAuth.cose(P256.KeyAgreement.PrivateKey().publicKey).encoded) // a public key's shape
         if !ext.isEmpty { auth.append(CBOR.map(ext).encoded) }
-        answer(0, .map([1: "none", 2: .bytes(auth), 3: .map([:])]))
+        let reply = CBOR.map([1: "none", 2: .bytes(auth), 3: .map([:])])
+        if config.neverTouched {
+            held = reply
+            waitingForCancel = true
+            return
+        }
+        answer(0, reply)
     }
 
     private func flags(uv: Bool, attested: Bool = false, extensions: Bool) -> UInt8 {

@@ -2045,6 +2045,26 @@ ok_report
 check '[ $up = 0 ] && [ "$early" = no ] && [ $made = 0 ] && [ $rc = 0 ] && ready_set && [ $told = 0 ] && [ "$said" = yes ]' \
   "...and a passkey saved just as the screen locks, with the window still on its save: nothing is encrypted, and the progress window says what losing it means then too" \
   "up=$up early=$early made=$made rc=$rc told=$told said=$said"
+# The same from Create Passkey… in the menu: there is a new passkey, so nothing says that creating one stopped.
+defaults write "$BID" FKPasskeyReady -bool false
+defaults write "$BID" FKTestCreateResult late
+defaults write "$BID" FKTestKeyHold -bool true
+offers=$(shows offer); savings=$(shows saving); saves=$(events "passkey-saved via=test-hook prf=yes"); fails=$(events "setup-failed cancelled")
+post_with menu-pick "Create Passkey…" "test-menu-pick found="
+wait_for '[ "$(shows offer)" -gt $offers ]' 5
+spress "Create Passkey"
+wait_for '[ "$(shows saving)" -gt $savings ]' 5; up=$?
+post_and_wait screen-locked "cleared by=test-screen"
+post_and_wait key-release "test-key-released"
+wait_for '[ "$(events "setup-failed cancelled")" -gt $fails ]' 5; ended=$?
+made=$(( $(events "passkey-saved via=test-hook prf=yes") - saves ))
+defaults delete "$BID" FKTestKeyHold; defaults delete "$BID" FKTestCreateResult
+wait_for '[ "$(report_count)" = 1 ]' 3; told=$?
+said=$(both_have "$LOSE"); stopped=$(logs_have "creating a passkey stopped")
+ok_report
+check '[ $up = 0 ] && [ $ended = 0 ] && [ $made = 1 ] && ready_set && [ $told = 0 ] && [ "$said" = yes ] && [ "$stopped" = no ]' \
+  "...and one saved from Create Passkey… in the menu just as the screen locks: the progress window says what losing it means, not that creating one stopped" \
+  "up=$up ended=$ended made=$made told=$told said=$said stopped=$stopped"
 # An unlock on a Mac with no passkey set up yet goes straight to the usual sheet, never the setup window: only the
 # passkey that locked a file opens it. That passkey answering counts as one set up, so the first lock after it
 # doesn't open the setup window either.
@@ -2616,6 +2636,22 @@ defaults delete "$BID" FKTestKeyHold
 wait_for 'all_freed' 3
 check '[ $held = 0 ] && [ $stopped = 0 ] && [ -z "$(ls -A "$W/bk/out3")" ] && all_freed' \
   "Stop in the menu while Set Up a Backup Key… waits for a touch closes its window and saves nothing" "held=$held stopped=$stopped"
+# A screen lock there too, and as nobody pressed anything, the progress window says what stopped.
+defaults write "$BID" FKTestKeyHold -bool true
+i=$(bshows intro); m=$(bshows main)
+post_with menu-pick "Set Up a Backup Key…" "test-menu-pick found="
+wait_for '[ "$(bshows intro)" -gt $i ]' 5
+bpress Continue
+wait_for '[ "$(bshows main)" -gt $m ]' 5; held=$?
+post_and_wait screen-locked "cleared by=test-screen"
+wait_for '[ "$(latest "backup-window closed by=")" = test-screen ]' 3; stopped=$?
+defaults delete "$BID" FKTestKeyHold
+wait_for 'all_freed' 3
+wait_for 'holds_report' 3; told=$?
+said=$(both_have "The screen locked, so setting up a backup key stopped.")
+ok_report
+check '[ $held = 0 ] && [ $stopped = 0 ] && [ -z "$(ls -A "$W/bk/out3")" ] && all_freed && [ $told = 0 ] && [ "$said" = yes ]' \
+  "...and so does a screen lock there, saying so in the progress window and the Logs window" "held=$held stopped=$stopped told=$told said=$said"
 
 # The first screen is up before its steps ask for it (here they start 1.5 s late): an answer then is kept for them.
 # bearly <button or -> <1 to close the window after>: what was kept and used meanwhile, how many folder choosers came

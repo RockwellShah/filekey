@@ -192,6 +192,20 @@ private final class CancellingPrompter: SecurityKeyPrompter {
     func securityKeyTouched() {}
 }
 
+/// A prompter whose person cancels the session as it first says to touch the key.
+@MainActor
+private final class TouchCancellingPrompter: SecurityKeyPrompter {
+    let base = TestPrompter()
+    weak var session: SecurityKeySession?
+    func securityKey(showing step: SecurityKeyStep) {
+        base.securityKey(showing: step)
+        if step == .touch { session?.cancel() }
+    }
+    func securityKeyPIN(_ ask: SecurityKeyPINAsk, minimum: Int) async -> String? { "1234" }
+    func securityKeyPick(_ names: [String]) async -> Int? { 0 }
+    func securityKeyTouched() {}
+}
+
 @MainActor
 private final class KeyOutcome<T> { var result: Result<T, Error>? }
 
@@ -287,6 +301,14 @@ private func ceremonyTests() {
         let kept = run { try await session(last, q).signInOne(rpId: rp, salt1: salt) }
         expect("SK-06", "...and on the key's last try, that's still said after a PIN too short to send",
                (try? kept.get()) != nil && q.asks == [.enter(left: 1), .tooShort(minimum: 4, left: 1)])
+        c.busyPINTries = 1
+        let shared = SoftSecurityKey(c)
+        _ = shared.addPasskey(rpId: rp, name: "x")
+        let t = TestPrompter()
+        t.pins = ["1234"]
+        let after = run { try await session(shared, t).signInOne(rpId: rp, salt1: salt) }
+        expect("SK-06", "...even when another app holds the key a moment as FileKey asks how many are left",
+               (try? after.get()) != nil && t.asks == [.enter(left: 1)])
     }
 
     // A CTAP 2.1 PIN key (tokens by PIN with permissions).
@@ -402,6 +424,12 @@ private func ceremonyTests() {
         q.pins = ["1234"]
         expect("SK-09", "...and one whose PIN was locked before isn't asked for a PIN",
                code(run { try await session(locked, q).signIn(rpId: rp, salt1: salt) }) == "security_key_pin_blocked" && q.asks.isEmpty)
+        c.pinTries = 5
+        c.unplugFirst = true
+        let resting = SoftSecurityKey(c)
+        _ = resting.addPasskey(rpId: rp, name: "x")
+        expect("SK-09", "...nor is one that takes no PIN, right or wrong, until it's unplugged: FileKey says to unplug it",
+               code(run { try await session(resting, q).signIn(rpId: rp, salt1: salt) }) == "security_key_pin_auth_blocked" && q.asks.isEmpty)
     }
 
     // Cancel while the key waits for a touch: CANCEL goes to the key, and the session ends "cancelled".
@@ -594,6 +622,35 @@ private func ceremonyTests() {
         }
         expect("SK-10", "a key that answers after all once cancelled: the answer isn't used",
                code(run { try await ls.signIn(rpId: rp, salt1: salt, allow: [lid]) }) == "cancelled" && late.log.contains("cancel"))
+        let saving = SoftSecurityKey(d)
+        let t = TestPrompter()
+        t.pins = ["1234"]
+        let ss = session(saving, t)
+        Task { @MainActor in
+            while !saving.log.contains("makeCredential") { try? await Task.sleep(nanoseconds: 5_000_000) }
+            ss.cancel()
+        }
+        let made = run { try await ss.create(rpId: rp, name: "x") }
+        expect("SK-10", "...but a passkey it saved as the cancel came is given back, as it's on the key now",
+               saving.log.contains("cancel") && saving.passkeys.count == 1 && (try? made.get())?.credentialID == saving.passkeys.first?.id)
+    }
+
+    // The key's notices on their way as the ceremony is cancelled, and its window closed.
+    do {
+        var c = SoftSecurityKey.Config()
+        c.builtInUV = nil
+        c.neverTouched = true
+        c.keepalives = 20
+        let key = SoftSecurityKey(c)
+        let id = key.addPasskey(rpId: rp, name: "x")
+        let p = TouchCancellingPrompter()
+        let s = session(key, p.base)
+        p.session = s
+        s.prompter = p
+        let r = run { try await s.signIn(rpId: rp, salt1: salt, allow: [id]) }
+        for _ in 0..<20 { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005)) }
+        expect("SK-10", "nothing shows once it's cancelled: the key's notices still on their way don't bring its window back",
+               code(r) == "cancelled" && p.base.steps.filter { $0 == .touch }.count == 1 && p.base.steps.last == .touch)
     }
 
     // A cancel while a long request is still going out: the rest of it never goes, so the key never acts on it.

@@ -13,6 +13,7 @@ func coreTests() {
     recoveryCodeTests()
     recoveryEntryTests()
     roundTripTests()
+    opensAnyTests()
     zipNameTests()
     zipReasonTests()
     lockRefusalTests()
@@ -284,6 +285,43 @@ private func zipReason(_ body: () throws -> Void) -> String? {
         return r.code
     } catch {
         return "other"
+    }
+}
+
+/// Whether a key opens any of some files, as a recovery file's code and a backup key are tried on them.
+private func opensAnyTests() {
+    let dir = scratchFolder("opens")
+    func locked(_ name: String, for identity: Identity) throws -> URL {
+        let file = dir.appendingPathComponent(name)
+        try bytes(name).write(to: file)
+        return try FileOps.lock(file, identity: identity)
+    }
+    func alices(_ urls: [URL], cancel: CancelFlag? = nil) -> String {
+        do {
+            switch try FileOps.opensAny(urls, namespaces: [site], identity: alice, cancel: cancel) {
+            case true?: return "opens"
+            case false?: return "doesn't"
+            case nil: return "can't tell"
+            }
+        } catch {
+            return (error as? FileKeyError)?.code ?? "\(error)"
+        }
+    }
+    do {
+        let hers = try locked("hers.txt", for: alice), his = try locked("his.txt", for: bob)
+        let moved = dir.appendingPathComponent("moved.filekey"), cut = dir.appendingPathComponent("cut.filekey")
+        try Data(contentsOf: hers).prefix(60).write(to: cut)
+        expect("BK-10 BK-12", "a recovery file's code or a backup key opens some files when it opens one of them",
+               alices([hers]) == "opens" && alices([his, hers]) == "opens" && alices([moved, hers]) == "opens")
+        expect("BK-10 BK-12", "...and not when each one it could try is another passkey's",
+               alices([his]) == "doesn't" && alices([moved, his]) == "doesn't")
+        expect("BK-10 BK-12", "...while files that can't be read (moved since, or damaged) say nothing about it",
+               alices([moved]) == "can't tell" && alices([moved, cut]) == "can't tell")
+        let flag = CancelFlag()
+        flag.cancel()
+        expect("BK-10", "...and a stop ends it before the next file", alices([hers], cancel: flag) == "cancelled")
+    } catch {
+        expect("BK-10", "files can be locked in a temp folder (\(error))", false)
     }
 }
 
@@ -1064,35 +1102,58 @@ private func networkCleanupTests() {
     let ledger = dir.appendingPathComponent("ledger")
     let fm = FileManager.default
     func names(_ d: URL) -> [String] { ((try? fm.contentsOfDirectory(atPath: d.path)) ?? []).sorted() }
-    let everything = ["pending", "._pending", "done", "folder.zip", "folder/sub/a.txt"]
-    /// A temp folder as a crash could leave it, holding `items`; then a launch's cleanup.
-    func cleanUp(_ items: [String]) throws -> (folder: URL, summary: String) {
-        let left = dir.appendingPathComponent(".filekey-scratch-\(UUID().uuidString)")
-        for item in items {
-            let file = left.appendingPathComponent(item)
-            try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try bytes("x").write(to: file)
-        }
-        // Another launch's entry (process 1 isn't FileKey), for a folder with another number then.
-        let volume = FileOps.volumeIdentity(left.path).map { Data($0.utf8).hex } ?? "-"
-        try bytes("1 1 1 1 \(volume)\n\(left.path)").write(to: ledger.appendingPathComponent("entry"))
+    let everything = ["pending", "._pending", "folder.zip", "folder/sub/a.txt"]
+    /// A launch's cleanup.
+    func sweep() -> String {
         FileOps.scratchLedger = ledger
         FileOps.testRemoteDisk = true
         defer {
             FileOps.scratchLedger = nil
             FileOps.testRemoteDisk = false
         }
-        return (left, FileOps.sweepAbandonedScratch().summary)
+        return FileOps.sweepAbandonedScratch().summary
+    }
+    /// Change an item's access rules, with chmod's own words.
+    func rules(_ item: URL, _ change: [String]) throws -> Bool {
+        let chmod = Process()
+        chmod.executableURL = URL(fileURLWithPath: "/bin/chmod")
+        chmod.arguments = change + [item.path]
+        try chmod.run()
+        chmod.waitUntilExit()
+        return chmod.terminationStatus == 0
+    }
+    /// A temp folder as a crash could leave it, holding `items` (`shut` is one that can't be looked at); then a launch's
+    /// cleanup.
+    func cleanUp(_ items: [String], shut: String? = nil) throws -> (folder: URL, summary: String) {
+        let left = dir.appendingPathComponent(".filekey-scratch-\(UUID().uuidString)")
+        for item in items {
+            let file = left.appendingPathComponent(item)
+            try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try bytes("x").write(to: file)
+        }
+        if let shut, try !rules(left.appendingPathComponent(shut), ["+a", "everyone deny readattr"]) { throw FileKeyError("chmod") }
+        // Another launch's entry (process 1 isn't FileKey), for a folder with another number then.
+        let volume = FileOps.volumeIdentity(left.path).map { Data($0.utf8).hex } ?? "-"
+        try bytes("1 1 1 1 \(volume)\n\(left.path)").write(to: ledger.appendingPathComponent(String(repeating: "e", count: 32)))
+        return (left, sweep())
     }
     do {
         try fm.createDirectory(at: ledger, withIntermediateDirectories: true)
         let own = try cleanUp(everything)
         expect("UL-61", "a temp folder a crash left on a network disk goes with all FileKey makes in one, whatever number the server gives it now",
                own.summary == "removed=1" && !fm.fileExists(atPath: own.folder.path) && names(ledger).isEmpty)
-        let shared = try cleanUp(everything + ["notes.txt", "theirs/b.txt"])
-        expect("UL-61", "...but anything else in it stays, and the folder with it, as that's someone else's",
-               shared.summary == "removed=0 refused=1" && names(shared.folder) == ["notes.txt", "theirs"]
+        let shared = try cleanUp(everything + ["done", "notes.txt", "theirs/b.txt"])
+        expect("UL-61", "...but anything else in it stays (what FileKey only makes on this Mac's disks too), and the folder with it, as that's someone else's",
+               shared.summary == "removed=0 refused=1" && names(shared.folder) == ["done", "notes.txt", "theirs"]
                    && names(shared.folder.appendingPathComponent("theirs")) == ["b.txt"] && names(ledger).isEmpty)
+        // The server won't say what one of them is.
+        let part = try cleanUp(everything, shut: "folder.zip")
+        let kept = names(part.folder) == ["folder.zip"] && names(ledger).count == 1
+        expect("UL-61", "...and one that can't be looked at doesn't keep the rest, unencrypted files included, from going",
+               part.summary == "removed=0 kept=1 errno=13" && kept)
+        let open = try rules(part.folder.appendingPathComponent("folder.zip"), ["-N"])
+        expect("UL-61", "...it goes at a later launch, once it can be, and the folder with it",
+               open && kept && sweep() == "removed=1" && !fm.fileExists(atPath: part.folder.path) && names(ledger).isEmpty)
         // Someone's own folder in its place, with names FileKey uses for other kinds of items.
         let alike = try cleanUp(["pending/a.txt", "done/b.txt", "folder.zip/c.txt", "._folder/d.txt", "folder"])
         expect("UL-61", "...and so does an item with a name of FileKey's that isn't the kind it makes: only what's in a folder named \"folder\" goes",
@@ -1115,6 +1176,7 @@ private func ledgerFolderTests() {
         try fm.createDirectory(at: ledger.appendingPathComponent("theirs"), withIntermediateDirectories: true)
         try bytes("mine").write(to: dir.appendingPathComponent("outside.txt"))
         try bytes("mine").write(to: ledger.appendingPathComponent("notes.txt"))
+        try bytes("1 1 1 1 -\n/x").write(to: ledger.appendingPathComponent("a copy")) // reads as a record, but isn't one
         try bytes("mine").write(to: ledger.appendingPathComponent("theirs/a.txt"))
         try fm.createDirectory(at: recordName("a"), withIntermediateDirectories: false)
         try bytes("mine").write(to: recordName("a").appendingPathComponent("b.txt"))
@@ -1128,7 +1190,7 @@ private func ledgerFolderTests() {
         let report = FileOps.sweepAbandonedScratch()
         let left = Set(try fm.contentsOfDirectory(atPath: ledger.path))
         expect("LK-55", "in the ledger's folder the sweep takes only FileKey's records: files, folders and links that aren't stay as they are",
-               left.isSuperset(of: ["notes.txt", "theirs", recordName("a").lastPathComponent, recordName("b").lastPathComponent])
+               left.isSuperset(of: ["notes.txt", "a copy", "theirs", recordName("a").lastPathComponent, recordName("b").lastPathComponent])
                    && fm.fileExists(atPath: ledger.appendingPathComponent("theirs/a.txt").path)
                    && fm.fileExists(atPath: recordName("a").appendingPathComponent("b.txt").path)
                    && fm.fileExists(atPath: dir.appendingPathComponent("outside.txt").path))

@@ -164,6 +164,10 @@ private func stopLineTests() {
                && Wording.stopLine(.sleep, inProgress: 0, waiting: 1, waitingForCode: 0) == "The Mac went to sleep, so FileKey stopped 1 job waiting for your passkey.")
     expect("PK-21 AP-53", "...three kinds read as a list",
            Wording.stopLine(.stop, inProgress: 2, waiting: 1, waitingForCode: 1) == "Stopped 2 jobs in progress, 1 waiting for your passkey and 1 waiting for a recovery code.")
+    expect("AP-16 BK-08", "...and what isn't a job has a line of its own, with the reason when nobody pressed Stop",
+           Wording.stoppedLine(.screen, "setting up a backup key") == "The screen locked, so setting up a backup key stopped."
+               && Wording.stoppedLine(.sleep, "the passkey match check") == "The Mac went to sleep, so the passkey match check stopped."
+               && Wording.stoppedLine(.stop, "creating a passkey") == "Creating a passkey stopped.")
 }
 
 // MARK: Keeping the Mac awake

@@ -102,8 +102,10 @@ final class CTAPHIDChannel: @unchecked Sendable { // used from one queue at a ti
     /// One CTAP2 request (`command` then its CBOR parameters) and the key's reply (a status byte, then CBOR). While the
     /// key waits for a touch, `keepalive` hears its status every so often. Once `cancel` is set, CANCEL goes to the
     /// key, which ends the request soon after; whatever it answers then, the request ends as cancelled, so nothing
-    /// that comes after a cancel is used. With no answer at all by `timeout`, the key is taken as stuck.
-    func cbor(_ command: UInt8, _ parameters: CBOR?, timeout: TimeInterval, cancel: CancelSignal,
+    /// that comes after a cancel is used. Except by a request that `saves` something on the key: a touch can cross the
+    /// cancel, and what's saved then is there to stay, so its success counts. With no answer at all by `timeout`, the key
+    /// is taken as stuck.
+    func cbor(_ command: UInt8, _ parameters: CBOR?, timeout: TimeInterval, cancel: CancelSignal, saves: Bool = false,
               keepalive: (UInt8) -> Void) throws -> (status: UInt8, body: Data) {
         if cancel.isCancelled { throw CTAPHID.cancelled }
         var message = [command]
@@ -141,7 +143,7 @@ final class CTAPHIDChannel: @unchecked Sendable { // used from one queue at a ti
                 if code == 0x06 { throw CTAPHID.busy } // CHANNEL_BUSY: another app's request is in progress
                 throw CTAPHID.failed(code)
             case CTAPHID.cmdCBOR:
-                if cancelSent || cancel.isCancelled { throw CTAPHID.cancelled }
+                if cancelSent || cancel.isCancelled, !(saves && data.first == 0) { throw CTAPHID.cancelled }
                 guard let status = data.first else { throw CBOR.malformed }
                 return (status, Data(data.dropFirst()))
             default:

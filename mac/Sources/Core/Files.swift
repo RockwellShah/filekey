@@ -504,6 +504,23 @@ public enum FileOps {
         _ = try openHead(source: src, namespaces: namespaces, resolveIdentity: { _ in identity })
     }
 
+    /// Whether `identity` opens any of `urls` (`trialOpen`), looking no further than the first it does. nil when not one of
+    /// them could be read to tell (moved since it was chosen, or damaged), which says nothing about the key. A file at a
+    /// time: `cancel` stops it at the next one.
+    public static func opensAny(_ urls: [URL], namespaces: [Namespace], identity: Identity, cancel: CancelFlag? = nil) throws -> Bool? {
+        var read = false
+        for url in urls {
+            try cancel?.check()
+            do {
+                try trialOpen(url, namespaces: namespaces, identity: identity)
+                return true
+            } catch let e as FileKeyError where e.code == "auth_failed" || e.code == "hpke_setup_failed" {
+                read = true
+            } catch {}
+        }
+        return read ? false : nil
+    }
+
     /// Throws a user-facing error unless the file is a FileKey file this build can open. Returns its first bytes.
     @discardableResult
     public static func requireLocked(_ url: URL) throws -> Data {
@@ -1271,16 +1288,11 @@ public enum FileOps {
     /// looks like an ordinary folder from here, whatever folder it leads to.
     static func removeFolder(_ fd: Int32, at path: String) -> Removal {
         guard let all = names(in: fd) else { return .outOfReach(errno) }
-        var own = all
         if localDiskKind(fd) == nil {
-            own = []
-            for name in all {
-                guard let mine = isScratchItem(name, in: fd) else { return .outOfReach(errno) }
-                if mine { own.append(name) }
-            }
+            if let left = removeScratchItems(all, in: fd) { return left }
+        } else {
+            guard remove(all, in: fd) else { return .outOfReach(errno) }
         }
-        guard remove(own, in: fd) else { return .outOfReach(errno) }
-        guard own.count == all.count else { return .notOurs }
         var st = stat(), named = stat()
         guard fstat(fd, &st) == 0 else { return .outOfReach(errno) }
         let name = currentPath(fd) ?? path
@@ -1291,15 +1303,38 @@ public enum FileOps {
         return rmdir(name) == 0 ? .removed : .outOfReach(errno)
     }
 
-    /// Whether the item `name` in the temp folder open as `fd` is one FileKey makes there, by its name and its kind: the
-    /// file being written, the finished one and a folder's zip, each a file; the folder being unpacked; and the "._" file
+    /// Remove the items with these names, all there is in the temp folder open as `fd`, as far as FileKey made them
+    /// (`isScratchItem`). nil when that was all of them, or why some are left: one that couldn't be told or removed, which
+    /// never keeps the others from going, or else one that's someone else's.
+    private static func removeScratchItems(_ names: [[UInt8]], in fd: Int32) -> Removal? {
+        var failed: Int32?, foreign = false
+        for name in names {
+            guard let mine = isScratchItem(name, in: fd) else {
+                failed = failed ?? errno
+                continue
+            }
+            guard mine else {
+                foreign = true
+                continue
+            }
+            // Only "folder" is ever emptied: what's removed as a file is only removed as one, so a folder someone puts in
+            // its place just then stays as it is.
+            let gone = name.elementsEqual("folder".utf8) ? remove([name], in: fd) : withCName(name) { removeEntry(fd, $0, folder: false) }
+            if !gone { failed = failed ?? errno }
+        }
+        if let failed { return .outOfReach(failed) }
+        return foreign ? .notOurs : nil
+    }
+
+    /// Whether the item `name` in the temp folder open as `fd` is one FileKey makes there on a network disk, by its name
+    /// and its kind: the file being written and a folder's zip, each a file; the folder being unpacked; and the "._" file
     /// beside one, where macOS keeps its extended attributes on a disk that can't. So of all the folders that could be
-    /// there, only one named "folder" goes, with everything in it. (An update has other items, but never on a network
-    /// disk.) nil when the disk can't say what it is.
+    /// there, only one named "folder" goes, with everything in it. (A result's clone and an update's items are never on a
+    /// network disk.) nil when the disk can't say what it is.
     static func isScratchItem(_ name: [UInt8], in fd: Int32) -> Bool? {
         let sidecar = isSidecarName(name)
         let own = sidecar ? name.dropFirst(2) : name[...]
-        guard ["pending", "done", "folder.zip", "folder"].contains(where: { own.elementsEqual($0.utf8) }) else { return false }
+        guard ["pending", "folder.zip", "folder"].contains(where: { own.elementsEqual($0.utf8) }) else { return false }
         var st = stat()
         guard withCName(name, { fstatat(fd, $0, &st, AT_SYMLINK_NOFOLLOW) }) == 0 else {
             return errno == ENOENT ? true : nil // gone meanwhile, as a "._" file goes with its item
@@ -1618,17 +1653,16 @@ public enum FileOps {
               let entries = try? FileManager.default.contentsOfDirectory(at: ledger, includingPropertiesForKeys: nil) else {
             return report
         }
-        for entry in entries {
+        for entry in entries where isLedgerName(entry.lastPathComponent) {
             var st = stat()
             guard lstat(entry.path, &st) == 0, st.st_mode & S_IFMT == S_IFREG, st.st_size <= ledgerEntryLimit else { continue }
-            let named = isLedgerName(entry.lastPathComponent)
             guard let data = try? Data(contentsOf: entry) else {
-                if named { report.kept += 1 }
+                report.kept += 1
                 continue
             }
             guard let record = String(data: data, encoding: .utf8).flatMap({ LedgerEntry($0) }) else {
                 // An entry too damaged to say what it was for.
-                if named, unlink(entry.path) == 0 { report.refused += 1 }
+                if unlink(entry.path) == 0 { report.refused += 1 }
                 continue
             }
             if record.ownerIsRunning { report.live += 1; continue }

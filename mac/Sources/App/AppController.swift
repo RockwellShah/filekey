@@ -216,6 +216,8 @@ final class KeyStep {
     /// window's create opens two), the setup window waiting for a press gets none, and a limit started earlier
     /// does nothing once a later one has started.
     var round = 0
+    /// A new passkey was saved although the step had ended by then (`register`, which has said so).
+    var savedAnyway = false
 }
 
 @MainActor
@@ -248,6 +250,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// last write, and the chooser on it, if one is up.
     private var backupHoldsKey = false
     private var backupPending = false
+    /// It has steps left: its recovery file isn't saved yet, and its window hasn't said that it can't be.
+    private var backupUnfinished = false
     private var backupCancel: CancelFlag?
     private var backupPanel: NSOpenPanel?
     /// The code a recovery file held, while the recovery code window shows it, for Decrypt Files with This Code….
@@ -401,11 +405,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recoveryWindow.closed = { [weak self] how in
             guard let self else { return }
             self.event("recovery-window closed by=\(how)")
-            // Closed by the person (Done, Cancel or its close button), it gives the keyboard back to the app they
-            // were in, as the end of a lock does (from the setup window's last screen, the app the lock came
-            // from). Not when another passkey's code takes its place, whose sheet wants FileKey in front, nor for
-            // sleep, a screen lock or quitting.
-            if ["done", "cancel", "close"].contains(how) { self.handBackFront() }
             // A recovery file's code goes with its window, and so do a chooser opened for it and its checks still
             // running (they stop and let go of the code); a decrypt already working keeps its own key until it ends.
             let closedSession = self.recoverySession
@@ -422,6 +421,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if !endsAll { job.cancel.cancel() }
                 job.preset = nil
             }
+            // Closed by the person (Done, Cancel or its close button), it gives the keyboard back to the app they
+            // were in, as the end of a lock does (from the setup window's last screen, the app the lock came
+            // from), now that what it had going has ended. Not when another passkey's code takes its place, whose sheet
+            // wants FileKey in front, nor for sleep, a screen lock or quitting.
+            if ["done", "cancel", "close"].contains(how) { self.handBackFront() }
         }
         recoveryWindow.decryptWithCode = { [weak self] in self?.chooseFilesWithRecoveredCode() }
         recoveryWindow.revealed = { [weak self] in self?.event("recovery-revealed") }
@@ -934,6 +938,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if working + checking + waiting + waitingForCode > 0 {
             // One still checking its files is in progress too, as far as the person can tell.
             lines.append(Wording.stopLine(reason, inProgress: working + checking, waiting: waiting, waitingForCode: waitingForCode))
+        }
+        // Set Up a Backup Key… isn't a job, so that doesn't count it. (A recovery file named all the same says so after.)
+        if backupUnfinished {
+            backupUnfinished = false
+            lines.append(Wording.stoppedLine(reason, "setting up a backup key"))
         }
         // The setup window's last screen is where someone learns what losing the passkey they just made means. When sleep
         // or a screen lock closes that window (below) once the passkey is made, the progress window says it instead.
@@ -1798,15 +1807,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if made.via == "security key" { savedOnSecurityKey.insert(made.credentialID) }
         if made.via == "phone or tablet (QR)" || made.via == "security key" { markPasskeyElsewhere() }
         say("Created a passkey, via \(made.via).")
-        // Sleep or a screen lock closed the setup window while it was being saved (`stopAll`), so nothing has said yet
-        // what losing it means.
-        if gen != generation, lastStop == .sleep || lastStop == .screen {
+        guard step.ended != nil || gen != generation else { return made }
+        // Its step ended while it was being saved, but there it is. After sleep, a screen lock or the time limit, no
+        // window says any more what losing it means.
+        step.savedAnyway = true
+        if gen == generation || lastStop == .sleep || lastStop == .screen {
             say(Self.newPasskeyNote)
             reportLines([Self.newPasskeyNote], keep: true)
         }
-        if let e = step.ended { throw e }
-        guard gen == generation else { throw FileKeyError("cancelled", "Stopped") }
-        return made
+        throw step.ended ?? FileKeyError("cancelled", "Stopped")
     }
 
     /// The name a new passkey gets unless the person types another in the setup window's name box, and its number.
@@ -1872,8 +1881,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task {
             defer { menuSetupPending = false }
             var session = -1
+            var turn: KeyStep?
             do {
                 let made = try await withKeyTurn(for: "creating a passkey", title: "Create Passkey", generation: gen) { step in
+                    turn = step
                     session = takeSetupWindow()
                     setupHoldsKey = true
                     defer { setupHoldsKey = false }
@@ -1885,17 +1896,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 await offerRecoveryCode(madeScreen(made), for: made.credentialID, session: session)
             } catch {
                 event("setup-failed \(errorTag(error))")
+                if gen == generation, setupOwner == session { setupWindow.close(by: answeredNo(error) ? "cancel" : "failed") }
+                // Saved just as it was ended: there is a new passkey, so nothing says there isn't.
+                if turn?.savedAnyway == true { return }
                 if gen == generation {
-                    if setupOwner == session { setupWindow.close(by: answeredNo(error) ? "cancel" : "failed") }
                     let line = keyFailure(error, "Didn't create a passkey")
                     say(line)
                     if !answeredNo(error) { reportLines([line]) }
                 } else {
-                    let line: String = switch lastStop {
-                    case .sleep: "The Mac went to sleep, so creating a passkey stopped."
-                    case .screen: "The screen locked, so creating a passkey stopped."
-                    case .stop, .quit, .test: "Creating a passkey stopped."
-                    }
+                    let line = Wording.stoppedLine(lastStop, "creating a passkey")
                     say(line)
                     if lastStop == .sleep || lastStop == .screen { reportLines([line], keep: true) }
                 }
@@ -2957,11 +2966,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if !answeredNo(error) { reportLines([line]) }
                 } else {
                     // Stopped. The check isn't a job, so the stop's own line doesn't count it.
-                    let line: String = switch lastStop {
-                    case .sleep: "The Mac went to sleep, so the passkey match check stopped."
-                    case .screen: "The screen locked, so the passkey match check stopped."
-                    case .stop, .quit, .test: "The passkey match check stopped."
-                    }
+                    let line = Wording.stoppedLine(lastStop, "the passkey match check")
                     say(line)
                     if lastStop == .sleep || lastStop == .screen { reportLines([line], keep: true) }
                 }
@@ -3085,14 +3090,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard !closed() else { throw FileKeyError("cancelled", "Closed") }
             // A file at a time, stopping as soon as the window closes or a stop comes; a disk that hangs never holds
             // up the rest of FileKey (offMain stops waiting for it).
-            let opens = try await offMain({ () -> Bool in
-                for url in urls {
-                    if flag.isCancelled { return false }
-                    if (try? FileOps.trialOpen(url, namespaces: namespaces, identity: preset)) != nil { return true }
-                }
-                return false
-            }, stopped: { closed() ? FileKeyError("cancelled", "Closed") : nil })
+            let opens = try await offMain({ try FileOps.opensAny(urls, namespaces: namespaces, identity: preset, cancel: flag) },
+                                          stopped: { closed() ? FileKeyError("cancelled", "Closed") : nil })
             guard !closed() else { throw FileKeyError("cancelled", "Closed") }
+            guard let opens else { throw Self.unchecked(urls) }
             guard opens else { throw FileKeyError("recovery_no_match", "the recovery code from your recovery file doesn't open them") }
             event("key via=recovery-file")
             say("Recovery code for passkey code \(preset.fingerprint.display), from a recovery file.")
@@ -3111,6 +3112,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// None of these files could be read to see whether a key opens them, though they passed the checks a moment ago: that's
+    /// not the key's doing. The words Decrypt with Recovery Code… has for it (RecoveryWindows.swift).
+    private static func unchecked(_ urls: [URL]) -> FileKeyError {
+        FileKeyError("unchecked", urls.count == 1 ? "it couldn't be checked. It may have been moved, or be damaged"
+                                                  : "they couldn't be checked. They may have been moved, or be damaged")
+    }
+
     /// A Decrypt with Backup Key… request's key: the usual passkey sheet, for the backup key (nothing about where it
     /// answered from is noted as the person's own passkey), whose answer must open the recovery file chosen, read in
     /// memory with nothing written. The code in it, the main passkey's, must then open at least one of these files. A
@@ -3126,14 +3134,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             let identity = picked.identity
             // A file at a time, stopping at the next one once the request is stopped (offMain only stops waiting).
-            let opensItself = try await offMain({ () -> Bool in
-                for url in urls {
-                    if flag.isCancelled { return false }
-                    if (try? FileOps.trialOpen(url, namespaces: namespaces, identity: identity)) != nil { return true }
-                }
-                return false
-            }, stopped: stopped)
+            let opensItself = try await offMain({ try FileOps.opensAny(urls, namespaces: namespaces, identity: identity, cancel: flag) }, stopped: stopped)
             if let e = stopped() { throw e }
+            guard let opensItself else { throw Self.unchecked(urls) }
             if opensItself {
                 event("backup-key opens=itself")
                 job.keyUsed = .passkey
@@ -3146,14 +3149,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 throw FileKeyError("backup_wrong_key", "that passkey doesn't open \(display(file)). Use your backup key")
             }
             let main = contents.identity
-            let opens = try await offMain({ () -> Bool in
-                for url in urls {
-                    if flag.isCancelled { return false }
-                    if (try? FileOps.trialOpen(url, namespaces: namespaces, identity: main)) != nil { return true }
-                }
-                return false
-            }, stopped: stopped)
+            let opens = try await offMain({ try FileOps.opensAny(urls, namespaces: namespaces, identity: main, cancel: flag) }, stopped: stopped)
             if let e = stopped() { throw e }
+            guard let opens else { throw Self.unchecked(urls) }
             guard opens else { throw FileKeyError("recovery_no_match", "the recovery code in \(display(file)) doesn't open them") }
             if let e = stopped() { throw e }
             event("key via=backup-key")
@@ -3184,12 +3182,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if backupWindow.isOpen { return backupWindow.bringForward() }
         if backupPending { return event("backup already-underway") }
         backupPending = true
+        backupUnfinished = true
         // Up at once, so a window closing as this starts (the setup window's, after a first lock) finds it there and
         // doesn't hand the keyboard back to another app. A press before the steps below ask for it still counts.
         backupWindow.show(backupIntroScreen(), keepingAnswer: true)
         let gen = generation
         Task {
-            defer { backupPending = false }
+            defer {
+                backupPending = false
+                backupUnfinished = false
+            }
             await runBackupKey(checkFile: checkFile, mainID: mainID, generation: gen)
         }
     }
@@ -3264,6 +3266,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     let url = try await Task.detached(priority: .userInitiated) { try checked.staged.publish(cancel: flag) }.value
                     event("backup saved")
                     backupKeyLeft = nil
+                    backupUnfinished = false
                     if let id = checked.adopted { rememberBackupKey(id) }
                     // Where Decrypt with Backup Key…'s chooser for the recovery file starts.
                     UserDefaults.standard.set(url.deletingLastPathComponent().path, forKey: "FKRecoveryFolder")
@@ -3295,6 +3298,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if (error as? FileKeyError)?.code == "cancelled" || answeredNo(error) { return backupWindow.close(by: "cancel") }
             let line = keyFailure(error, "Didn't set up a backup key")
             say(line)
+            backupUnfinished = false
             _ = await backupWindow.ask(backupFailedScreen(line))
             backupWindow.close(by: "failed")
         }
@@ -3410,6 +3414,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         //    encrypted.
         var main: Identity?
         var mainCredential = Data()
+        var opened = ""
         while main == nil {
             // Where it answered from is noted only once it's taken: a backup key refused here isn't the person's own.
             let a = try await touch(backupMainScreen(file), only: mainID, role: .usual, noteVia: false)
@@ -3419,12 +3424,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             let candidate = try Identity.fromPrf(a.first, namespace: namespace)
             if let file {
-                let opens = try await offMain({ (try? FileOps.trialOpen(file, namespaces: namespaces, identity: candidate)) != nil }, stopped: stopped)
+                let opens = try await offMain({ try FileOps.opensAny([file], namespaces: namespaces, identity: candidate) }, stopped: stopped)
                 try stillOn()
-                guard opens else {
+                guard opens != false else {
                     try await refused(backupMainWrongScreen(file))
                     continue
                 }
+                // One that's been moved since, say, can't be checked: then it goes as from the menu.
+                if opens == nil { event("backup main-unchecked") } else { opened = ", which opens \(display(file))" }
             }
             main = candidate
             mainCredential = a.credentialID
@@ -3433,7 +3440,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             markPasskeyReady()
         }
         guard let main else { throw FileKeyError("cancelled", "Cancelled") }
-        say("Set Up a Backup Key: backing up passkey code \(main.fingerprint.display)\(file.map { ", which opens \(display($0))" } ?? "").")
+        say("Set Up a Backup Key: backing up passkey code \(main.fingerprint.display)\(opened).")
 
         // 2. The backup key: a new passkey, saved wherever the person picks in the passkey window, so it's never the
         //    one just used. Made once: Try Again after it's saved uses it again (a sheet that offers just it) rather

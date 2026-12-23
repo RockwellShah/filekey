@@ -187,9 +187,10 @@ final class CTAP2Client: @unchecked Sendable { // used from one queue at a time
         self.cancel = cancel
     }
 
-    /// Sends one command; returns its CBOR answer (nil if empty) or throws the key's status.
-    func request(_ command: UInt8, _ parameters: CBOR?, timeout: TimeInterval) throws -> CBOR? {
-        let (status, body) = try channel.cbor(command, parameters, timeout: timeout, cancel: cancel, keepalive: keepalive)
+    /// Sends one command; returns its CBOR answer (nil if empty) or throws the key's status. `saves`: a success counts even
+    /// when it comes after a cancel (see `CTAPHIDChannel.cbor`).
+    func request(_ command: UInt8, _ parameters: CBOR?, timeout: TimeInterval, saves: Bool = false) throws -> CBOR? {
+        let (status, body) = try channel.cbor(command, parameters, timeout: timeout, cancel: cancel, saves: saves, keepalive: keepalive)
         guard status == 0 else {
             if status == CTAP2Failure.keepaliveCancel, cancel.isCancelled { throw CTAPHID.cancelled }
             throw CTAP2Failure(status: status, command: command)
@@ -216,10 +217,11 @@ final class CTAP2Client: @unchecked Sendable { // used from one queue at a time
         return try PinUvAuth.agree(version: version, peer: peer)
     }
 
-    /// PIN tries left before the key locks for good.
-    func pinRetries(_ version: Int) throws -> Int {
-        guard let n = try clientPIN(version, 0x01)?[3]?.intValue else { throw CBOR.malformed }
-        return n
+    /// PIN tries left before the key locks for good, and whether it takes no PIN, right or wrong, until it's unplugged and
+    /// plugged back in (CTAP 2.1's powerCycleState, after a few wrong ones in a row).
+    func pinRetries(_ version: Int) throws -> (left: Int, unplugFirst: Bool) {
+        guard let answer = try clientPIN(version, 0x01), let n = answer[3]?.intValue else { throw CBOR.malformed }
+        return (n, answer[4]?.boolValue == true)
     }
 
     /// Fingerprint tries left before the key asks for its PIN instead.
@@ -307,7 +309,7 @@ final class CTAP2Client: @unchecked Sendable { // used from one queue at a time
 
     /// Saves a passkey on the key (ES256, kept on the key when `residentKey`). `uvOption` asks for the key's own
     /// verification in the request itself (a CTAP 2.0 key with a fingerprint and no tokens); otherwise
-    /// `pinUvAuthParam` proves it. Waits for the touch.
+    /// `pinUvAuthParam` proves it. Waits for the touch. One saved as a cancel comes is still given back.
     func makeCredential(clientDataHash: Data, rpId: String, rpName: String, userID: Data, userName: String,
                         extensions: [CBOR: CBOR], residentKey: Bool, uvOption: Bool,
                         pinUvAuthParam: Data?, pinUvProtocol: Int?) throws -> AuthenticatorData {
@@ -326,7 +328,7 @@ final class CTAP2Client: @unchecked Sendable { // used from one queue at a time
             parameters[8] = .bytes(pinUvAuthParam)
             parameters[9] = .int(pinUvProtocol)
         }
-        guard let answer = try request(Self.makeCredentialCommand, .map(parameters), timeout: Self.touchTimeout),
+        guard let answer = try request(Self.makeCredentialCommand, .map(parameters), timeout: Self.touchTimeout, saves: true),
               let authData = answer[2]?.bytesValue
         else { throw CBOR.malformed }
         return try AuthenticatorData(authData)

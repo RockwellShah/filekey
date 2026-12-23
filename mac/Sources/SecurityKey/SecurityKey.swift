@@ -89,7 +89,8 @@ final class SecurityKeySession {
 
     init(prompter: SecurityKeyPrompter?) { self.prompter = prompter }
 
-    /// Ends the ceremony: a request waiting for a touch is cancelled on the key, and the session throws "cancelled".
+    /// Ends the ceremony: a request waiting for a touch is cancelled on the key, and the session throws "cancelled" (unless
+    /// the key has just saved a passkey, see `create`).
     nonisolated func cancel() { cancelSignal.cancel() }
     nonisolated var isCancelled: Bool { cancelSignal.isCancelled }
 
@@ -126,10 +127,11 @@ final class SecurityKeySession {
     // MARK: Saving a passkey
 
     /// Saves a new passkey for `rpId` on the key, called `name`, with a random user ID (so it never replaces another
-    /// on the key) and hmac-secret. Its PRF key comes from a sign-in afterwards: few keys give it at the save.
+    /// on the key) and hmac-secret. Its PRF key comes from a sign-in afterwards: few keys give it at the save. One the
+    /// key saved just as the ceremony was cancelled is given back all the same: it's on the key now.
     func create(rpId: String, name: String) async throws -> SecurityKeyCreated {
         log = []
-        return try await withKey { client, info in
+        return try await withKey(saves: true) { client, info in
             guard info.residentKeys else { throw Self.tooOld }
             let permission = CTAP2Client.permissionMakeCredential
             let verified = try await self.verify(client, info, permissions: permission, rpId: rpId)
@@ -310,10 +312,9 @@ final class SecurityKeySession {
         guard !info.noPINForPasskeys else { throw Self.cantVerify }
         guard !info.forcePINChange else { throw Self.changePIN }
         try await waitForTouch(client, info, rpId: rpId)
-        var left = try? await blocking { try client.pinRetries(version) }
+        var left = try await pinTriesLeft(client, version)
         var ask = SecurityKeyPINAsk.enter(left: left)
         while true {
-            guard left != 0 else { throw Self.pinLocked } // no PIN would do any more
             guard let prompter else { throw CTAPHID.cancelled }
             let minimum = info.minPINLength
             let question = ask
@@ -338,7 +339,7 @@ final class SecurityKeySession {
                 return token
             } catch let f as CTAP2Failure where f.status == CTAP2Failure.pinInvalid {
                 log.append("pin wrong")
-                left = try? await blocking { try client.pinRetries(version) }
+                left = try await pinTriesLeft(client, version)
                 ask = .wrong(left: left)
             } catch let f as CTAP2Failure where f.status == CTAP2Failure.pinAuthBlocked {
                 throw Self.unplugAndRetry
@@ -350,11 +351,28 @@ final class SecurityKeySession {
         }
     }
 
+    /// How many PIN tries the key has left, or nil if it doesn't say. Throws when no PIN would do any more, or none would
+    /// until it's unplugged. Another app's request may hold the key a moment, and then it's asked again: this is what
+    /// tells the person that they're on the last try.
+    private func pinTriesLeft(_ client: CTAP2Client, _ version: Int) async throws -> Int? {
+        do {
+            let (left, unplugFirst) = try await whenFree { try client.pinRetries(version) }
+            guard left != 0 else { throw Self.pinLocked }
+            guard !unplugFirst else { throw Self.unplugAndRetry }
+            return left
+        } catch is CTAP2Failure {
+            return nil
+        } catch let e as FileKeyError where e == CBOR.malformed {
+            return nil
+        }
+    }
+
     // MARK: The key itself
 
     /// Finds the one key plugged in (asking for one, or for just one, until it is), opens a channel to it, and runs
-    /// `body` with it. The key's own refusals become words a person can act on.
-    private func withKey<T>(_ body: (CTAP2Client, AuthenticatorInfo) async throws -> T) async throws -> T {
+    /// `body` with it. The key's own refusals become words a person can act on. What `body` gives back is dropped if the
+    /// ceremony was cancelled meanwhile, unless it `saves`: then it's on the key now.
+    private func withKey<T>(saves: Bool = false, _ body: (CTAP2Client, AuthenticatorInfo) async throws -> T) async throws -> T {
         var shown: SecurityKeyStep?
         var link: HIDReportLink?
         let connect = self.connect
@@ -395,22 +413,13 @@ final class SecurityKeySession {
         }
         show(.working)
         do {
-            var info: AuthenticatorInfo?
-            for attempt in 0..<4 { // another app's request may hold the key a moment
-                do {
-                    info = try await blocking {
-                        try channel.open()
-                        return try client.getInfo()
-                    }
-                    break
-                } catch let e as FileKeyError where e == CTAPHID.busy && attempt < 3 {
-                    try? await Task.sleep(nanoseconds: 500_000_000)
-                }
+            let info = try await whenFree {
+                try channel.open()
+                return try client.getInfo()
             }
-            guard let info else { throw CTAPHID.busy }
             log.append("key protocols=\(info.pinUvAuthProtocols) uv=\(info.builtInUV.map { "\($0)" } ?? "none") pin=\(info.clientPin.map { "\($0)" } ?? "none") tokens=\(info.tokens) hmac-secret=\(info.hmacSecret)")
             let result = try await body(client, info)
-            try stillOn()
+            if !saves { try stillOn() }
             return result
         } catch let f as CTAP2Failure {
             log.append(f.description)
@@ -445,12 +454,13 @@ final class SecurityKeySession {
     }
 
     /// What the prompter answers, or nil as soon as the ceremony is cancelled (or runs out of time) while it asks.
-    /// A question cancelled this way is left to the prompter to close: its late answer goes nowhere.
+    /// A question cancelled this way is left to the prompter to close: its late answer goes nowhere. Cancelled before it
+    /// was asked, it never is: its window would come up with nobody left to close it.
     private func untilCancelled<T>(_ question: @escaping @MainActor () async -> T?) async -> T? {
         let race = Race<T>()
         return await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
             race.continuation = continuation
-            Task { @MainActor in race.finish(await question()) }
+            Task { @MainActor [cancelSignal] in race.finish(cancelSignal.isCancelled ? nil : await question()) }
             Task { @MainActor [weak self] in
                 while !race.done {
                     if self == nil || self?.isCancelled == true || (self?.deadline.map { Date() >= $0 } ?? false) {
@@ -466,9 +476,11 @@ final class SecurityKeySession {
     /// The step FileKey's window shows now.
     private var shown: SecurityKeyStep?
 
+    /// Nothing once the ceremony is cancelled: what the key said just before may only get here after its window has closed,
+    /// and would put it up again.
     private func show(_ step: SecurityKeyStep) {
         shown = step
-        if watching, !touched { return }
+        if isCancelled || watching && !touched { return }
         prompter?.securityKey(showing: step)
     }
 
@@ -498,6 +510,18 @@ final class SecurityKeySession {
                 continue
             }
         }
+    }
+
+    /// `blocking`, tried again for a moment while another app's request holds the key.
+    private func whenFree<T>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        for _ in 0..<3 {
+            do {
+                return try await blocking(work)
+            } catch let e as FileKeyError where e == CTAPHID.busy {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+        }
+        return try await blocking(work)
     }
 
     /// One blocking exchange with the key, on the session's queue. Each is numbered, so the key's notices can be

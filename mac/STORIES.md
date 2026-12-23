@@ -497,7 +497,7 @@ As someone who has FileKey crash during a lock on a disk that doesn't clone file
 As someone who had FileKey crash, I can count on the next launch removing only FileKey's own leftovers so that nothing of mine is ever deleted.
 - Accept: The next launch removes each recorded temp folder, off the main thread, and the Logs window says how many.
 - Accept: It removes only the very folder recorded (the same disk and inode), not another made at that path since, and only paths named the way FileKey names its temp folders; a broken ledger entry is refused.
-- Accept: Anything else in the folder FileKey keeps those entries in (another file, a folder, a link) stays as it is.
+- Accept: Anything else in the folder FileKey keeps those entries in (another file, even one that reads like an entry, a folder, a link) stays as it is.
 - Accept: A recorded folder that was moved is found and removed where it went (APFS and Mac OS Extended), and another folder put at its old path is left alone.
 - Accept: A link inside is removed without being followed; what it leads to is left as it was.
 - Tests: interop: "the next launch's sweep removes it (and nothing was published)" | services: "the next launch removes it (in the background), and nothing was published" | selftest: "the sweep removes only the very folder that was recorded (same inode), not another one made at that path since" | selftest: "the sweep only touches paths named the way FileKey names its scratch folders" | selftest: "ledger entries name the folder's disk, or don't ("-", or entries from before), and a broken one is refused" | selftest: "a temp folder moved away while in use is removed where it went, and another folder put at its path is left alone" | interop: "...and when the folder it was unpacked in was moved before the force-quit, the sweep finds the hidden temp folder where it went (" | interop: "a link in a temp folder is removed with it, and the folder it leads to is left as it was" | interop: "...and when a copy of that folder has been put back where it was, the sweep still finds the moved temp folder and removes it, and leaves the copy alone (" | unit
@@ -1090,7 +1090,7 @@ As someone who has FileKey crash or force quit mid-unlock, I can count on no pla
 ### UL-61 The launch cleanup removes only FileKey's own temp folders
 As someone who starts FileKey after a crash, I can trust its cleanup so that it removes FileKey's leftovers and never anything of mine.
 - Accept: it touches only paths named the way FileKey names its temp folders, and only the very folder that was recorded (same disk and inode), not another made at that path since. A network disk may number its folders anew when it comes back, or say they're someone else's, so there it's the same disk and path, which ends in a random name.
-- Accept: on a network disk, only what FileKey makes in its temp folders goes, by name and kind, and if there's anything else in one, that stays and the folder with it: others can put things there, and a link made on the server looks like an ordinary folder from the Mac.
+- Accept: on a network disk, only what FileKey makes in its temp folders goes, by name and kind, and if there's anything else in one, that stays and the folder with it: others can put things there, and a link made on the server looks like an ordinary folder from the Mac. An item the server won't tell about yet never keeps the others from going, and is tried again at the next launch.
 - Accept: a temp folder moved while in use is removed where it went, and another folder put at its path is left alone; a link inside one is removed, not followed.
 - Accept: a temp folder a running FileKey still uses is left alone; one it can't empty yet, or one on a disk that isn't connected, stays in the ledger and is tried again at each launch, and is removed once its disk is back, even as another device.
 - Accept: when one is kept that way, the Logs window says "Couldn't remove 1 leftover temporary folder. A disk may be disconnected. FileKey will try again next time it opens."
@@ -1246,8 +1246,8 @@ As someone who has something in progress, I can see at the top of the menu what 
 As someone who is at the sheet for Check Passkey Match…, Show Recovery Code… or Create Passkey… with nothing else going on, I can get back to it with Show Passkey Prompt (Show Passkey Setup for Create Passkey…) at the top of the menu so that I can answer or cancel it, since the menu has no Working… or Stop for it.
 - Accept: None of them counts as a job in progress, so the menu has Show Passkey Prompt or Show Passkey Setup, a line and the usual items only.
 - Accept: Sleep, a screen lock and quitting still end them, and so does Stop in the progress window when that's up (for Continue, say).
-- Accept: A match check or a new passkey that sleep or a screen lock ended says so in the progress window, such as "The screen locked, so the passkey match check stopped." or "The Mac went to sleep, so creating a passkey stopped."
-- Tests: services: "a passkey match check at its sheet with nothing else going on: the menu leads with Show Passkey Prompt, with no Working… or Stop, and a screen lock ends it, saying so in the progress window and the Logs window" | services: "a screen lock while Show Recovery Code…'s sheet is up ends it with nothing shown, and the progress window and the Logs window say the recovery code wasn't shown"
+- Accept: A match check or a new passkey that sleep or a screen lock ended says so in the progress window, such as "The screen locked, so the passkey match check stopped." or "The Mac went to sleep, so creating a passkey stopped." A passkey saved just as that came is there all the same, so the window says what losing it means instead (PK-25).
+- Tests: unit | services: "a passkey match check at its sheet with nothing else going on: the menu leads with Show Passkey Prompt, with no Working… or Stop, and a screen lock ends it, saying so in the progress window and the Logs window" | services: "...and one saved from Create Passkey… in the menu just as the screen locks: the progress window says what losing it means, not that creating one stopped" | services: "a screen lock while Show Recovery Code…'s sheet is up ends it with nothing shown, and the progress window and the Logs window say the recovery code wasn't shown"
 - Gaps: Create Passkey… (Show Passkey Setup) and sleep aren't tried this way, nor Stop in the progress window for one of these.
 
 ### AP-17 Open filekey.app
@@ -1958,10 +1958,10 @@ As someone who wants everything to stop, I can choose Stop so that the open shee
 As someone who lets the Mac sleep or lock while a sheet is up, I can count on FileKey closing it so that nobody can answer it later for a request I walked away from.
 - Accept: Sleep or a screen lock closes the open sheet (or the setup window) and ends every request waiting for a passkey: nothing is written.
 - Accept: The progress window then says so, with OK, such as "The screen locked, so FileKey stopped 1 job waiting for your passkey." or "The Mac went to sleep, so FileKey stopped 1 job waiting for your passkey."
-- Accept: For a match check, Show Recovery Code… or Create Passkey…, the line names that one instead, such as "The screen locked, so the passkey match check stopped." or "The Mac went to sleep, so creating a passkey stopped."
+- Accept: For a match check, Show Recovery Code…, Create Passkey… or Set Up a Backup Key…, the line names that one instead, such as "The screen locked, so the passkey match check stopped." or "The Mac went to sleep, so creating a passkey stopped."
 - Accept: Quitting closes the sheet and the setup window too, writing nothing.
 - Tests: services: "a screen lock closes the setup window and ends its request: nothing is written, and the progress window says what the lock stopped" | services: "a screen lock while the passkey sheet is up closes it and writes nothing, and the progress window and the Logs window say it stopped a job waiting for the passkey" | services: "...and so does sleep, saying the Mac went to sleep" | services: "a screen lock while Show Recovery Code…'s sheet is up ends it with nothing shown, and the progress window and the Logs window say the recovery code wasn't shown"
-- Gaps: Not checked: a match check's or Create Passkey…'s sheet ended by sleep or a screen lock, quitting with a sheet open, and the real system notices (README).
+- Gaps: Not checked: a match check's sheet ended by sleep, Create Passkey…'s ended by either before anything is saved, quitting with a sheet open, and the real system notices (README).
 
 ## Passkey and recovery codes: The first lock on a Mac
 
@@ -1991,7 +1991,7 @@ As someone who just created a passkey for my first lock, I can read in the setup
 - Accept: Cancel on the new passkey's sheet: "Your passkey is ready", saying the new passkey is saved but the file wasn't locked, and nothing for the progress window.
 - Accept: Any other way that sheet ends without a key (it runs out of time, the passkey can't give FileKey its key, an error) shows on the same screen, saying why, again with nothing for the progress window.
 - Accept: Each of these has one short note, "If you lose this passkey, you'll need a backup key or its recovery code to open your files.", which names no button (a sentence never names one with its "…"), then Set Up a Backup Key…, Show Recovery Code… and Done; Done closes the window and gives the keyboard back to the app that was in front when the lock came.
-- Accept: Sleep or a screen lock closes this window even while the lock itself goes on (LK-49). Once the new passkey is made (one saved just as the window closed too), the progress window then says "If you lose your new passkey, you'll need a backup key or its recovery code to open your files. Both are under Recovery in the FileKey menu.", with OK, and stays until that's pressed.
+- Accept: Sleep or a screen lock closes this window even while the lock itself goes on (LK-49). Once the new passkey is made (one saved just as the window closed too, or as its time ran out), the progress window then says "If you lose your new passkey, you'll need a backup key or its recovery code to open your files. Both are under Recovery in the FileKey menu.", with OK, and stays until that's pressed.
 - Tests: services: "Create Passkey: the save sheet, then the new passkey's own sheet locks the file (" | services: "a first lock where only some items lock (one changed while it was being locked): the setup window says how many and nothing about deleting originals, and the progress window says why the other didn't" | services: "a passkey made, then Cancel on its sheet for the lock: nothing is written, and the setup window says the passkey is ready but the file wasn't encrypted (nothing for the progress window)" | services: "...and Done gives the keyboard back to the app that was in front when the lock came" | services: "...and one whose sheet for the lock goes unanswered: the same screen, saying the passkey prompt closed with no answer (nothing for the progress window)" | services: "...and a screen lock during the first lock itself closes the window while the lock goes on, and the progress window says what losing the new passkey means and where the backup key and the recovery code are, naming no file" | services: "...and so does sleep with the window's last screen up, FileKey keeping the keyboard until that's been seen" | services: "...and a passkey saved just as the screen locks, with the window still on its save: nothing is encrypted, and the progress window says what losing it means then too"
 - Gaps: The wording for several files all locked, and for none locked, isn't read, nor the recovery code note; the Cancel screen is read only for the file's name; a plain unit test of the last screen's four outcomes, once `readyScreen` moves into Wording.
 
@@ -2318,7 +2318,7 @@ As someone who worries about losing my passkey, I can choose Recovery > Set Up a
 ### BK-02 The passkey to back up
 As someone setting up a backup key, I can just use the passkey I want to back up so that there's nothing to pick but the passkey itself.
 - Accept: From the menu FileKey asks for no file: the passkey touched first ("Use the passkey you encrypt your files with.") is the one backed up. A backup key FileKey made on this Mac is refused there ("That's a backup key", Cancel and Try Again), and where it answered from isn't noted as the person's own passkey. A save that answers as the passkey being backed up is never remembered as a backup key.
-- Accept: After a first lock, the setup window's Set Up a Backup Key… offers just the new passkey, which must open the file just encrypted, or the setup stops at "That passkey doesn't open …" with Cancel and Try Again.
+- Accept: After a first lock, the setup window's Set Up a Backup Key… offers just the new passkey, which must open the file just encrypted, or the setup stops at "That passkey doesn't open …" with Cancel and Try Again. If that file can't be read any more (it was moved, say), it says nothing about the passkey, and the setup goes on as from the menu.
 - Tests: services: "the passkey to back up is never a backup key FileKey made" | services: "a backup key's save that answers as the passkey being backed up is refused" | services: "a passkey that doesn't open the file given (after a first lock) is refused as the one to back up" | services: "...a second recovery file in the same folder takes the next free name"
 - Gaps: With several passkeys of their own, someone can back up one their files don't use (nothing checks it from the menu); the setup window's path is driven through FKTestBackupFile, not a real first lock; FileKey knows only the backup keys it made on this Mac (the last 50, while its settings last), so the guard is a convenience, not a proof.
 
@@ -2364,8 +2364,9 @@ As someone setting up a backup key, I can have FileKey ask for the backup key on
 ### BK-08 Cancel and a stop leave nothing
 As someone who changes my mind halfway, I can cancel or stop so that no half-made recovery file is left.
 - Accept: Cancel on any screen, or a stop, sleep or screen lock, closes the window; before the file is named nothing of it is left. A stop that comes as it's named is too late, and FileKey says the file was saved anyway.
+- Accept: When sleep or a screen lock ended it, the progress window says so: "The screen locked, so setting up a backup key stopped." or "The Mac went to sleep, so setting up a backup key stopped." After Stop, only the Logs do.
 - Accept: One that ends after its backup key's save sheet came up, before the file is named, or that saves another backup key in its place, says in the Logs that “FileKey Backup · …” may be left in the password manager, isn't a backup key and can be deleted. A no on the save sheet saves nothing and says nothing.
-- Tests: unit | services: "Stop in the menu while Set Up a Backup Key… waits for a touch" | services: "Stop while the backup key's save sheet waits"
+- Tests: unit | services: "Stop in the menu while Set Up a Backup Key… waits for a touch" | services: "...and so does a screen lock there, saying so in the progress window and the Logs window" | services: "Stop while the backup key's save sheet waits"
 - Gaps: A stop during naming isn't driven in the app.
 
 ### BK-09 Decrypting a recovery file shows its code
@@ -2379,7 +2380,8 @@ As someone who lost my passkey, I can decrypt my recovery file with my backup ke
 As someone who opened my recovery file, I can decrypt my files with its code straight away so that I don't have to type 24 words.
 - Accept: A chooser, then the files, decrypted with the code once it's checked against them, with no passkey sheet. Closing the window lets go of the code and cancels its chooser; a decrypt already started finishes.
 - Accept: Sleep or a screen lock while the files are still being checked stops it, and the progress window says so.
-- Tests: services: "...Decrypt Files with This Code… decrypts files" | services: "...closing the window lets go of the code" | services: "...a screen lock while Decrypt Files with This Code… is still checking its files stops it"
+- Accept: When none of the files can be read to check the code against (moved since, or damaged), that's what the progress window says, not that the code doesn't open them.
+- Tests: unit | services: "...Decrypt Files with This Code… decrypts files" | services: "...closing the window lets go of the code" | services: "...a screen lock while Decrypt Files with This Code… is still checking its files stops it"
 - Gaps: Closing the window during the check, or while its chooser is open, isn't driven.
 
 ### BK-11 A damaged recovery file
@@ -2392,7 +2394,7 @@ As someone whose recovery file got damaged, I can see that it's damaged so that 
 As someone who lost my passkey but has my backup key, I can choose Recovery > Decrypt with Backup Key… so that my files open with the backup key without my seeing or typing the recovery code.
 - Accept: It asks for the .filekey files, then the recovery file (its chooser starts in the folder where FileKey last saved one, if it did), then shows the usual passkey sheet. Cancel at either chooser asks for no passkey.
 - Accept: The backup key's answer opens the recovery file in memory, writing nothing; the code in it, the main passkey's, must open at least one of the files, and then decrypts them. A passkey that opens the files itself (the main one, picked after all) decrypts them as it is.
-- Accept: A passkey that opens neither is refused: "that passkey doesn't open “FileKey recovery code.txt.filekey”. Use your backup key", and nothing is written. Nothing about where the backup key answered from is noted as the person's own passkey.
+- Accept: A passkey that opens neither is refused: "that passkey doesn't open “FileKey recovery code.txt.filekey”. Use your backup key", and nothing is written. When none of the files can be read to tell, it says that instead. Nothing about where the backup key answered from is noted as the person's own passkey.
 - Accept: Only the recovery file chooser opened for those files uses them: a late answer from an earlier one changes nothing. A stop ends its checks at the next file. It keeps its place in line for the passkey sheet, and a file that then fails is worded for the key actually used.
 - Tests: services: "Decrypt with Backup Key… (Recovery) asks for the files" | services: "...a passkey that opens neither the files nor the recovery file is refused" | services: "...and the main passkey, picked there after all, decrypts them itself" | services: "...and with no recovery file chosen there's no request and no passkey sheet" | unit
 - Gaps: A recovery file whose code opens none of the chosen files isn't driven (recovery_no_match); the late-answer race, a real Cancel (the test hook answers with nothing instead) and a stop during its checks aren't driven; the real passkey sheet for it isn't tried by hand yet.
@@ -2434,7 +2436,7 @@ As someone with a fingerprint security key, I can touch it once so that FileKey 
 
 ### SK-06 Sign in with a PIN
 As someone whose security key has a PIN, I can type it in FileKey's window so that the key lets FileKey in.
-- Accept: CTAP 2.1 keys get a token for filekey.app by PIN, CTAP 2.0 keys getPinToken. A wrong PIN says so with the tries left; one shorter than the key's least is asked again without being sent. On the key's last try, both say so. After the PIN, the key's "touch needed" shows as "Touch your security key".
+- Accept: CTAP 2.1 keys get a token for filekey.app by PIN, CTAP 2.0 keys getPinToken. A wrong PIN says so with the tries left; one shorter than the key's least is asked again without being sent. On the key's last try, both say so, also when another app held the key a moment as FileKey asked. After the PIN, the key's "touch needed" shows as "Touch your security key".
 - Tests: unit
 - Gaps: The app's windows for it aren't built yet.
 
@@ -2452,13 +2454,14 @@ As someone with more than one FileKey passkey on my security key, I can pick the
 
 ### SK-09 Keys and passkeys FileKey can't use
 As someone whose key can't work with FileKey, I can see why so that I know what to do.
-- Accept: No PIN set and no fingerprint: "Set a PIN on this security key first". A key that can't verify anyone, or has no hmac-secret, is refused before any touch. No FileKey passkey on the key, a passkey without hmac-secret, an unverified answer and a locked PIN each say so. A PIN that was locked before isn't asked for.
+- Accept: No PIN set and no fingerprint: "Set a PIN on this security key first". A key that can't verify anyone, or has no hmac-secret, is refused before any touch. No FileKey passkey on the key, a passkey without hmac-secret, an unverified answer and a locked PIN each say so. A PIN that was locked before isn't asked for, nor one the key won't take, right or wrong, until it's unplugged, which FileKey says to do.
 - Tests: unit
 - Gaps: none
 
 ### SK-10 Cancel while the key waits
 As someone who changes my mind while my key blinks, I can cancel so that the key stops waiting.
-- Accept: Cancel sends CTAPHID CANCEL; the request ends as cancelled and the key is let go.
+- Accept: Cancel sends CTAPHID CANCEL; the request ends as cancelled and the key is let go. Nothing of it shows after that.
+- Accept: A touch can cross the Cancel (or a stop). A sign-in it answers then isn't used, but a passkey it saved is on the key, so FileKey takes it as saved.
 - Tests: unit
 - Gaps: none
 

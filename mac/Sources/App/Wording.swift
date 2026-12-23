@@ -143,6 +143,15 @@ enum Wording {
         waiting ? ("touchid", "FileKey, waiting for your passkey") : ("lock.fill", busy ? "FileKey, working" : "FileKey")
     }
 
+    /// What a stop says of something that isn't a job ("creating a passkey", say), which `stopLine` doesn't count.
+    static func stoppedLine(_ reason: AppController.StopReason, _ what: String) -> String {
+        switch reason {
+        case .sleep: "The Mac went to sleep, so \(what) stopped."
+        case .screen: "The screen locked, so \(what) stopped."
+        case .stop, .quit, .test: "\(what.prefix(1).uppercased())\(what.dropFirst()) stopped."
+        }
+    }
+
     /// What a stop stopped, as its line in the Logs window (and, for sleep and a screen lock, the report): "The
     /// screen locked, so FileKey stopped 1 job in progress and 2 waiting for your passkey." The first count says
     /// what it counts; the ones after it share that noun ("1 job waiting for your passkey" on its own).
