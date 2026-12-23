@@ -263,7 +263,7 @@ As someone who selects a link that sits in the folder it leads to (or in a folde
 - Accept: The folder locks, and the .filekey lands in it.
 - Accept: FileKey's own work there doesn't count as the folder changing.
 - Tests: interop: "a link to the folder it's in (or to the one above that) locks that folder, the locked file landing in it"
-- Gaps: none
+- Gaps: On a network disk that keeps links, FileKey's own temp folder there counts as the folder changing, so the lock is refused.
 
 ### LK-27 A link or alias to a file
 As someone who selects a link to a file, I can lock the file it leads to so that the locked copy holds that file's contents.
@@ -497,9 +497,10 @@ As someone who has FileKey crash during a lock on a disk that doesn't clone file
 As someone who had FileKey crash, I can count on the next launch removing only FileKey's own leftovers so that nothing of mine is ever deleted.
 - Accept: The next launch removes each recorded temp folder, off the main thread, and the Logs window says how many.
 - Accept: It removes only the very folder recorded (the same disk and inode), not another made at that path since, and only paths named the way FileKey names its temp folders; a broken ledger entry is refused.
+- Accept: Anything else in the folder FileKey keeps those entries in (another file, a folder, a link) stays as it is.
 - Accept: A recorded folder that was moved is found and removed where it went (APFS and Mac OS Extended), and another folder put at its old path is left alone.
 - Accept: A link inside is removed without being followed; what it leads to is left as it was.
-- Tests: interop: "the next launch's sweep removes it (and nothing was published)" | services: "the next launch removes it (in the background), and nothing was published" | selftest: "the sweep removes only the very folder that was recorded (same inode), not another one made at that path since" | selftest: "the sweep only touches paths named the way FileKey names its scratch folders" | selftest: "ledger entries name the folder's disk, or don't ("-", or entries from before), and a broken one is refused" | selftest: "a temp folder moved away while in use is removed where it went, and another folder put at its path is left alone" | interop: "...and when the folder it was unpacked in was moved before the force-quit, the sweep finds the hidden temp folder where it went (" | interop: "a link in a temp folder is removed with it, and the folder it leads to is left as it was" | interop: "...and when a copy of that folder has been put back where it was, the sweep still finds the moved temp folder and removes it, and leaves the copy alone ("
+- Tests: interop: "the next launch's sweep removes it (and nothing was published)" | services: "the next launch removes it (in the background), and nothing was published" | selftest: "the sweep removes only the very folder that was recorded (same inode), not another one made at that path since" | selftest: "the sweep only touches paths named the way FileKey names its scratch folders" | selftest: "ledger entries name the folder's disk, or don't ("-", or entries from before), and a broken one is refused" | selftest: "a temp folder moved away while in use is removed where it went, and another folder put at its path is left alone" | interop: "...and when the folder it was unpacked in was moved before the force-quit, the sweep finds the hidden temp folder where it went (" | interop: "a link in a temp folder is removed with it, and the folder it leads to is left as it was" | interop: "...and when a copy of that folder has been put back where it was, the sweep still finds the moved temp folder and removes it, and leaves the copy alone (" | unit
 - Gaps: none
 
 ### LK-56 The sweep leaves alone what a running FileKey uses
@@ -514,9 +515,9 @@ As someone who starts another copy of FileKey while a lock is running, I can cou
 As someone who has a temp folder left by a crash on a disk that's now unplugged (or one that can't be emptied yet), I can count on FileKey trying again at each launch so that it's removed once it can be.
 - Accept: A folder the sweep can't empty yet stays in the ledger, and a later sweep removes it.
 - Accept: A folder on a disk that isn't connected stays in the ledger with no time limit, the folder that disk was mounted on isn't taken for it, and it's removed once the disk is back, even as another device.
-- Accept: An entry whose disk is there but whose folder isn't is dropped.
+- Accept: An entry whose disk is there but whose folder isn't is dropped. One that can't be read yet stays.
 - Accept: The Logs window says "Couldn't remove 1 leftover temporary folder. A disk may be disconnected. FileKey will try again next time it opens."
-- Tests: interop: "a temp folder the sweep can't empty yet stays in the ledger (" | interop: "a temp folder a crash left on another disk is kept track of while that disk is away (the folder it was mounted on isn't taken for it), and removed once it's back as another device (" | interop: "...and one made after the folder it went in was moved, then force-quit, still names its disk: removed once that disk is back as another device (" | selftest: "the sweep keeps an entry whose folder's disk isn't the one there now, folder untouched, and removes the folder once its disk is back, as another device" | selftest: "...an entry whose folder's disk is there and the folder isn't (nor some of its path) is dropped, and one whose disk isn't connected is kept"
+- Tests: interop: "a temp folder the sweep can't empty yet stays in the ledger (" | interop: "a temp folder a crash left on another disk is kept track of while that disk is away (the folder it was mounted on isn't taken for it), and removed once it's back as another device (" | interop: "...and one made after the folder it went in was moved, then force-quit, still names its disk: removed once that disk is back as another device (" | selftest: "the sweep keeps an entry whose folder's disk isn't the one there now, folder untouched, and removes the folder once its disk is back, as another device" | selftest: "...an entry whose folder's disk is there and the folder isn't (nor some of its path) is dropped, and one whose disk isn't connected is kept" | unit
 - Gaps: The Logs line isn't read. Test idea: launch the test build with a ledger entry for a disk that's away and read the Logs window.
 
 ## Locking: Progress and what the app says
@@ -1089,7 +1090,7 @@ As someone who has FileKey crash or force quit mid-unlock, I can count on no pla
 ### UL-61 The launch cleanup removes only FileKey's own temp folders
 As someone who starts FileKey after a crash, I can trust its cleanup so that it removes FileKey's leftovers and never anything of mine.
 - Accept: it touches only paths named the way FileKey names its temp folders, and only the very folder that was recorded (same disk and inode), not another made at that path since. A network disk may number its folders anew when it comes back, or say they're someone else's, so there it's the same disk and path, which ends in a random name.
-- Accept: on a network disk, only what FileKey makes in its temp folders goes, by name, and if there's anything else in one, that stays and the folder with it: others can put things there, and a link made on the server looks like an ordinary folder from the Mac.
+- Accept: on a network disk, only what FileKey makes in its temp folders goes, by name and kind, and if there's anything else in one, that stays and the folder with it: others can put things there, and a link made on the server looks like an ordinary folder from the Mac.
 - Accept: a temp folder moved while in use is removed where it went, and another folder put at its path is left alone; a link inside one is removed, not followed.
 - Accept: a temp folder a running FileKey still uses is left alone; one it can't empty yet, or one on a disk that isn't connected, stays in the ledger and is tried again at each launch, and is removed once its disk is back, even as another device.
 - Accept: when one is kept that way, the Logs window says "Couldn't remove 1 leftover temporary folder. A disk may be disconnected. FileKey will try again next time it opens."

@@ -1270,9 +1270,15 @@ public enum FileOps {
     /// that stays, and the folder with it. Others can put things in it there, and a link made on the server in its place
     /// looks like an ordinary folder from here, whatever folder it leads to.
     static func removeFolder(_ fd: Int32, at path: String) -> Removal {
-        let onNetwork = localDiskKind(fd) == nil
         guard let all = names(in: fd) else { return .outOfReach(errno) }
-        let own = onNetwork ? all.filter(isScratchItem) : all
+        var own = all
+        if localDiskKind(fd) == nil {
+            own = []
+            for name in all {
+                guard let mine = isScratchItem(name, in: fd) else { return .outOfReach(errno) }
+                if mine { own.append(name) }
+            }
+        }
         guard remove(own, in: fd) else { return .outOfReach(errno) }
         guard own.count == all.count else { return .notOurs }
         var st = stat(), named = stat()
@@ -1285,12 +1291,20 @@ public enum FileOps {
         return rmdir(name) == 0 ? .removed : .outOfReach(errno)
     }
 
-    /// Whether `name` is one FileKey gives what it makes in a temp folder: the file being written, the finished one, a
-    /// folder's zip and the folder being unpacked, or the "._" file beside one, where macOS keeps its extended attributes
-    /// on a disk that can't. (An update has others, but never on a network disk.)
-    static func isScratchItem(_ name: [UInt8]) -> Bool {
-        let own = isSidecarName(name) ? name.dropFirst(2) : name[...]
-        return ["pending", "done", "folder.zip", "folder"].contains { own.elementsEqual($0.utf8) }
+    /// Whether the item `name` in the temp folder open as `fd` is one FileKey makes there, by its name and its kind: the
+    /// file being written, the finished one and a folder's zip, each a file; the folder being unpacked; and the "._" file
+    /// beside one, where macOS keeps its extended attributes on a disk that can't. So of all the folders that could be
+    /// there, only one named "folder" goes, with everything in it. (An update has other items, but never on a network
+    /// disk.) nil when the disk can't say what it is.
+    static func isScratchItem(_ name: [UInt8], in fd: Int32) -> Bool? {
+        let sidecar = isSidecarName(name)
+        let own = sidecar ? name.dropFirst(2) : name[...]
+        guard ["pending", "done", "folder.zip", "folder"].contains(where: { own.elementsEqual($0.utf8) }) else { return false }
+        var st = stat()
+        guard withCName(name, { fstatat(fd, $0, &st, AT_SYMLINK_NOFOLLOW) }) == 0 else {
+            return errno == ENOENT ? true : nil // gone meanwhile, as a "._" file goes with its item
+        }
+        return st.st_mode & S_IFMT == (own.elementsEqual("folder".utf8) && !sidecar ? S_IFDIR : S_IFREG)
     }
 
     /// Remove the folder `name` in the folder open as `dirFD`, and everything in it, never through a link, and only
@@ -1400,6 +1414,14 @@ public enum FileOps {
     private static func ledgerEntry(_ d: URL) -> URL? {
         scratchLedger?.appendingPathComponent(String(sha256(ascii(d.path)).hex.prefix(32)))
     }
+
+    /// Whether `name` is one `ledgerEntry` gives.
+    private static func isLedgerName(_ name: String) -> Bool {
+        name.utf8.count == 32 && name.utf8.allSatisfy { (0x30...0x39).contains($0) || (0x61...0x66).contains($0) }
+    }
+
+    /// More than any entry takes: a path (at most 1024 bytes), its disk's name twice over, and five numbers.
+    private static let ledgerEntryLimit = 1 << 16
 
     /// One small file per scratch folder: "<pid> <process start> <device> <inode> <volume>\n<path>". The start time
     /// tells a later launch whether the process now using that pid is still the one that wrote the entry; the
@@ -1587,19 +1609,26 @@ public enum FileOps {
     /// cut). Entries whose process is still running (the same pid with the same start time: this run, or a
     /// second copy of the app) are left alone, so it is safe to run while work is in progress. Only the
     /// folder that was recorded is removed (see `removeRecorded`), and only at a path named the way this code
-    /// names them. A folder that can't be removed yet, or whose disk isn't connected, keeps its entry until it can be.
+    /// names them. A folder that can't be removed yet, or whose disk isn't connected, keeps its entry until it can be,
+    /// and so does an entry that can't be read. Whatever else is in the ledger's folder isn't FileKey's, and stays.
     @discardableResult
     public static func sweepAbandonedScratch() -> SweepReport {
-        let fm = FileManager.default
         var report = SweepReport()
-        guard let ledger = scratchLedger, let entries = try? fm.contentsOfDirectory(at: ledger, includingPropertiesForKeys: nil) else {
+        guard let ledger = scratchLedger,
+              let entries = try? FileManager.default.contentsOfDirectory(at: ledger, includingPropertiesForKeys: nil) else {
             return report
         }
         for entry in entries {
-            guard let data = try? Data(contentsOf: entry), let text = String(data: data, encoding: .utf8),
-                  let record = LedgerEntry(text) else {
-                try? fm.removeItem(at: entry)
-                report.refused += 1
+            var st = stat()
+            guard lstat(entry.path, &st) == 0, st.st_mode & S_IFMT == S_IFREG, st.st_size <= ledgerEntryLimit else { continue }
+            let named = isLedgerName(entry.lastPathComponent)
+            guard let data = try? Data(contentsOf: entry) else {
+                if named { report.kept += 1 }
+                continue
+            }
+            guard let record = String(data: data, encoding: .utf8).flatMap({ LedgerEntry($0) }) else {
+                // An entry too damaged to say what it was for.
+                if named, unlink(entry.path) == 0 { report.refused += 1 }
                 continue
             }
             if record.ownerIsRunning { report.live += 1; continue }
@@ -1616,7 +1645,7 @@ public enum FileOps {
             } else {
                 report.refused += 1
             }
-            try? fm.removeItem(at: entry)
+            unlink(entry.path)
         }
         return report
     }
