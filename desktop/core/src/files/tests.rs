@@ -1201,7 +1201,8 @@ fn a_first_name_that_wouldnt_go_goes_at_the_next_launch() {
     assert_eq!(ledger.names().len(), 1);
     assert_eq!(files.sweep(), Sweep { removed: 1, ..Sweep::default() });
     assert_eq!((dir.names(), ledger.names().len()), (names_of(["a.txt", "a.txt.filekey"]), 0));
-    assert_eq!(fs::read(unlock(&files, &locked).unwrap().output).unwrap(), b"a");
+    // By one that can let go of them: Linux takes a second to open a file on a Windows share by the other one of two names.
+    assert_eq!(fs::read(unlock(&Files::new(None), &locked).unwrap().output).unwrap(), b"a");
 }
 
 #[test]

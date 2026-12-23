@@ -65,8 +65,8 @@ crash() {
         left="$HOME/.filekey-scratch-00000000-0000-4000-8000-000000000000" record="$HOME/.local/state/filekey/scratch"
         mkdir -p "$left/folder" "$record"
         echo "a secret" >"$left/folder/secret.txt"
-        disk="$(findmnt -nro FSTYPE,SOURCE -T "$left")"
-        echo "1 folder $(stat -c %i "$left") $(hex "$disk") $(hex "$left")" >"$record/$(printf %032d 1)"
+        read -r kind source < <(df --output=fstype,source "$left" | tail -n 1)
+        echo "1 folder $(stat -c %i "$left") $(hex "$kind $source") $(hex "$left")" >"$record/$(printf %032d 1)"
     '
 }
 

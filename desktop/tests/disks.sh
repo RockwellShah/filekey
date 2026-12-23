@@ -52,8 +52,8 @@ for name in vfat exfat ntfs3 cifs nfs; do
   export FILEKEY_TEST_DIR="$work/$name/tests"
   try "$name"
   if [ "${connect[$name]:-}" ]; then
-    # Pulled out after a crash, and connected again.
-    export FILEKEY_TEST_RECONNECT="sudo umount $work/$name && ${connect[$name]}"
+    # Pulled out after a crash, and connected again. Linux takes a moment to list a disk by its own number, which FileKey goes by.
+    export FILEKEY_TEST_RECONNECT="sudo umount $work/$name && ${connect[$name]} && sudo udevadm settle"
     try "$name once it's connected again" a_leftover_goes_once_its_disk_is_connected_again -- --ignored
   fi
   echo "left behind: $(ls -A "$work/$name/tests")"
