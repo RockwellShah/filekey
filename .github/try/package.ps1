@@ -18,9 +18,13 @@ function Press([string] $Name) {
     if ($it.TryGetCurrentPattern([TogglePattern]::Pattern, [ref] $how)) { $how.Toggle() } else { $it.GetCurrentPattern([InvokePattern]::Pattern).Invoke() }
 }
 
-function Enter-Text([string] $Text) {
+# Typed letters get lost where Windows suggests how a path goes on.
+function Paste([string] $Text) {
     Start-Sleep 1
-    [System.Windows.Forms.SendKeys]::SendWait("$Text{ENTER}")
+    Set-Clipboard $Text
+    [System.Windows.Forms.SendKeys]::SendWait("^v")
+    Start-Sleep 1
+    [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
 }
 
 # The package, signed, and a later one with the stand-in as FileKey.exe.
@@ -79,9 +83,9 @@ Copy-Item "$PSScriptRoot/Sample.txt.filekey" $folder
 Press "Recovery"
 Press "Decrypt with Recovery Code…"
 [void] (Until "the file chooser" { "$(Get-TextOf FileKey)" -match "File name:" })
-Enter-Text "$folder\Sample.txt.filekey"
+Paste "$folder\Sample.txt.filekey"
 [void] (Until "the window for the code" { "$(Get-TextOf FileKey)" -match "Enter your recovery code" })
-Enter-Text "fkeyrec1q8ca8q23smeht3pgg3afj5k05w80flmepyfng70x77xjwa5cqfpr5t3pcvasaqm3eh"
+Paste "fkeyrec1q8ca8q23smeht3pgg3afj5k05w80flmepyfng70x77xjwa5cqfpr5t3pcvasaqm3eh"
 $opened = "$folder\Sample.txt"
 Check "it decrypts a file, right beside it" $(try { Until "the file" { Test-Path $opened } } catch { Write-Host "     $_"; Get-TextOf FileKey | Write-Host })
 Check "just as it was" ((Get-Content $opened -ErrorAction Ignore) -eq "You decrypted this file with FileKey.")
