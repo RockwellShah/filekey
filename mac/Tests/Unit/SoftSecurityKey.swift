@@ -49,6 +49,12 @@ final class SoftSecurityKey: HIDReportLink, @unchecked Sendable {
         var failLastWriteOf: UInt8?
         /// The fingerprint reader was blocked before (no tries left): it says so at once, with no touch.
         var fingerprintsBlocked = false
+        /// PIN tries left.
+        var pinTries = 8
+        /// Once touched, the CTAP 2.0 touch request gets PIN_AUTH_INVALID, not PIN_INVALID, as from many keys.
+        var touchSaysAuthInvalid = false
+        /// The CTAP 2.0 touch request gets OPERATION_DENIED this many times first, as from a Titan v2 nobody touches.
+        var touchDenials = 0
     }
 
     struct Passkey {
@@ -92,6 +98,7 @@ final class SoftSecurityKey: HIDReportLink, @unchecked Sendable {
 
     init(_ config: Config = Config()) {
         self.config = config
+        pinRetries = config.pinTries
         if config.fingerprintsBlocked { uvRetries = 0 }
     }
 
@@ -382,7 +389,12 @@ final class SoftSecurityKey: HIDReportLink, @unchecked Sendable {
                 waitingForCancel = true
                 return
             }
-            return answer(config.clientPin == true ? CTAP2Failure.pinInvalid : CTAP2Failure.pinNotSet)
+            if config.touchDenials > 0 {
+                config.touchDenials -= 1
+                return answer(CTAP2Failure.operationDenied)
+            }
+            guard config.clientPin == true else { return answer(CTAP2Failure.pinNotSet) }
+            return answer(config.touchSaysAuthInvalid ? CTAP2Failure.pinAuthInvalid : CTAP2Failure.pinInvalid)
         }
         guard let cdh = p?[1]?.bytesValue, let rpId = p?[2]?["id"]?.textValue, let userID = p?[3]?["id"]?.bytesValue,
               p?[4]?.arrayValue?.contains(where: { $0["alg"]?.intValue == -7 }) == true

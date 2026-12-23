@@ -2430,7 +2430,7 @@ As someone with a fingerprint security key, I can touch it once so that FileKey 
 
 ### SK-06 Sign in with a PIN
 As someone whose security key has a PIN, I can type it in FileKey's window so that the key lets FileKey in.
-- Accept: CTAP 2.1 keys get a token for filekey.app by PIN, CTAP 2.0 keys getPinToken. A wrong PIN says so with the tries left; one shorter than the key's least is asked again without being sent. After the PIN, the key's "touch needed" shows as "Touch your security key".
+- Accept: CTAP 2.1 keys get a token for filekey.app by PIN, CTAP 2.0 keys getPinToken. A wrong PIN says so with the tries left; one shorter than the key's least is asked again without being sent. On the key's last try, both say so. After the PIN, the key's "touch needed" shows as "Touch your security key".
 - Tests: unit
 - Gaps: The app's windows for it aren't built yet.
 
@@ -2448,7 +2448,7 @@ As someone with more than one FileKey passkey on my security key, I can pick the
 
 ### SK-09 Keys and passkeys FileKey can't use
 As someone whose key can't work with FileKey, I can see why so that I know what to do.
-- Accept: No PIN set and no fingerprint: "Set a PIN on this security key first". A key that can't verify anyone, or has no hmac-secret, is refused before any touch. No FileKey passkey on the key, a passkey without hmac-secret, an unverified answer and a locked PIN each say so.
+- Accept: No PIN set and no fingerprint: "Set a PIN on this security key first". A key that can't verify anyone, or has no hmac-secret, is refused before any touch. No FileKey passkey on the key, a passkey without hmac-secret, an unverified answer and a locked PIN each say so. A PIN that was locked before isn't asked for.
 - Tests: unit
 - Gaps: none
 
@@ -2466,8 +2466,8 @@ As someone with no key in, or several, I can plug in or take out keys while File
 
 ### SK-12 Touch the key instead of Apple's window
 As someone whose passkey is on a security key, I can just touch the key while Apple's passkey window is up so that FileKey uses the key instead.
-- Accept: While Apple's window is up and one security key is plugged in, FileKey watches it, showing nothing: a fingerprint key waits for a finger, a PIN key for a touch (authenticatorSelection, or CTAP 2.0's zero-length request). Once the key is used, FileKey hears it first (Apple's window goes) and the rest shows in FileKey's window; a fingerprint key needs no more.
-- Accept: With no key, several, or one FileKey can't use, it ends at once and silently; nobody touching it ends it after the key's own number of asks; Apple's window answering first tells the key to stop waiting.
+- Accept: While Apple's window is up and one security key is plugged in, FileKey watches it, showing nothing: a fingerprint key waits for a finger, a PIN key for a touch (authenticatorSelection, or CTAP 2.0's zero-length request, which keys with a PIN answer to a touch as a PIN that's wrong or not valid). Once the key is used, FileKey hears it first (Apple's window goes) and the rest shows in FileKey's window; a fingerprint key needs no more.
+- Accept: With no key, several, or one FileKey can't use, it ends at once and silently; nobody touching it ends it after the key's own number of asks (some keys call that a no, such as Google's Titan v2, so a no only ends it when it comes within 20 seconds); Apple's window answering first tells the key to stop waiting.
 - Tests: unit
 - Gaps: The app's own windows for it aren't built yet; a real key alongside Apple's window is checked by hand.
 

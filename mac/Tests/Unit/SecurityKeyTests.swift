@@ -278,7 +278,15 @@ private func ceremonyTests() {
         p.pins = ["12"]
         let short = run { try await s.signInOne(rpId: rp, salt1: salt, allow: [id]) }
         expect("SK-06", "a PIN shorter than the key's least is asked again, not sent; Cancel then ends it",
-               code(short) == "cancelled" && p.asks.suffix(2) == [.enter(left: 8), .tooShort(minimum: 4)])
+               code(short) == "cancelled" && p.asks.suffix(2) == [.enter(left: 8), .tooShort(minimum: 4, left: 8)])
+        c.pinTries = 1
+        let last = SoftSecurityKey(c)
+        _ = last.addPasskey(rpId: rp, name: "x")
+        let q = TestPrompter()
+        q.pins = ["12", "1234"]
+        let kept = run { try await session(last, q).signInOne(rpId: rp, salt1: salt) }
+        expect("SK-06", "...and on the key's last try, that's still said after a PIN too short to send",
+               (try? kept.get()) != nil && q.asks == [.enter(left: 1), .tooShort(minimum: 4, left: 1)])
     }
 
     // A CTAP 2.1 PIN key (tokens by PIN with permissions).
@@ -387,6 +395,13 @@ private func ceremonyTests() {
         p.pins = Array(repeating: "9999", count: 8)
         let r = run { try await session(key, p).signIn(rpId: rp, salt1: salt, allow: [id]) }
         expect("SK-09", "the PIN's last try locks it, and FileKey says so", code(r) == "security_key_pin_blocked" && p.asks.last == .wrong(left: 1))
+        c.pinTries = 0
+        let locked = SoftSecurityKey(c)
+        _ = locked.addPasskey(rpId: rp, name: "x")
+        let q = TestPrompter()
+        q.pins = ["1234"]
+        expect("SK-09", "...and one whose PIN was locked before isn't asked for a PIN",
+               code(run { try await session(locked, q).signIn(rpId: rp, salt1: salt) }) == "security_key_pin_blocked" && q.asks.isEmpty)
     }
 
     // Cancel while the key waits for a touch: CANCEL goes to the key, and the session ends "cancelled".
@@ -665,6 +680,31 @@ private func ceremonyTests() {
         expect("SK-12", "watching a CTAP 2.0 PIN key: its zero-length touch request picks it, then the PIN",
                (try? or.get())?.first.withUnsafeBytes { Data($0) } == oldKey.expectedPRF(oid, input: salt)
                    && o.heard.first == "touched" && oldKey.log.contains("touch-request") && oldKey.passkeys.count == 1)
+        /// A sign-in on such a key while watching, with these settings: what it gave, the key and what the prompter heard.
+        func watched(_ config: SoftSecurityKey.Config) -> (result: Result<SecurityKeyAnswer, Error>, key: SoftSecurityKey, prompter: TestPrompter) {
+            let key = SoftSecurityKey(config)
+            _ = key.addPasskey(rpId: rp, name: "Old")
+            let prompter = TestPrompter()
+            prompter.pins = ["1234"]
+            let s = session(key, prompter)
+            s.watching = true
+            return (run { try await s.signInOne(rpId: rp, salt1: salt) }, key, prompter)
+        }
+        d.touchSaysAuthInvalid = true
+        let solo = watched(d)
+        expect("SK-12", "...also one that then says PIN auth invalid, as many do (older YubiKey 5s, SoloKeys, Nitrokeys)",
+               (try? solo.result.get()) != nil && solo.prompter.heard.first == "touched" && solo.key.passkeys.count == 1)
+        d.touchDenials = 2
+        let no = watched(d)
+        expect("SK-12", "...while a no on the key's own screen ends the watch, with nothing shown",
+               code(no.result) == "security_key_denied" && no.prompter.heard.isEmpty && no.key.log.filter { $0 == "touch-request" }.count == 1)
+        let limit = CTAP2Client.gaveUpAfter
+        CTAP2Client.gaveUpAfter = 0
+        let titan = watched(d)
+        CTAP2Client.gaveUpAfter = limit
+        expect("SK-12", "...and one that says that when nobody has touched it in its time (Google's Titan v2) is asked again until someone does",
+               (try? titan.result.get()) != nil && titan.prompter.heard.first == "touched"
+                   && titan.key.log.filter { $0 == "touch-request" }.count == 3)
 
         let made = TestPrompter()
         let ms = session(SoftSecurityKey(), made)

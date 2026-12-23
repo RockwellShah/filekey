@@ -35,8 +35,8 @@ enum SecurityKeyPINAsk: Equatable {
     case enter(left: Int?)
     /// The last one was wrong.
     case wrong(left: Int?)
-    /// The last one was too short.
-    case tooShort(minimum: Int)
+    /// The last one was too short, so it never went to the key: as many tries are left as before.
+    case tooShort(minimum: Int, left: Int?)
 }
 
 @MainActor
@@ -310,8 +310,10 @@ final class SecurityKeySession {
         guard !info.noPINForPasskeys else { throw Self.cantVerify }
         guard !info.forcePINChange else { throw Self.changePIN }
         try await waitForTouch(client, info, rpId: rpId)
-        var ask = SecurityKeyPINAsk.enter(left: try? await blocking { try client.pinRetries(version) })
+        var left = try? await blocking { try client.pinRetries(version) }
+        var ask = SecurityKeyPINAsk.enter(left: left)
         while true {
+            guard left != 0 else { throw Self.pinLocked } // no PIN would do any more
             guard let prompter else { throw CTAPHID.cancelled }
             let minimum = info.minPINLength
             let question = ask
@@ -320,11 +322,11 @@ final class SecurityKeySession {
             // The key counts the PIN's length in Unicode code points (normalized to NFC), and takes 63 bytes at most.
             let normalized = pin.precomposedStringWithCanonicalMapping
             if normalized.unicodeScalars.count < info.minPINLength {
-                ask = .tooShort(minimum: info.minPINLength)
+                ask = .tooShort(minimum: info.minPINLength, left: left)
                 continue
             }
             guard normalized.utf8.count <= 63 else {
-                ask = .wrong(left: nil)
+                ask = .wrong(left: left)
                 continue
             }
             show(.working)
@@ -336,7 +338,8 @@ final class SecurityKeySession {
                 return token
             } catch let f as CTAP2Failure where f.status == CTAP2Failure.pinInvalid {
                 log.append("pin wrong")
-                ask = .wrong(left: try? await blocking { try client.pinRetries(version) })
+                left = try? await blocking { try client.pinRetries(version) }
+                ask = .wrong(left: left)
             } catch let f as CTAP2Failure where f.status == CTAP2Failure.pinAuthBlocked {
                 throw Self.unplugAndRetry
             } catch let f as CTAP2Failure where f.status == CTAP2Failure.pinBlocked {

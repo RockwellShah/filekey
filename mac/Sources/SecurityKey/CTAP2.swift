@@ -269,8 +269,12 @@ final class CTAP2Client: @unchecked Sendable { // used from one queue at a time
     }
 
     /// Waits for a touch that picks this key (CTAP 2.1's authenticatorSelection). A CTAP 2.0 key has no such
-    /// command: a makeCredential with a zero-length pinUvAuthParam makes it wait for a touch and then refuse (PIN
-    /// invalid or not set), which is the touch. Nothing is saved either way.
+    /// command: a makeCredential with a zero-length pinUvAuthParam makes it wait for a touch and then refuse, which is
+    /// the touch. It should say PIN invalid, or not set, but many keys with a PIN (older YubiKey 5s, SoloKeys,
+    /// Nitrokeys, Feitian's) say PIN auth invalid, which Chrome takes as the touch too. Nothing is saved either way.
+    ///
+    /// Not touched in time, one of them (Google's Titan v2, after 23 seconds) says "denied", as if the person had said
+    /// no: after `gaveUpAfter` seconds that's a timeout. Sooner, it's a no, from a key with a screen of its own.
     func select(rpId: String, ctap21: Bool) throws {
         if ctap21 {
             _ = try request(Self.selectionCommand, nil, timeout: Self.touchTimeout)
@@ -284,13 +288,20 @@ final class CTAP2Client: @unchecked Sendable { // used from one queue at a time
             8: .bytes(Data()),
             9: 1,
         ])
+        let asked = ProcessInfo.processInfo.systemUptime
         do {
             _ = try request(Self.makeCredentialCommand, parameters, timeout: Self.touchTimeout)
             throw CBOR.malformed // a key that saved something here isn't behaving
-        } catch let f as CTAP2Failure where f.status == CTAP2Failure.pinInvalid || f.status == CTAP2Failure.pinNotSet {
+        } catch let f as CTAP2Failure where [CTAP2Failure.pinInvalid, CTAP2Failure.pinAuthInvalid, CTAP2Failure.pinNotSet].contains(f.status) {
             return
+        } catch let f as CTAP2Failure where f.status == CTAP2Failure.operationDenied
+            && ProcessInfo.processInfo.systemUptime - asked >= Self.gaveUpAfter {
+            throw CTAP2Failure(status: CTAP2Failure.userActionTimeout, command: f.command)
         }
     }
+
+    /// How long a CTAP 2.0 key has waited for a touch when its "denied" means that none came (see `select`).
+    static var gaveUpAfter: TimeInterval = 20
 
     // MARK: Passkeys
 
