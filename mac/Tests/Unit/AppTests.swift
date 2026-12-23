@@ -16,6 +16,7 @@ func appTests() {
     keyFailureTests()
     stopLineTests()
     keepAwakeTests()
+    reportLockTests()
     updateTests()
     updatePageTests()
     whatsNewTests()
@@ -163,6 +164,10 @@ private func stopLineTests() {
                && Wording.stopLine(.sleep, inProgress: 0, waiting: 1, waitingForCode: 0) == "The Mac went to sleep, so FileKey stopped 1 job waiting for your passkey.")
     expect("PK-21 AP-53", "...three kinds read as a list",
            Wording.stopLine(.stop, inProgress: 2, waiting: 1, waitingForCode: 1) == "Stopped 2 jobs in progress, 1 waiting for your passkey and 1 waiting for a recovery code.")
+    expect("AP-16 BK-08", "...and what isn't a job has a line of its own, with the reason when nobody pressed Stop",
+           Wording.stoppedLine(.screen, "setting up a backup key") == "The screen locked, so setting up a backup key stopped."
+               && Wording.stoppedLine(.sleep, "the passkey match check") == "The Mac went to sleep, so the passkey match check stopped."
+               && Wording.stoppedLine(.stop, "creating a passkey") == "Creating a passkey stopped.")
 }
 
 // MARK: Keeping the Mac awake
@@ -186,14 +191,34 @@ private func keepAwakeTests() {
         return reasonsAwake() == reasons
     }
     let before = reasonsAwake()
-    let lock = Job(mode: .lock, keySource: .passkey).keepAwake(), unlock = Job(mode: .unlock, keySource: .recoveryCode).keepAwake()
+    let lock = Job(mode: .lock, keySource: .passkey), unlock = Job(mode: .unlock, keySource: .recoveryCode)
+    lock.keepAwake()
+    unlock.keepAwake()
     let both = settles(on: ["Decrypting files", "Encrypting files"])
-    ProcessInfo.processInfo.endActivity(lock)
+    // A stop takes it back at once, and the work's end again, once it gets there.
+    lock.letSleep()
+    lock.letSleep()
     let one = settles(on: ["Decrypting files"])
-    ProcessInfo.processInfo.endActivity(unlock)
+    unlock.letSleep()
     let none = settles(on: [])
-    expect("AP-57", "while a request's work goes on, macOS is told not to put the Mac to sleep when it's left alone, in words that name no file, and each request takes its own back when its work ends",
+    expect("AP-57", "while a request's work goes on, macOS is told not to put the Mac to sleep when it's left alone, in words that name no file, and each request takes its own back when it's stopped or its work ends",
            before.isEmpty && both && one && none)
+}
+
+/// What a screen lock leaves of the progress window's report.
+@MainActor
+private func reportLockTests() {
+    let on = Job(mode: .unlock, keySource: .passkey), over = Job(mode: .unlock, keySource: .passkey)
+    func left(_ line: ReportLine) -> String? { line.afterLock(goesOn: { $0 === on }).map { "\($0.text) keep=\($0.keep)" } }
+    let named = "Couldn't decrypt “a.txt.filekey”: that's another passkey's.", nameless = "Couldn't decrypt a file (auth_failed)."
+    expect("AP-40 AP-59", "a screen lock leaves what didn't happen in work that goes on, without the file's name",
+           left(ReportLine(text: named, nameless: nameless, job: on)) == "\(nameless) keep=true")
+    expect("AP-40", "...and clears what's said of a request that's over, even one nobody has read",
+           left(ReportLine(text: named, nameless: nameless, job: over)) == nil && left(ReportLine(text: named)) == nil)
+    expect("AP-40", "...while a line that names no file stays as it is",
+           left(ReportLine(text: "The Mac went to sleep.", keep: true)) == "The Mac went to sleep. keep=true")
+    expect("AP-56 AP-59", "...and so does the news that a file was saved although its work was stopped, without its name",
+           left(ReportLine(text: "Decrypted “a.txt” anyway.", nameless: "Decrypted a file anyway.", lasting: true)) == "Decrypted a file anyway. keep=true")
 }
 
 // MARK: Check for Updates

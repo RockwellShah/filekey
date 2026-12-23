@@ -628,8 +628,9 @@ func runSelfTest() throws {
     try FileManager.default.createDirectory(at: victim, withIntermediateDirectories: false)
     var vst = stat()
     lstat(victim.path, &vst)
+    let entryFile = ledgerDir.appendingPathComponent(String(repeating: "e", count: 32)) // a name as FileKey gives one
     func plant(inode: UInt64) throws {
-        try Data("\(deadPid) 5 \(UInt32(bitPattern: vst.st_dev)) \(inode)\n\(victim.path)".utf8).write(to: ledgerDir.appendingPathComponent("entry"))
+        try Data("\(deadPid) 5 \(UInt32(bitPattern: vst.st_dev)) \(inode)\n\(victim.path)".utf8).write(to: entryFile)
     }
     try plant(inode: vst.st_ino + 1)
     let other = FileOps.sweepAbandonedScratch()
@@ -642,7 +643,6 @@ func runSelfTest() throws {
     // Entries name the folder's disk (its volume), which stays the same when the disk comes back as another device. A
     // folder whose disk isn't there, or has another disk in its place, keeps its entry; one whose disk is there and
     // that isn't is gone, however much of its path went with it.
-    let entryFile = ledgerDir.appendingPathComponent("entry")
     let noDisk = "uuid 00000000-0000-0000-0000-000000000000"
     func plantEntry(_ path: String, device: UInt32, inode: UInt64, volume: String?) throws {
         try Data("\(deadPid) 5 \(device) \(inode) \(volume.map { Data($0.utf8).hex } ?? "-")\n\(path)".utf8).write(to: entryFile)

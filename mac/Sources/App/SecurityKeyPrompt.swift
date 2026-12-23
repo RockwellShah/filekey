@@ -86,8 +86,9 @@ final class SecurityKeyPrompt: SecurityKeyPrompter {
             s = screen("pin", "Enter your security key's PIN", Self.triesLeft(left))
         case .wrong(let left):
             s = screen("pin-wrong", "Wrong PIN", "Try again." + (Self.triesLeft(left).isEmpty ? "" : " " + Self.triesLeft(left)))
-        case .tooShort(let minimum):
-            s = screen("pin-short", "That PIN is too short", "Your security key's PIN has at least \(minimum) characters.")
+        case .tooShort(let minimum, let left):
+            s = screen("pin-short", "That PIN is too short", "Your security key's PIN has at least \(minimum) characters."
+                + (Self.triesLeft(left).isEmpty ? "" : " " + Self.triesLeft(left)))
         }
         s.showsPIN = true
         s.buttons = [.init(title: "Cancel", choice: .cancel, role: .cancel), .init(title: "Continue", choice: .ok, role: .preferred)]
