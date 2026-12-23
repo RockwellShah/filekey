@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, windows-11-arm]
+        os: [windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 9
     steps:

@@ -144,6 +144,9 @@ New-Item "$windows\Run" -ErrorAction Ignore | Out-Null
 New-ItemProperty "$windows\Run" "FileKey test" -Value "`"$notes\stand-in.exe`" --something-else" | Out-Null
 $noted = Get-ChildItem "$windows\Explorer\SessionInfo" -Recurse | Where-Object PSChildName -in "StartupHasBeenRun", "RunStuffHasBeenRun"
 $noted | Remove-Item -Recurse
+# A new computer with Windows 11 would ask about privacy then, in front of everything.
+$asks = New-Item "HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE" -Force
+$asks | New-ItemProperty -Name DisablePrivacyExperience -Value 1 | Out-Null
 Stop-Process -Name explorer -Force
 $told = try { Until "what opens at login" { Get-Told } 60 } catch { $null }
 Start-Sleep 20
@@ -154,6 +157,7 @@ if ($told) {
     Write-Host "     Explorer opens nothing at login on this computer, so what FileKey is told then isn't tested here."
 }
 Remove-ItemProperty "$windows\Run" "FileKey test"
+$asks | Remove-Item
 Open-Folder
 
 # Removing it while it runs
