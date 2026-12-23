@@ -2,7 +2,7 @@
 //! the computer goes to sleep or the screen locks. Each desktop has some of it its own way.
 
 use crate::computer::{Chooser, Choosing};
-use crate::system::{Stop, note, on_lock};
+use crate::system::{ScreenLocks, Stop, note};
 use crate::tasks;
 use crate::wording::StopReason;
 use filekey_core::{Error, Result};
@@ -186,18 +186,18 @@ impl Drop for KeptAwake {
 
 /// Say when the computer goes to sleep, and when the screen locks.
 pub fn watch(session: Option<Connection>, stop: Stop) {
-    let locked = Rc::new(on_lock(stop.clone()));
+    let locks = Rc::new(ScreenLocks::new(stop.clone()));
     tasks::start({
-        let locked = locked.clone();
+        let locks = locks.clone();
         async move {
             let Ok(system) = Connection::system().await else { return note("no system bus") };
             tasks::start(said(watch_sleep(system.clone(), stop), "sleep"));
-            tasks::start(said(watch_lock(system, locked), "screen lock"));
+            tasks::start(said(watch_lock(system, locks), "screen lock"));
         }
     });
     if let Some(session) = session {
         for desktop in &SCREENSAVERS {
-            tasks::start(said(watch_screensaver(session.clone(), desktop, locked.clone()), "screensaver"));
+            tasks::start(said(watch_screensaver(session.clone(), desktop, locks.clone()), "screensaver"));
         }
     }
 }
@@ -230,7 +230,7 @@ async fn watch_sleep(system: Connection, stop: Stop) -> zbus::Result<()> {
 }
 
 /// GNOME and KDE say in the session's record that the screen is locked. Others at least follow when a lock is asked for there.
-async fn watch_lock(system: Connection, locked: Rc<impl Fn() + 'static>) -> zbus::Result<()> {
+async fn watch_lock(system: Connection, locks: Rc<ScreenLocks>) -> zbus::Result<()> {
     let login = object(&system, LOGIN, "/org/freedesktop/login1", "org.freedesktop.login1.Manager").await?;
     let named = std::env::var("XDG_SESSION_ID").unwrap_or_else(|_| "auto".into());
     let mut session: zbus::Result<OwnedObjectPath> = login.call("GetSession", &(named,)).await;
@@ -243,17 +243,19 @@ async fn watch_lock(system: Connection, locked: Rc<impl Fn() + 'static>) -> zbus
     let properties = object(&system, LOGIN, session.as_str(), "org.freedesktop.DBus.Properties").await?;
     let mut changes = properties.receive_signal("PropertiesChanged").await?;
     tasks::start({
-        let locked = locked.clone();
+        let locks = locks.clone();
         async move {
             while asks.next().await.is_some() {
-                locked();
+                locks.locked();
             }
         }
     });
     while let Some(change) = changes.next().await {
         let (_, now, _): (String, HashMap<String, OwnedValue>, Vec<String>) = change.body().deserialize()?;
-        if now.get("LockedHint").is_some_and(|hint| hint.downcast_ref::<bool>() == Ok(true)) {
-            locked();
+        match now.get("LockedHint").map(|hint| hint.downcast_ref::<bool>()) {
+            Some(Ok(true)) => locks.locked(),
+            Some(Ok(false)) => locks.unlocked(),
+            _ => {}
         }
     }
     Ok(())
@@ -288,18 +290,20 @@ const SCREENSAVERS: [Screensaver; 3] = [
     },
 ];
 
-async fn watch_screensaver(session: Connection, desktop: &'static Screensaver, locked: Rc<impl Fn() + 'static>) -> zbus::Result<()> {
+async fn watch_screensaver(session: Connection, desktop: &'static Screensaver, locks: Rc<ScreenLocks>) -> zbus::Result<()> {
     let screensaver = object(&session, desktop.name, desktop.path, desktop.name).await?;
     let mut changes = screensaver.receive_signal("ActiveChanged").await?;
     while let Some(change) = changes.next().await {
-        if change.body().deserialize::<bool>()? {
-            let says_no = |command: &&[&str]| {
-                Command::new(command[0]).args(&command[1..]).output().is_ok_and(|answer| answer.stdout.starts_with(b"false"))
-            };
-            let locks = tasks::background(move || Ok(!desktop.locks.iter().any(says_no))).await;
-            if locks.unwrap_or(true) {
-                locked();
-            }
+        if !change.body().deserialize::<bool>()? {
+            locks.unlocked();
+            continue;
+        }
+        let says_no = |command: &&[&str]| {
+            Command::new(command[0]).args(&command[1..]).output().is_ok_and(|answer| answer.stdout.starts_with(b"false"))
+        };
+        let is_a_lock = tasks::background(move || Ok(!desktop.locks.iter().any(says_no))).await;
+        if is_a_lock.unwrap_or(true) {
+            locks.locked();
         }
     }
     Ok(())

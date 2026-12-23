@@ -1,5 +1,6 @@
 //! What FileKey asks of the computer that it runs on. The tests have one of their own.
 
+use crate::ending::Ending;
 use crate::updates::Found;
 use filekey_core::Result;
 use filekey_passkeys::{Answer, Created, Via};
@@ -18,6 +19,8 @@ pub struct Prompt {
     pub over: Option<isize>,
     /// Told whenever the person gets on with it (a code scanned, a touch, a PIN), so that they get the whole time again.
     pub moved: Rc<dyn Fn()>,
+    /// Closes it once it ends.
+    pub stop: Rc<Ending>,
 }
 
 /// A passkey, by its public ID, and where it was saved.
@@ -63,12 +66,16 @@ pub trait Computer {
     /// Letting go of what this gives closes the prompt.
     fn sign_in(&self, prompt: Prompt, wanted: Wanted) -> Later<Result<Answer>>;
 
-    /// Save a new passkey called `name`. `with_key` asks for its key right away, which only some give. Letting go of what this gives
-    /// closes the prompt.
+    /// Save a new passkey called `name`. `with_key` asks for its key right away, which only some give. A few seconds after `prompt.stop`
+    /// this ends at the latest: with the passkey if it was saved all the same, since it's there now.
     fn create_passkey(&self, prompt: Prompt, name: String, with_key: bool) -> Later<Result<Created>>;
 
     /// Bring the passkey prompt that's open forward.
     fn show_prompt(&self);
+
+    /// A passkey is still being asked for. After its prompt has closed, that's only until a security key has been told, which would go on
+    /// blinking without that.
+    fn is_asking(&self) -> bool;
 
     /// What the person chose, which is nothing if they changed their mind. Letting go of what this gives closes the chooser.
     fn choose(&self, chooser: Chooser) -> Later<Result<Vec<PathBuf>>>;
@@ -81,9 +88,9 @@ pub trait Computer {
     /// `private` keeps it out of the clipboard's history and off other devices, as far as the system lets a program say so.
     fn copy(&self, text: &str, private: bool) -> bool;
 
-    fn copied(&self) -> Option<String>;
-
-    fn clear_copied(&self);
+    /// Clear the clipboard if `is_it` says so of the text on it. It gives whether that's off the clipboard now, which it can't tell, or
+    /// change, while another program holds that.
+    fn clear_copied(&self, is_it: &dyn Fn(&str) -> bool) -> bool;
 
     /// The computer doesn't go to sleep by itself until what this gives is let go. Anyone on it may read the reason.
     fn keep_awake(&self, why: &'static str) -> Box<dyn Any>;

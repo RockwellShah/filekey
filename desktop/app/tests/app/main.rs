@@ -63,6 +63,7 @@ scenarios! {
         a_screen_lock_is_told_of_once,
         a_screensaver_stops_filekey_only_if_it_locks,
         another_copy_hands_over_what_it_was_started_for,
+        quit_leaves_nothing_behind,
         the_icon_waits_for_a_place_to_be,
         a_file_is_shown_in_its_folder,
         an_address_opens_with_what_the_person_uses,
@@ -93,6 +94,8 @@ scenarios! {
         a_phone_and_a_security_key_are_asked_at_once,
         a_key_that_cant_be_used_says_why,
         a_new_passkey_is_saved_on_a_security_key,
+        one_thats_saved_just_as_its_stopped_counts,
+        only_what_the_person_does_gives_them_more_time,
     }
     requests {
         a_lock_and_an_unlock_each_ask_for_the_passkey,
@@ -140,17 +143,24 @@ scenarios! {
         an_unlock_never_opens_the_setup_window,
         a_passkey_from_the_menu_locks_nothing,
         a_name_of_the_persons_own,
+        a_box_cant_undo,
         the_usual_name_counts_what_was_saved,
         a_recovery_code_thats_open_goes_for_the_new_passkeys,
         a_recovery_code_thats_on_its_way_doesnt,
         create_passkey_waits_its_turn_once,
         a_screen_lock_closes_the_setup_window,
         a_setup_cut_short_says_what_losing_the_passkey_means,
+        a_passkey_thats_saved_just_as_its_stopped_counts,
+        one_that_doesnt_work_is_told_of_even_then,
+        one_thats_saved_just_as_its_time_is_up_counts,
     }
     recovery {
         a_code_shows_behind_a_warning,
         a_copied_code_leaves_the_clipboard,
         a_copied_code_leaves_what_was_copied_since,
+        a_copied_code_is_followed_until_its_gone,
+        a_copy_that_fails_halfway_leaves_nothing,
+        what_was_erased_never_comes_back,
         saying_no_shows_nothing,
         a_typed_code_decrypts,
         a_code_only_some_files_need,
@@ -171,11 +181,15 @@ scenarios! {
         a_recovery_file_opens_to_its_code,
         a_screen_lock_keeps_a_recovery_files_code_from_showing,
         a_recovery_files_code_decrypts,
+        a_recovery_files_window_ends_what_it_started,
         a_backup_key_decrypts,
         a_passkey_that_opens_nothing_is_no_backup_key,
+        a_file_thats_gone_is_no_fault_of_the_keys,
         the_same_passkey_is_no_backup_key,
         a_new_passkey_that_answers_as_the_main_one_is_refused,
         only_the_passkey_that_locked_the_file_is_backed_up,
+        a_locked_file_thats_gone_doesnt_hold_up_the_backup,
+        a_passkey_thats_backed_up_is_set_up,
         a_backup_key_is_never_backed_up,
         a_backup_key_has_to_answer_the_same_twice,
         another_passkey_doesnt_pass_the_check,
@@ -184,8 +198,11 @@ scenarios! {
         a_backup_key_that_doesnt_work_is_refused,
         a_folder_that_wont_do_is_refused_first,
         a_file_that_cant_be_saved_can_be_tried_again,
+        a_disk_that_fails_isnt_blamed_on_the_backup_key,
         a_stop_closes_it_and_saves_nothing,
         a_stop_just_as_its_saved_says_so,
+        a_screen_lock_and_sleep_say_that_they_ended_it,
+        a_backup_key_thats_saved_just_as_its_stopped_is_remembered,
         closing_it_ends_it,
         its_window_comes_forward,
     }
@@ -210,14 +227,18 @@ scenarios! {
     }
     stops {
         a_screen_lock_clears_what_named_files,
+        a_screen_lock_leaves_word_of_what_failed,
         sleep_stops_work_and_says_so,
         sleep_and_a_screen_lock_stop_what_waits_for_the_person,
         work_goes_on_when_the_screen_locks,
         sleep_and_then_a_screen_lock_keep_the_note,
         a_stop_too_late_to_stop_a_file_says_so,
+        a_stop_lets_the_computer_sleep,
         stopped_work_that_ends_after_a_screen_lock_names_nothing,
         quitting_waits_for_what_was_written_to_go,
         quitting_doesnt_wait_forever,
+        quitting_waits_for_a_security_key_to_hear_of_it,
+        quitting_waits_until_a_code_is_off_the_clipboard,
         a_launch_removes_what_a_crash_left,
         a_launch_without_its_folder_says_so,
         nothing_names_files_between_launches,
@@ -306,7 +327,9 @@ impl Default for Setup {
                 tick: Duration::from_millis(5),
                 linger: Duration::from_millis(20),
                 clipboard: long,
+                again: Duration::from_millis(20),
                 quit: long,
+                let_go: long,
             },
             switches: Switches::default(),
         }
@@ -508,6 +531,8 @@ pub struct Gate {
     now: Mutex<(Option<&'static str>, usize)>,
     changed: Condvar,
     fails: Mutex<Option<&'static str>>,
+    /// Every moment that there was.
+    all: Mutex<Vec<String>>,
 }
 
 impl Gate {
@@ -531,7 +556,13 @@ impl Gate {
         until("the work to get there", || self.now.lock().unwrap().1 > 0).await;
     }
 
+    /// How many times `moment` has come.
+    pub fn times(&self, moment: &str) -> usize {
+        self.all.lock().unwrap().iter().filter(|other| *other == moment).count()
+    }
+
     fn pass(&self, moment: &str) -> Result<()> {
+        self.all.lock().unwrap().push(moment.to_owned());
         if *self.fails.lock().unwrap() == Some(moment) {
             return Err(Error::new("write_failed", "the disk is full"));
         }
@@ -583,6 +614,36 @@ pub fn key_press(window: &impl ComponentHandle, key: impl Into<SharedString>) {
     let text = key.into();
     window.window().dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
     window.window().dispatch_event(WindowEvent::KeyReleased { text });
+}
+
+/// The same with the Ctrl key down.
+pub fn control(window: &impl ComponentHandle, key: impl Into<SharedString>) {
+    let control = SharedString::from(slint::platform::Key::Control);
+    window.window().dispatch_event(WindowEvent::KeyPressed { text: control.clone() });
+    key_press(window, key);
+    window.window().dispatch_event(WindowEvent::KeyReleased { text: control });
+}
+
+/// Type `abc` into the box that has the keyboard, erase it, and try all that a box can do to get it back. `text` is what's in the box.
+pub fn cant_undo(window: &impl ComponentHandle, text: impl Fn() -> SharedString) {
+    let erase = || {
+        control(window, "a");
+        key_press(window, slint::platform::Key::Backspace);
+        assert_eq!(text(), "");
+    };
+    "abc".chars().for_each(|letter| key_press(window, letter));
+    assert_eq!(text(), "abc");
+    erase();
+    // Undo, and then what Redo can't stand.
+    control(window, "z");
+    erase();
+    for keys in ["y", "Y", "z", "Z"] {
+        control(window, keys);
+        assert_eq!(text(), "");
+    }
+    key_press(window, "d");
+    assert_eq!(text(), "d");
+    erase();
 }
 
 /// Type into the box that's read out as `label`, in place of what's in it.

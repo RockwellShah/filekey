@@ -2,9 +2,9 @@
 
 use super::key::Key;
 use super::line::Place;
-use super::recovery::Recovered;
+use super::recovery::{CLOSED, Recovered};
 use super::setup::How;
-use super::{App, done, verb};
+use super::{App, AtLock, done, verb};
 use crate::computer::{Chooser, Choosing};
 use crate::ending::Ending;
 use crate::job::{Mode, Tracker};
@@ -14,6 +14,7 @@ use filekey_core::files::names::{display_name, display_os_name};
 use filekey_core::files::{self, Decrypted, Files, RecoveryFileContents, Unlocked};
 use filekey_core::format::{Identity, Namespace, fingerprint};
 use filekey_core::{Error, Result};
+use std::any::Any;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -73,6 +74,8 @@ pub(super) struct Job {
     pub state: Cell<State>,
     /// It has no prompt: its code is typed, or known.
     pub takes_code: bool,
+    /// The recovery code's window that it was asked from, if it was. That closing ends it, unless it's at work.
+    pub window: Option<Rc<Ending>>,
     pub tracker: Tracker,
     /// When its work started, which orders the progress window's rows.
     pub working_since: Cell<Option<Instant>>,
@@ -80,10 +83,13 @@ pub(super) struct Job {
     pub nameless: Cell<bool>,
     /// Its work had its one chance to bring the progress window up.
     pub shown: Cell<bool>,
+    /// The computer stays awake for its work, until that's done or stopped.
+    pub awake: Cell<Option<Box<dyn Any>>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum State {
+    /// Looking at the files: whether they're for FileKey, or whether a code that it has already opens them.
     Checking,
     WaitingForKey,
     Working,
@@ -93,6 +99,16 @@ impl Job {
     pub fn is_waiting_for_code(&self) -> bool {
         self.takes_code && self.state.get() == State::WaitingForKey
     }
+
+    /// It has its key, and nothing has stopped it.
+    pub fn is_at_work(&self) -> bool {
+        self.state.get() == State::Working && !self.ending.is_ended()
+    }
+}
+
+/// What's said of a file that didn't make it once the screen has locked: not which, and why only in a word.
+fn nameless_failure(mode: Mode, error: &Error) -> String {
+    format!("Couldn't {} a file ({}).", verb(mode), error.code)
 }
 
 /// What one file's work gave.
@@ -132,10 +148,12 @@ impl App {
             ending: self.begin(),
             state: Cell::new(State::Checking),
             takes_code: matches!(from, From::TypedCode | From::FileCode(_)),
+            window: if let From::FileCode(recovered) = &from { Some(recovered.window.clone()) } else { None },
             tracker: Tracker::default(),
             working_since: Cell::new(None),
             nameless: Cell::new(false),
             shown: Cell::new(false),
+            awake: Cell::new(None),
         });
         self.jobs.borrow_mut().push(job.clone());
         self.refresh();
@@ -159,7 +177,7 @@ impl App {
                 None => files.push(path),
                 Some(e) => {
                     let line = format!("Not {}ed: {}", verb(job.mode), wording::sentence(&wording::refusal(&e, &path)));
-                    self.add_to_report(line, false);
+                    self.add_to_report(line, AtLock::BecomesAtWork(Rc::downgrade(job), nameless_failure(job.mode, &e)));
                 }
             }
         }
@@ -170,12 +188,15 @@ impl App {
         if files.is_empty() {
             return;
         }
-        job.state.set(State::WaitingForKey);
+        // One that has its code already goes on checking.
+        if job.window.is_none() {
+            job.state.set(State::WaitingForKey);
+        }
         self.refresh();
         let key = match from {
             From::Passkey(place) => self.passkey_key(job, &files, place, route, false).await,
             From::TypedCode => self.typed_key(job, &files).await,
-            From::FileCode(recovered) => self.file_code_key(job, &files, &recovered).await,
+            From::FileCode(recovered) => self.file_code_key(job, &files, recovered.identity).await,
             From::BackupKey(place, recovery_file) => self.backup_key(job, &files, place, route, &recovery_file).await,
         };
         if let Ok(key) = key
@@ -186,25 +207,29 @@ impl App {
     }
 
     /// Look at every item: what's wrong with it, if anything. A disk that's slow to answer doesn't hold up a stop.
-    async fn check(self: &Rc<Self>, job: &Job, paths: &[PathBuf]) -> Result<Vec<(PathBuf, Option<Error>)>> {
+    async fn check(self: &Rc<Self>, job: &Job, all: &[PathBuf]) -> Result<Vec<(PathBuf, Option<Error>)>> {
         let (files, mode, stop) = (self.files, job.mode, job.ending.flag().clone());
-        let (paths, namespaces) = (paths.to_vec(), [self.namespace.clone()]);
-        let look = move |path: &Path| match mode {
-            Mode::Lock => files.preflight_lock(path, &stop),
-            Mode::Unlock => files.preflight_unlock(path, &namespaces),
-        };
+        let (paths, namespaces) = (all.to_vec(), [self.namespace.clone()]);
         let look_at_all = move || {
-            let checked = paths.into_iter().map(|path| {
+            let look = |path: &Path| match mode {
+                Mode::Lock => files.preflight_lock(path, &stop),
+                Mode::Unlock => files.preflight_unlock(path, &namespaces),
+            };
+            // A stop has it end with the file that it's at.
+            let checked = paths.into_iter().take_while(|_| !stop.is_cancelled()).map(|path| {
                 let refused = look(&path).err();
                 (path, refused)
             });
             Ok(checked.collect())
         };
         let checked = job.ending.or(tasks::background(look_at_all)).await;
-        if let Err(e) = &checked
-            && !job.ending.is_ended()
-        {
-            self.report(format!("Couldn't {}: {}", verb(job.mode), wording::sentence(&wording::message(e, KeySource::Passkey))), false);
+        match &checked {
+            Err(e) if e.code == CLOSED => self.say_code_closed(all),
+            Err(e) if !job.ending.is_ended() => {
+                let line = format!("Couldn't {}: {}", verb(job.mode), wording::sentence(&wording::message(e, KeySource::Passkey)));
+                self.report(line, AtLock::Goes);
+            }
+            _ => {}
         }
         checked
     }
@@ -213,7 +238,7 @@ impl App {
     async fn work(self: &Rc<Self>, job: &Rc<Job>, files: Vec<PathBuf>, wanted: &[PathBuf], key: Key) {
         job.state.set(State::Working);
         job.working_since.set(Some(Instant::now()));
-        let _awake = self.computer.keep_awake(if job.mode == Mode::Lock { "Encrypting files" } else { "Decrypting files" });
+        job.awake.set(Some(self.computer.keep_awake(if job.mode == Mode::Lock { "Encrypting files" } else { "Decrypting files" })));
         let count = files.len();
         // Its row shows from now on, so it has the first file's name already.
         files.iter().take(1).for_each(|path| job.tracker.start(wording::display(path), 1, count));
@@ -244,17 +269,15 @@ impl App {
                 Ok(Outcome::Code(contents)) => self.tell_code(job, name, contents),
                 Err(e) if e.code == "cancelled" => {}
                 Err(e) => {
-                    let line = match name {
-                        Some(name) => {
-                            let why = wording::sentence(&wording::message(&e, key.source));
-                            format!("Couldn't {} {name}: {why}", verb(job.mode))
-                        }
-                        None => format!("Couldn't {} a file ({}).", verb(job.mode), e.code),
-                    };
-                    self.report(line, name.is_none());
+                    let line = name.map(|name| {
+                        let why = wording::sentence(&wording::message(&e, key.source));
+                        format!("Couldn't {} {name}: {why}", verb(job.mode))
+                    });
+                    self.report_named(line, nameless_failure(job.mode, &e), |words| AtLock::BecomesAtWork(Rc::downgrade(job), words));
                 }
             }
         }
+        job.awake.take();
         if let Some(setup) = key.setup
             && !job.ending.is_ended()
         {
@@ -283,7 +306,8 @@ impl App {
     fn tell_done(self: &Rc<Self>, job: &Job, name: Option<&str>, result: &str, took: f64) {
         let (done, late) = (done(job.mode), job.ending.is_ended());
         if late {
-            self.report(format!("{done} {} anyway, since it was almost done.", name.unwrap_or("a file")), name.is_none());
+            let line = |name: &str| format!("{done} {name} anyway, since it was almost done.");
+            self.report_named(name.map(line), line("a file"), AtLock::Becomes);
         }
         match name {
             Some(name) => self.say(&format!("{done} {name} → {result} ({took:.1}s)")),
@@ -292,18 +316,16 @@ impl App {
         }
     }
 
-    fn tell_unlocked(self: &Rc<Self>, job: &Job, name: Option<&str>, unlocked: &Unlocked, took: f64) {
+    fn tell_unlocked(self: &Rc<Self>, job: &Rc<Job>, name: Option<&str>, unlocked: &Unlocked, took: f64) {
         let file = &unlocked.file;
         let from = if file.self_encrypted { String::new() } else { format!(", shared by {}", fingerprint(&file.sender_pk).code()) };
         self.tell_done(job, name, &format!("{}{from}", file_name(&unlocked.output)), took);
         if let Some(reason) = &unlocked.zip_reason {
+            let line = |folder: &str| format!("{folder} came back as a zip because {}.", reason.message);
             // It's called what the folder was.
             let held = &file.metadata.filename;
-            let folder = match name {
-                Some(_) => format!("“{}”", display_name(held.strip_suffix(".zip").unwrap_or(held))),
-                None => "A folder".into(),
-            };
-            self.report(format!("{folder} came back as a zip because {}.", reason.message), name.is_none());
+            let named = name.map(|_| line(&format!("“{}”", display_name(held.strip_suffix(".zip").unwrap_or(held)))));
+            self.report_named(named, line("A folder"), |words| AtLock::BecomesAtWork(Rc::downgrade(job), words));
         }
         if !unlocked.marked {
             // USB sticks can't, as a rule, so this isn't worth a window every time.
@@ -318,13 +340,21 @@ impl App {
             _ if job.ending.is_ended() => self.say("A recovery file was opened just as FileKey stopped, so its code isn't shown."),
             None => {
                 let line = "A recovery file's code wasn't shown, since the screen locked. Decrypt the file again to see it.";
-                self.report(line.into(), true);
+                self.report(line.into(), AtLock::Stays);
             }
             Some(name) => {
                 let code = contents.identity.fingerprint().code();
                 self.say(&format!("{name} is a recovery file. It holds the recovery code for passkey code {code}."));
                 self.show_recovered(contents);
             }
+        }
+    }
+
+    /// Report `named`, which a screen lock turns into `nameless` as `at_lock` has it, or `nameless` right away if there's no name to say.
+    fn report_named(self: &Rc<Self>, named: Option<String>, nameless: String, at_lock: impl FnOnce(String) -> AtLock) {
+        match named {
+            Some(line) => self.report(line, at_lock(nameless)),
+            None => self.report(nameless, AtLock::Stays),
         }
     }
 
@@ -347,7 +377,7 @@ impl App {
         }
         self.chooser.take();
         chosen.unwrap_or_else(|e| {
-            self.report(format!("Couldn't open a window to choose files in. {}", wording::error_sentence(&e)), false);
+            self.report(format!("Couldn't open a window to choose files in. {}", wording::error_sentence(&e)), AtLock::Goes);
             Vec::new()
         })
     }
@@ -407,7 +437,11 @@ impl App {
     }
 }
 
-/// Whether `identity` opens any of `paths`: only the start of each is read, and nothing is written.
+/// None of the files could be read to see whether a key opens them.
+pub(super) const UNCHECKED: &str = "unchecked";
+
+/// Whether `identity` opens any of `paths`: only the start of each is read, up to the first that it opens, and nothing is written. If none
+/// can be read any more, since they were moved meanwhile, say, that's no fault of the key's, and it fails with `UNCHECKED`.
 pub(super) async fn opens_any(
     files: &'static Files,
     paths: &[PathBuf],
@@ -416,7 +450,22 @@ pub(super) async fn opens_any(
     flow: &Ending,
 ) -> Result<bool> {
     let (paths, identity, namespaces, stop) = (paths.to_vec(), identity.clone(), [namespace.clone()], flow.flag().clone());
-    let look = move || Ok(paths.iter().any(|path| !stop.is_cancelled() && files.trial_open(path, &namespaces, &identity).is_ok()));
+    let look = move || {
+        let going_on = paths.iter().take_while(|_| !stop.is_cancelled());
+        let mut read = going_on.filter_map(|path| files.opens(path, &namespaces, &identity)).peekable();
+        if read.peek().is_some() {
+            return Ok(read.any(|opens| opens));
+        }
+        // As the window says it that a recovery code is typed into.
+        Err(Error::new(
+            UNCHECKED,
+            if paths.len() == 1 {
+                "it couldn't be checked. It may have been moved, or be damaged"
+            } else {
+                "they couldn't be checked. They may have been moved, or be damaged"
+            },
+        ))
+    };
     flow.or(tasks::background(look)).await
 }
 

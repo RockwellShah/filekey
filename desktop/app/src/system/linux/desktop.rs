@@ -73,6 +73,10 @@ impl Computer for Desktop {
         self.passkeys.bring_forward();
     }
 
+    fn is_asking(&self) -> bool {
+        self.passkeys.is_asking()
+    }
+
     fn choose(&self, chooser: Chooser) -> Later<Result<Vec<PathBuf>>> {
         let Some(bus) = self.bus.clone() else {
             return Box::pin(async { Err(Error::new("no_chooser", "this session has no D-Bus, which file choosers need")) });
@@ -102,12 +106,8 @@ impl Computer for Desktop {
         self.clipboard.copy(text, private)
     }
 
-    fn copied(&self) -> Option<String> {
-        self.clipboard.text()
-    }
-
-    fn clear_copied(&self) {
-        self.clipboard.clear();
+    fn clear_copied(&self, is_it: &dyn Fn(&str) -> bool) -> bool {
+        self.clipboard.clear_if(is_it)
     }
 
     fn keep_awake(&self, why: &'static str) -> Box<dyn Any> {

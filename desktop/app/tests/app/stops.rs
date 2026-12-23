@@ -20,6 +20,29 @@ pub async fn a_screen_lock_clears_what_named_files() {
     assert!(t.report().is_empty() && t.log().is_empty());
 }
 
+pub async fn a_screen_lock_leaves_word_of_what_failed() {
+    let t = Test::new();
+    let files = [t.locked("secret plans.txt", "x", &key(1)), t.file("moved.txt", "1"), t.file("two.txt", "2")];
+    t.lock(&[&files[0], &files[1], &files[2]]);
+    let prompt = t.prompt().await;
+    fs::remove_file(&files[1]).unwrap();
+    t.gate.close("publish");
+    prompt.answer(&key(1));
+    t.gate.is_reached().await;
+    let said = t.report();
+    assert!(said.len() == 2 && said[0].contains("secret plans.txt") && said[1].contains("moved.txt"), "{said:?}");
+    // How the rest goes may need no word, so these two would be all that's ever said of them.
+    t.app.system_stopped(StopReason::Screen);
+    let left = ["Couldn't encrypt a file (already_locked).", "Couldn't encrypt a file (not_found)."];
+    assert_eq!((t.report(), t.log()), (left.map(String::from).to_vec(), left.map(String::from).to_vec()));
+    t.gate.open();
+    t.idle().await;
+    // They stay through the next one too.
+    t.app.system_stopped(StopReason::Screen);
+    t.report_is(&left).await;
+    assert!(t.path("two.txt.filekey").exists());
+}
+
 pub async fn sleep_stops_work_and_says_so() {
     let t = Test::new();
     t.gate.close("destination");
@@ -89,7 +112,8 @@ pub async fn sleep_and_then_a_screen_lock_keep_the_note() {
 }
 
 pub async fn a_stop_too_late_to_stop_a_file_says_so() {
-    for has_locked in [false, true] {
+    // The screen locks before the stop, once that's been told of, or not at all.
+    for (has_locked, will_lock) in [(false, false), (true, false), (false, true)] {
         for locks in [true, false] {
             let t = Test::new();
             t.gate.close("published");
@@ -106,14 +130,32 @@ pub async fn a_stop_too_late_to_stop_a_file_says_so() {
             t.app.pick(Pick::Stop);
             t.gate.open();
             let (done, name) = if locks { ("Encrypted", "one.txt") } else { ("Decrypted", "one.txt.filekey") };
-            let name = if has_locked { "a file" } else { name };
+            if will_lock {
+                until("the report", || !t.report().is_empty()).await;
+                assert!(t.report()[0].contains(name));
+                t.app.system_stopped(StopReason::Screen);
+            }
+            let is_nameless = has_locked || will_lock;
+            let name = if is_nameless { "a file" } else { name };
             t.report_is(&[&format!("{done} {name} anyway, since it was almost done.")]).await;
             let names_it = t.log().iter().any(|line| line.contains("one.txt"));
-            assert_eq!(names_it, !has_locked, "{:?}", t.log());
+            assert_eq!(names_it, !is_nameless, "{:?}", t.log());
             // The one that was done stays, and the next never starts.
             assert_eq!((t.listing().len(), t.leaves_nothing()), (3, true));
         }
     }
+}
+
+pub async fn a_stop_lets_the_computer_sleep() {
+    let t = Test::new();
+    t.gate.close("publish");
+    t.lock(&[&t.file("report.txt", "Hello")]);
+    t.prompt().await.answer(&key(1));
+    t.gate.is_reached().await;
+    // Not only once the disk has answered, which may never be.
+    assert_eq!(t.computer.awake.borrow().len(), 1);
+    t.app.pick(Pick::Stop);
+    assert!(t.computer.awake.borrow().is_empty() && t.app.menus().working);
 }
 
 pub async fn stopped_work_that_ends_after_a_screen_lock_names_nothing() {
@@ -187,6 +229,50 @@ pub async fn quitting_doesnt_wait_forever() {
     t.app.quit();
     until("it to quit", || quit.get()).await;
     assert!(asked.elapsed() >= Duration::from_millis(80) && !t.path("report.txt").exists());
+}
+
+pub async fn quitting_waits_for_a_security_key_to_hear_of_it() {
+    for hears in [true, false] {
+        let mut setup = Setup::default();
+        setup.times.let_go = Duration::from_millis(if hears { 60_000 } else { 80 });
+        let t = setup.start();
+        let quit = quits(&t);
+        t.lock(&[&t.file("report.txt", "Hello")]);
+        t.prompt().await;
+        t.computer.still_asks.set(true);
+        let asked = Instant::now();
+        t.app.quit();
+        if hears {
+            a_moment().await;
+            assert!(!quit.get());
+            t.computer.still_asks.set(false);
+        }
+        until("it to quit", || quit.get()).await;
+        assert!(hears || asked.elapsed() >= Duration::from_millis(80));
+    }
+}
+
+pub async fn quitting_waits_until_a_code_is_off_the_clipboard() {
+    for goes in [true, false] {
+        let mut setup = Setup::default();
+        setup.times.quit = Duration::from_millis(if goes { 60_000 } else { 80 });
+        let t = setup.start();
+        let quit = quits(&t);
+        t.app.pick(Pick::ShowRecoveryCode);
+        t.prompt().await.answer(&key(1));
+        until("a code", || t.app.recovery_code.is_open()).await;
+        press(t.app.recovery_code.window(), "Show Recovery Code");
+        press(t.app.recovery_code.window(), "Copy");
+        t.computer.clipboard_is_held.set(true);
+        t.app.quit();
+        if goes {
+            a_moment().await;
+            assert!(!quit.get());
+            t.computer.clipboard_is_held.set(false);
+        }
+        until("it to quit", || quit.get()).await;
+        assert_eq!(t.computer.clipboard.borrow().is_none(), goes);
+    }
 }
 
 pub async fn a_launch_removes_what_a_crash_left() {

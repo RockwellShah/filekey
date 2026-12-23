@@ -1,7 +1,7 @@
 // One thing at a time: a headline, a few words, and the buttons that answer it. FileKey's welcome, passkey setup, backup key and
 // passkey windows are each one of these, and show what they're handed.
-import { Button, ComboBox, LineEdit, Palette, Spinner } from "std-widgets.slint";
-import { ButtonRow, Detail, Headline, Keys, Look, Note, Press } from "common.slint";
+import { Button, ComboBox, Palette, Spinner } from "std-widgets.slint";
+import { ButtonRow, Detail, Headline, Keys, LineBox, Look, Note, Press } from "common.slint";
 
 export enum Symbol { document, click, lock, key }
 
@@ -124,16 +124,15 @@ export component PanelWindow inherits Window {
                                 wrap: no-wrap;
                                 vertical-alignment: center;
                             }
-                            LineEdit {
+                            LineBox {
                                 property <int> moves: root.name-moves;
-                                horizontal-stretch: 1;
+                                label: "Passkey name";
                                 text <=> root.name;
                                 placeholder-text: root.usual-name;
                                 enabled: !root.waiting;
-                                accessible-label: "Passkey name";
                                 edited(text) => { root.name-edited(text); }
                                 accepted => { keys.press-preferred(); }
-                                changed moves => { self.set-selection-offsets(root.name-cursor, root.name-cursor); }
+                                changed moves => { self.put-cursor(root.name-cursor); }
                             }
                         }
                         if root.shows-pin: HorizontalLayout {
@@ -143,13 +142,12 @@ export component PanelWindow inherits Window {
                                 wrap: no-wrap;
                                 vertical-alignment: center;
                             }
-                            pin-box := LineEdit {
+                            pin-box := LineBox {
                                 property <int> wanted: root.pin-focus;
-                                horizontal-stretch: 1;
+                                label: "Security key PIN";
                                 input-type: password;
                                 text <=> root.pin;
                                 enabled: !root.waiting;
-                                accessible-label: "Security key PIN";
                                 accepted => { keys.press-preferred(); }
                                 changed wanted => { self.focus(); }
                                 init => { self.focus(); }

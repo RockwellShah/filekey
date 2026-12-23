@@ -3,7 +3,7 @@
 //! Which ones they are is told by the kernel's folders (`/sys/class/hidraw`), which anyone can read. The devices themselves
 //! (`/dev/hidraw…`) are opened by the person who's signed in at the computer: systemd's own rules see to that for security keys.
 
-use crate::ctaphid::{REPORT_SIZE, Report, ReportLink, unplugged};
+use crate::ctaphid::{REPORT_SIZE, Report, ReportLink, not_allowed, unplugged};
 use crate::security_key::Finder;
 use filekey_core::{Error, Result, os_message};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -31,10 +31,7 @@ impl Finder for HidRaw {
         match device {
             Ok(device) => Ok(Box::new(Link { device, product: key.product })),
             Err(Errno::NOENT | Errno::NODEV | Errno::NXIO) => Err(unplugged()),
-            Err(Errno::ACCESS | Errno::PERM) => Err(Error::new(
-                "security_key_open",
-                "Linux doesn't let FileKey use this security key. Your system may need the udev rules for security keys",
-            )),
+            Err(Errno::ACCESS | Errno::PERM) => Err(not_allowed()),
             Err(e) => Err(Error::new("security_key_open", format!("FileKey couldn't open the security key ({})", os_message(&e.into())))),
         }
     }

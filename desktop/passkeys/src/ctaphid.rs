@@ -46,6 +46,12 @@ pub fn unplugged() -> Error {
     Error::new("security_key_unplugged", "The security key was unplugged")
 }
 
+/// The system has it, and doesn't let FileKey open it.
+pub fn not_allowed() -> Error {
+    let message = "Linux doesn't let FileKey use this security key. Your system may need the udev rules for security keys";
+    Error::new("security_key_open", message)
+}
+
 pub fn no_answer() -> Error {
     Error::new("security_key_no_answer", "The security key stopped answering. Unplug it and plug it back in")
 }
@@ -125,13 +131,15 @@ impl Channel {
     /// called every so often.
     ///
     /// Once `cancel` is set the key is told, which ends the request soon after. Whatever it answers then, the request ends as
-    /// cancelled, so nothing that comes after a cancel is used. With no answer at all in time the key is taken to be stuck.
+    /// cancelled, so nothing that comes after a cancel is used. Except when the request `saves` something on the key: a touch can
+    /// cross the cancel, and what was saved then is there to stay. With no answer at all in time the key is taken to be stuck.
     pub fn cbor(
         &mut self,
         command: u8,
         parameters: Option<&Cbor>,
         timeout: Duration,
         cancel: &CancelFlag,
+        saves: bool,
         touch_needed: &dyn Fn(),
     ) -> Result<(u8, Vec<u8>)> {
         if cancel.is_cancelled() {
@@ -177,6 +185,7 @@ impl Channel {
             let Some((kind, data)) = self.receive(until.min(now + Duration::from_millis(100)), until)? else { continue };
             match kind {
                 KEEPALIVE if !told && data.first() == Some(&TOUCH_NEEDED) => touch_needed(),
+                CBOR if saves && data.first() == Some(&0) => return Ok((0, data[1..].to_vec())),
                 CBOR | ERROR if told || cancel.is_cancelled() => return Err(cancelled()),
                 CBOR => {
                     let (status, body) = data.split_first().ok_or_else(malformed)?;

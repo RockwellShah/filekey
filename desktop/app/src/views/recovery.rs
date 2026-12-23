@@ -61,6 +61,8 @@ struct Shown {
     is_open: bool,
     /// The words show.
     revealed: bool,
+    /// The window says that they're on the clipboard.
+    copied: bool,
     /// They came from a recovery file that the backup key opened, and not from the passkey.
     from_file: bool,
     words: Zeroizing<String>,
@@ -148,13 +150,19 @@ impl RecoveryCode {
         }
     }
 
-    /// The words were copied, and leave the clipboard in this many seconds, or (`None`) they aren't on it any more.
+    /// The words were copied, and leave the clipboard in this many seconds, or (`None`) they aren't on it any more, which only a window
+    /// that said they were says.
     pub fn note_copied(&self, seconds: Option<u64>) {
-        let text = seconds.map(|n| format!("Copied. Cleared from the clipboard in {n} seconds."));
-        self.window.set_copied(text.unwrap_or_else(|| "No longer on the clipboard.".into()).into());
+        let was_copied = std::mem::replace(&mut self.now.borrow_mut().copied, seconds.is_some());
+        match seconds {
+            Some(n) => self.window.set_copied(format!("Copied. Cleared from the clipboard in {n} seconds.").into()),
+            None if was_copied => self.window.set_copied("No longer on the clipboard.".into()),
+            None => {}
+        }
     }
 
     pub fn note_copy_failed(&self) {
+        self.now.borrow_mut().copied = false;
         self.window.set_copied("Couldn't copy. Try again.".into());
     }
 
@@ -337,16 +345,19 @@ impl RecoveryEntry {
         self.finish(Err(error), why);
     }
 
-    /// On Linux, what's selected with the mouse goes to a second clipboard, which a middle click pastes from. So nothing is selected
-    /// while Slint hears that the button went up, which is when it copies.
+    /// On Linux, what's selected with the mouse or a finger goes to a second clipboard, which a middle click pastes from. So nothing is
+    /// selected while Slint hears that either went up, which is when it copies.
     #[cfg(target_os = "linux")]
     fn keep_selection_private(window: &RecoveryEntryWindow) {
-        use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
+        use slint::winit_030::winit::event::{ElementState, MouseButton, Touch, TouchPhase, WindowEvent};
         let weak = window.as_weak();
         super::listen(window, move |what| {
-            if let WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } = what
-                && let Some(window) = weak.upgrade()
-            {
+            let is_up = matches!(
+                what,
+                WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. }
+                    | WindowEvent::Touch(Touch { phase: TouchPhase::Ended | TouchPhase::Cancelled, .. })
+            );
+            if is_up && let Some(window) = weak.upgrade() {
                 let (from, to) = (window.get_selected_from(), window.get_selected_to());
                 if from != to {
                     window.invoke_select(to, to);
@@ -394,12 +405,11 @@ impl RecoveryEntry {
                     if stopped.is_cancelled() {
                         break;
                     }
-                    match files.trial_open(path, &namespaces, &tried) {
-                        Ok(_) => found.opens += 1,
+                    match files.opens(path, &namespaces, &tried) {
+                        Some(true) => found.opens += 1,
                         // Another passkey's, or changed.
-                        Err(e) if matches!(e.code, "auth_failed" | "hpke_setup_failed") => {}
-                        // It couldn't be read at all, which says nothing about the code.
-                        Err(_) => found.unread += 1,
+                        Some(false) => {}
+                        None => found.unread += 1,
                     }
                 }
                 Ok(found)

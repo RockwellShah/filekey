@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PBT_APMSUSPEND, PostMessageW,
     PostQuitMessage, RegisterClassW, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, WM_CLOSE, WM_COPYDATA, WM_DESTROY, WM_ENDSESSION,
     WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT,
-    WTS_SESSION_LOCK,
+    WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::{PCWSTR, Result, w};
 
@@ -37,6 +37,7 @@ const SIZE: (i32, i32) = (456, 480);
 /// What Windows tells FileKey.
 pub enum Said {
     Locked,
+    Unlocked,
     /// The computer goes to sleep once this is let go.
     Sleeping(mpsc::Sender<()>),
 }
@@ -71,6 +72,10 @@ impl Door {
             // The last two are for when somebody else takes the computer over, or the person was there from afar.
             (WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK | WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT) => {
                 let _ = self.said.send(Said::Locked);
+                Some(0)
+            }
+            (WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK) => {
+                let _ = self.said.send(Said::Unlocked);
                 Some(0)
             }
             (WM_POWERBROADCAST, PBT_APMSUSPEND) => {

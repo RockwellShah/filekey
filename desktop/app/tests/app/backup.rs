@@ -231,6 +231,50 @@ pub async fn a_recovery_files_code_decrypts() {
     until("the chooser to close", || !t.computer.chooses()).await;
 }
 
+pub async fn a_recovery_files_window_ends_what_it_started() {
+    for (locks, sleeps) in [(false, false), (true, false), (false, true)] {
+        let t = Test::new();
+        let file = done(&t, &key(1), &key(9)).await;
+        t.unlock(&[&file]);
+        t.prompt_after(3).await.answer(&key(9));
+        until("its code", || t.app.recovery_code.is_open()).await;
+        let window = t.app.recovery_code.window();
+        for moment in ["look", "try"] {
+            if !t.app.recovery_code.is_open() {
+                continue;
+            }
+            let files = ["one", "two"].map(|name| t.locked(&format!("{name} {moment}.txt"), "x", &key(2)));
+            let before = t.gate.times(moment);
+            t.gate.close(moment);
+            press(window, "Decrypt Files with This Code…");
+            t.computer.chooser().await.choose(&[&files[0], &files[1]]);
+            t.gate.is_reached().await;
+            // FileKey has all that it needs, so this doesn't wait for a code.
+            assert!(!t.app.menus().enters_code && t.app.menus().shows_progress);
+            if locks || sleeps {
+                t.app.system_stopped(if locks { StopReason::Screen } else { StopReason::Sleep });
+                t.gate.open();
+                let why = if locks { "The screen locked" } else { "The computer went to sleep" };
+                t.report_is(&[&format!("{why}, so FileKey stopped 1 job in progress.")]).await;
+                assert!(!t.log().iter().any(|line| line.contains("window was closed")), "{:?}", t.log());
+                continue;
+            }
+            // Whoever closes the window ends it, and it doesn't go on to the next file.
+            press(window, "Cancel");
+            t.gate.open();
+            t.idle().await;
+            a_moment().await;
+            assert_eq!(t.gate.times(moment), before + 1);
+            let names = format!("“one {moment}.txt.filekey”, “two {moment}.txt.filekey”");
+            t.logged(&format!("Didn't decrypt {names} because the recovery code's window was closed."));
+            assert!(!t.app.progress.is_open());
+            t.unlock(&[&file]);
+            t.prompt_after(t.computer.prompts.get()).await.answer(&key(9));
+            until("its code", || t.app.recovery_code.is_open()).await;
+        }
+    }
+}
+
 pub async fn a_backup_key_decrypts() {
     let t = Test::new();
     let file = done(&t, &key(1), &key(9)).await;
@@ -279,6 +323,39 @@ pub async fn a_passkey_that_opens_nothing_is_no_backup_key() {
         // The person's own passkey, picked after all, decrypts them itself.
         assert_eq!(t.path("report.txt").exists(), opens);
     }
+}
+
+pub async fn a_file_thats_gone_is_no_fault_of_the_keys() {
+    let t = Test::new();
+    let file = done(&t, &key(1), &key(9)).await;
+    let locked = [t.locked("one.txt", "1", &key(1)), t.locked("two.txt", "2", &key(1))];
+    for (count, why) in [
+        (1, "“one.txt.filekey” because it couldn't be checked. It may have been moved, or be damaged."),
+        (2, "“one.txt.filekey”, “two.txt.filekey” because they couldn't be checked. They may have been moved, or be damaged."),
+    ] {
+        let (prompts, choosers) = (t.computer.prompts.get(), t.computer.choosers.get());
+        t.app.pick(Pick::DecryptWithBackupKey);
+        t.computer.chooser().await.choose(&locked[..count].iter().map(|file| &**file).collect::<Vec<_>>());
+        until("the next chooser", || t.computer.choosers.get() == choosers + 2 && t.computer.chooses()).await;
+        t.computer.chooser().await.choose(&[&file]);
+        let prompt = t.prompt_after(prompts).await;
+        let there: Vec<_> = locked[..count].iter().map(|file| fs::read(file).unwrap()).collect();
+        locked[..count].iter().for_each(|file| fs::remove_file(file).unwrap());
+        prompt.answer(&key(9));
+        t.report_is(&[&format!("Didn't decrypt {why}")]).await;
+        locked.iter().zip(there).for_each(|(file, bytes)| fs::write(file, bytes).unwrap());
+    }
+    // The same for the code in a recovery file.
+    t.unlock(&[&file]);
+    t.prompt_after(t.computer.prompts.get()).await.answer(&key(9));
+    until("its code", || t.app.recovery_code.is_open()).await;
+    t.gate.close("try");
+    press(t.app.recovery_code.window(), "Decrypt Files with This Code…");
+    t.computer.chooser().await.choose(&[&locked[0]]);
+    t.gate.is_reached().await;
+    fs::remove_file(&locked[0]).unwrap();
+    t.gate.open();
+    t.report_is(&["Didn't decrypt “one.txt.filekey” because it couldn't be checked. It may have been moved, or be damaged."]).await;
 }
 
 pub async fn the_same_passkey_is_no_backup_key() {
@@ -356,6 +433,29 @@ pub async fn only_the_passkey_that_locked_the_file_is_backed_up() {
     t.prompt_after(3).await.answer(&key(5));
     shows(&t.app.backup, "name").await;
     t.logged(&format!("backing up passkey code {}, which opens report.txt.filekey.", key(5).code()));
+}
+
+pub async fn a_locked_file_thats_gone_doesnt_hold_up_the_backup() {
+    let t = from_the_first_lock().await;
+    press(t.app.backup.window(), "Continue");
+    let prompt = t.prompt_after(2).await;
+    fs::remove_file(t.path("report.txt.filekey")).unwrap();
+    // There's nothing to try the passkey on any more, as when this starts from the menu.
+    prompt.answer(&key(5));
+    shows(&t.app.backup, "name").await;
+    t.logged(&format!("Set Up a Backup Key: backing up passkey code {}.", key(5).code()));
+}
+
+pub async fn a_passkey_thats_backed_up_is_set_up() {
+    let t = crate::Setup::new().start();
+    named(&t, &key(1)).await;
+    assert!(t.saved().passkey_ready);
+    press(t.app.backup.window(), "Cancel");
+    until("the window to go", || !t.app.backup.is_open()).await;
+    // So the first lock doesn't offer to create one.
+    t.lock(&[&t.file("report.txt", "Hello")]);
+    assert_eq!(t.prompt_after(1).await.asks, any());
+    assert!(!t.app.setup.is_open());
 }
 
 pub async fn a_backup_key_is_never_backed_up() {
@@ -514,6 +614,39 @@ pub async fn a_file_that_cant_be_saved_can_be_tried_again() {
     assert_eq!((safe(&t), t.computer.prompts.get()), (vec![FILE.to_owned()], 3));
 }
 
+pub async fn a_disk_that_fails_isnt_blamed_on_the_backup_key() {
+    let t = Test::new();
+    named(&t, &key(1)).await;
+    let window = t.app.backup.window();
+    // What was written never got onto the disk, so it isn't used.
+    t.gate.fail("sync");
+    press(window, "Use Existing Passkey");
+    t.prompt_after(1).await.answer(&key(9));
+    shows(&t.app.backup, "save-failed").await;
+    t.gate.open();
+    press(window, "Try Again");
+    shows(&t.app.backup, "spare-ask").await;
+    press(window, "Continue");
+    t.prompt_after(2).await.answer(&key(9));
+    shows(&t.app.backup, "check-ask").await;
+    // Then it can't be read back.
+    t.gate.fail("read back");
+    press(window, "Continue");
+    t.prompt_after(3).await.answer(&key(9));
+    shows(&t.app.backup, "save-failed").await;
+    assert!(safe(&t).is_empty());
+    t.gate.open();
+    press(window, "Try Again");
+    shows(&t.app.backup, "spare-ask").await;
+    press(window, "Continue");
+    t.prompt_after(4).await.answer(&key(9));
+    shows(&t.app.backup, "check-ask").await;
+    press(window, "Continue");
+    t.prompt_after(5).await.answer(&key(9));
+    shows(&t.app.backup, "done").await;
+    assert_eq!(safe(&t), [FILE]);
+}
+
 pub async fn a_stop_closes_it_and_saves_nothing() {
     let t = Test::new();
     named(&t, &key(1)).await;
@@ -548,6 +681,38 @@ pub async fn a_stop_just_as_its_saved_says_so() {
     t.report_is(&["Saved a recovery file anyway, since it was almost done when FileKey stopped."]).await;
     assert!(!t.app.backup.is_open() && safe(&t) == [FILE] && t.saved().is_backup_key(&key(9).id));
     assert!(!t.log().iter().any(|line| line.contains("didn't use")));
+}
+
+pub async fn a_screen_lock_and_sleep_say_that_they_ended_it() {
+    for (reason, why) in [(StopReason::Screen, "The screen locked"), (StopReason::Sleep, "The computer went to sleep")] {
+        let t = Test::new();
+        named(&t, &key(1)).await;
+        t.app.system_stopped(reason);
+        t.report_is(&[&format!("{why}, so setting up a backup key stopped.")]).await;
+        assert!(!t.app.backup.is_open() && !t.app.menus().working);
+        // Once it's done there's nothing to say.
+        let t = Test::new();
+        done(&t, &key(1), &key(9)).await;
+        t.app.system_stopped(reason);
+        a_moment().await;
+        assert!(!t.app.progress.is_open() && t.report().is_empty());
+    }
+}
+
+pub async fn a_backup_key_thats_saved_just_as_its_stopped_is_remembered() {
+    let t = Test::new();
+    named(&t, &key(1)).await;
+    t.computer.saves_late.set(true);
+    press(t.app.backup.window(), "Create Backup Key");
+    let save = t.prompt_after(1).await;
+    t.app.system_stopped(StopReason::Screen);
+    save.save(&key(9), Gives::KeyLater);
+    t.report_is(&["The screen locked, so setting up a backup key stopped."]).await;
+    assert!(t.saved().is_backup_key(&key(9).id) && !t.app.backup.is_open());
+    // Another setup never takes it for the passkey to back up.
+    begun(&t).await;
+    t.prompt_after(2).await.answer(&key(9));
+    shows(&t.app.backup, "main-is-backup").await;
 }
 
 pub async fn closing_it_ends_it() {

@@ -168,6 +168,18 @@ pub async fn a_stop_ends_the_checks_too() {
     assert_eq!((t.listing().len(), t.computer.prompts.get()), (1, 0));
     t.logged("Stopped 1 job in progress.");
     assert!(!t.app.progress.is_open());
+
+    // Of many files, the one that it's at is the last.
+    let t = Test::new();
+    let files: Vec<_> = (1..=3).map(|n| t.locked(&format!("{n}.txt"), "x", &key(1))).collect();
+    t.gate.close("look");
+    t.unlock(&files.iter().map(|file| &**file).collect::<Vec<_>>());
+    t.gate.is_reached().await;
+    t.app.pick(filekey_app::ui::Pick::Stop);
+    t.gate.open();
+    t.idle().await;
+    a_moment().await;
+    assert_eq!((t.gate.times("look"), t.computer.prompts.get()), (1, 0));
 }
 
 pub async fn four_files_are_named_by_three() {

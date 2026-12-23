@@ -2,7 +2,7 @@
 
 use crate::stand::{any, key};
 use crate::wait::{a_moment, until};
-use crate::{Setup, Test, close, has_buttons, press, says, texts};
+use crate::{Setup, Test, cant_undo, close, control, has_buttons, press, says, texts};
 use filekey_app::ui::{Pick, Tone};
 use filekey_app::wording::StopReason;
 use i_slint_backend_testing::ElementHandle;
@@ -114,6 +114,60 @@ pub async fn a_copied_code_leaves_what_was_copied_since() {
     *t.computer.clipboard.borrow_mut() = Some("Something else".into());
     until("its time to be up", || window.get_copied() == "No longer on the clipboard.").await;
     assert_eq!(t.computer.clipboard.borrow().as_deref(), Some("Something else"));
+}
+
+pub async fn a_copied_code_is_followed_until_its_gone() {
+    let mut setup = Setup::default();
+    setup.times.clipboard = Duration::from_millis(20);
+    let t = shown(setup).await;
+    let window = t.app.recovery_code.window();
+    press(window, "Show Recovery Code");
+    press(window, "Copy");
+    // Its time is up, but another program has the clipboard. So it's still there, and nothing says that it isn't.
+    t.computer.clipboard_is_held.set(true);
+    a_moment().await;
+    a_moment().await;
+    assert!(t.computer.clipboard.borrow().is_some() && window.get_copied().starts_with("Copied. "), "{}", window.get_copied());
+    t.computer.clipboard_is_held.set(false);
+    until("the clipboard to be cleared", || t.computer.clipboard.borrow().is_none()).await;
+    assert_eq!(window.get_copied(), "No longer on the clipboard.");
+    // The same when the screen locks just then.
+    press(window, "Copy");
+    t.computer.clipboard_is_held.set(true);
+    t.app.system_stopped(StopReason::Screen);
+    assert!(t.computer.clipboard.borrow().is_some() && !t.app.recovery_code.is_open());
+    t.computer.clipboard_is_held.set(false);
+    until("the clipboard to be cleared", || t.computer.clipboard.borrow().is_none()).await;
+}
+
+pub async fn a_copy_that_fails_halfway_leaves_nothing() {
+    let t = shown(Setup::default()).await;
+    let window = t.app.recovery_code.window();
+    press(window, "Show Recovery Code");
+    t.computer.copies_halfway.set(true);
+    press(window, "Copy");
+    assert_eq!((t.computer.clipboard.borrow().as_deref(), window.get_copied().as_str()), (None, "Couldn't copy. Try again."));
+    // Another program took the clipboard in the middle of it, as a rule.
+    t.computer.clipboard_is_held.set(true);
+    press(window, "Copy");
+    assert!(t.computer.clipboard.borrow().is_some());
+    t.computer.clipboard_is_held.set(false);
+    until("the clipboard to be cleared", || t.computer.clipboard.borrow().is_none()).await;
+    assert_eq!(window.get_copied(), "Couldn't copy. Try again.");
+}
+
+pub async fn what_was_erased_never_comes_back() {
+    let t = Test::new();
+    let locked = t.locked("report.txt", "Hello", &key(1));
+    entering(&t, &[&locked]).await;
+    let window = t.app.recovery_entry.window();
+    cant_undo(window, || window.get_code());
+    // Not even in the next one's window.
+    press(window, "Cancel");
+    t.idle().await;
+    entering(&t, &[&locked]).await;
+    control(window, "z");
+    assert_eq!(window.get_code(), "");
 }
 
 pub async fn saying_no_shows_nothing() {

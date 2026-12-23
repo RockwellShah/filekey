@@ -1,10 +1,10 @@
 //! The clipboard, which is the same to FileKey on both systems.
 
-use arboard::Clipboard as System;
 #[cfg(target_os = "linux")]
 use arboard::SetExtLinux;
 #[cfg(windows)]
 use arboard::SetExtWindows;
+use arboard::{Clipboard as System, Error};
 use std::cell::RefCell;
 
 /// It's kept open once it's used: on Linux what was copied is gone with whoever copied it.
@@ -12,33 +12,32 @@ use std::cell::RefCell;
 pub struct Clipboard(RefCell<Option<System>>);
 
 impl Clipboard {
-    fn with<T>(&self, work: impl FnOnce(&mut System) -> Result<T, arboard::Error>) -> Option<T> {
+    /// `private` keeps it out of the clipboard's history and off other devices, as far as a program can say so.
+    pub fn copy(&self, text: &str, private: bool) -> bool {
         let mut open = self.0.borrow_mut();
         if open.is_none() {
             *open = System::new().inspect_err(|e| super::note(&format!("clipboard: {e}"))).ok();
         }
-        work(open.as_mut()?).ok()
+        let Some(clipboard) = &mut *open else { return false };
+        let set = clipboard.set();
+        #[cfg(target_os = "linux")]
+        let set = if private { set.exclude_from_history() } else { set };
+        #[cfg(windows)]
+        let set = if private { set.exclude_from_history().exclude_from_cloud().exclude_from_monitoring() } else { set };
+        set.text(text).is_ok()
     }
 
-    /// `private` keeps it out of the clipboard's history and off other devices, as far as a program can say so.
-    pub fn copy(&self, text: &str, private: bool) -> bool {
-        let copied = self.with(|clipboard| {
-            let set = clipboard.set();
-            #[cfg(target_os = "linux")]
-            let set = if private { set.exclude_from_history() } else { set };
-            #[cfg(windows)]
-            let set = if private { set.exclude_from_history().exclude_from_cloud().exclude_from_monitoring() } else { set };
-            set.text(text)
-        });
-        copied.is_some()
-    }
-
-    pub fn text(&self) -> Option<String> {
-        self.with(System::get_text)
-    }
-
-    pub fn clear(&self) {
-        self.with(System::clear);
+    /// Clear it if `is_it` says so of the text on it, which FileKey copied. It gives whether that's off it now. Another program can hold
+    /// the clipboard for a moment, and then there's no telling.
+    pub fn clear_if(&self, is_it: &dyn Fn(&str) -> bool) -> bool {
+        let mut open = self.0.borrow_mut();
+        let Some(clipboard) = &mut *open else { return true };
+        match clipboard.get_text() {
+            Ok(text) if is_it(&text) => clipboard.clear().is_ok(),
+            // There's no text on it, or some that nobody can read.
+            Ok(_) | Err(Error::ContentNotAvailable | Error::ConversionFailure) => true,
+            Err(_) => false,
+        }
     }
 
     /// FileKey is about to go. A desktop that keeps what was copied takes it over now.

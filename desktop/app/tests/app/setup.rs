@@ -2,10 +2,13 @@
 
 use crate::stand::{Asks, Gives, any, key, only};
 use crate::wait::{a_moment, until};
-use crate::{Setup, Test, close, has_buttons, press, says, shows, texts, type_into};
+use crate::{Setup, Test, cant_undo, close, has_buttons, press, says, shows, texts, type_into};
 use filekey_app::ui::Pick;
 use filekey_app::wording::StopReason;
 use filekey_passkeys::Via;
+use i_slint_backend_testing::ElementHandle;
+use slint::platform::{PointerEventButton, WindowEvent};
+use slint::{ComponentHandle, LogicalPosition};
 use std::time::Duration;
 
 fn create(name: &str) -> Asks {
@@ -284,6 +287,21 @@ pub async fn a_name_of_the_persons_own() {
     assert_eq!(t.prompt_after(1).await.asks, create("FileKey 2"));
 }
 
+pub async fn a_box_cant_undo() {
+    let t = Setup::new().start();
+    t.app.pick(Pick::CreatePasskey);
+    shows(&t.app.setup, "offer").await;
+    let window = t.app.setup.window();
+    type_into(window, "Passkey name", "");
+    let name = ElementHandle::find_by_accessible_label(window, "Passkey name").next().unwrap();
+    let (at, size) = (name.absolute_position(), name.size());
+    let position = LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    let button = PointerEventButton::Left;
+    window.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+    cant_undo(window, || window.get_name());
+}
+
 pub async fn the_usual_name_counts_what_was_saved() {
     let t = Setup::new().start();
     for (number, name) in [(1, "FileKey"), (2, "FileKey 2"), (3, "FileKey 3")] {
@@ -372,9 +390,10 @@ pub async fn a_screen_lock_closes_the_setup_window() {
     assert!(!t.app.setup.is_open() && !t.app.is_waiting());
 }
 
+const NOTE: &str = "If you lose your new passkey, you'll need a backup key or its recovery code to open your files. Both are under Recovery \
+                    in the FileKey menu.";
+
 pub async fn a_setup_cut_short_says_what_losing_the_passkey_means() {
-    const NOTE: &str = "If you lose your new passkey, you'll need a backup key or its recovery code to open your files. Both are under \
-                        Recovery in the FileKey menu.";
     // The lock itself goes on when the screen locks, but its window goes.
     let t = first_lock(Setup::new()).await;
     t.gate.close("publish");
@@ -410,5 +429,86 @@ pub async fn a_setup_cut_short_says_what_losing_the_passkey_means() {
         t.app.system_stopped(StopReason::Sleep);
         assert!(!t.app.setup.is_open());
         t.report_is(&[NOTE]).await;
+    }
+}
+
+/// Create Passkey… from the menu, or the first lock, is at its prompt, whose passkey is saved although it's stopped.
+async fn saving_late(from_menu: bool, setup: Setup) -> Test {
+    let t = if from_menu { setup.start() } else { first_lock(setup).await };
+    if from_menu {
+        t.app.pick(Pick::CreatePasskey);
+        shows(&t.app.setup, "offer").await;
+    }
+    t.computer.saves_late.set(true);
+    press(t.app.setup.window(), "Create Passkey");
+    t.prompt().await;
+    t
+}
+
+pub async fn a_passkey_thats_saved_just_as_its_stopped_counts() {
+    for (from_menu, reason) in [(true, StopReason::Screen), (true, StopReason::Stop), (false, StopReason::Sleep), (false, StopReason::Stop)]
+    {
+        let t = saving_late(from_menu, Setup::new()).await;
+        let save = t.prompt().await;
+        if reason == StopReason::Stop {
+            t.app.pick(Pick::Stop)
+        } else {
+            t.app.system_stopped(reason)
+        }
+        a_moment().await;
+        // Whoever stopped it sees nothing of it any more.
+        assert!(!t.app.setup.is_open() && !t.app.is_waiting());
+        save.save(&key(5), Gives::KeyLater);
+        until("it to be known", || t.saved().passkey_ready).await;
+        let mut report = Vec::new();
+        if reason != StopReason::Stop {
+            if !from_menu {
+                report.push("The computer went to sleep, so FileKey stopped 1 job waiting for your passkey.");
+            }
+            report.push(NOTE);
+            t.report_is(&report).await;
+        }
+        t.idle().await;
+        a_moment().await;
+        t.logged("Created a passkey, via this computer.");
+        let log = t.log();
+        assert!(!log.iter().any(|line| line.contains("creating a passkey stopped") || line.starts_with("Creating")), "{log:?}");
+        assert!(!t.app.setup.is_open() && !t.app.progress.is_open() && t.saved().passkey_number == 1);
+        // The next lock asks for it, and doesn't offer another.
+        t.lock(&[&t.file("notes.txt", "Hi")]);
+        assert_eq!(t.prompt_after(1).await.asks, any());
+        assert!(!t.app.setup.is_open());
+    }
+}
+
+pub async fn one_that_doesnt_work_is_told_of_even_then() {
+    let t = saving_late(true, Setup::new()).await;
+    let save = t.prompt().await;
+    t.app.system_stopped(StopReason::Screen);
+    save.save(&key(5), Gives::NoKey);
+    t.report_is(&["The screen locked, so creating a passkey stopped."]).await;
+    t.logged("Your passkey was saved, but it doesn't work with FileKey.");
+    assert_eq!((t.app.setup.is_open(), t.saved().passkey_ready, t.saved().passkey_number), (false, false, 1));
+}
+
+pub async fn one_thats_saved_just_as_its_time_is_up_counts() {
+    for from_menu in [true, false] {
+        let mut setup = Setup::new();
+        setup.times.prompt = Duration::from_millis(60);
+        let t = saving_late(from_menu, setup).await;
+        let save = t.prompt().await;
+        until("its time to be up", || !t.computer.asks()).await;
+        save.save(&key(5), Gives::KeyLater);
+        shows(&t.app.setup, "ready").await;
+        let detail = match from_menu {
+            true => "It's called “FileKey”.",
+            false => {
+                "Your new passkey is saved, but “report.txt” wasn't encrypted because the passkey prompt closed after 0.06 seconds with no \
+                 answer."
+            }
+        };
+        assert_eq!(texts(t.app.setup.window())[..2], ["Your passkey is ready", detail]);
+        t.idle().await;
+        assert!(t.saved().passkey_ready && !t.app.progress.is_open() && t.computer.prompts.get() == 1);
     }
 }

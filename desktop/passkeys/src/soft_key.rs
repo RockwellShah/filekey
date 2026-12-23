@@ -47,7 +47,7 @@ pub struct Settings {
     pub fingerprint_asks: Option<i64>,
     /// How many times nobody gives a fingerprint, or a touch that picks the key, before someone does.
     pub timeouts: u32,
-    /// With `never_touched`: it answers after all when it's told to stop, as a key might.
+    /// With `never_touched`: it answers after all when it's told to stop, as when a touch crosses that.
     pub answers_when_stopped: bool,
     /// It sends only the first packet of a long answer. Then other programs' packets come without end.
     pub floods: bool,
@@ -59,6 +59,16 @@ pub struct Settings {
     pub last_packet_fails: Option<u8>,
     /// Its reader took too many wrong fingerprints before.
     pub fingerprints_blocked: bool,
+    /// How many tries its PIN has left.
+    pub pin_tries: i64,
+    /// How many times it's busy with another program when it's asked for that.
+    pub busy_pin_tries: u32,
+    /// It takes no PIN until it's plugged in again, and says so with the tries that are left.
+    pub unplug_first: bool,
+    /// Once it's touched, it answers CTAP 2.0's request for a touch with "PIN auth invalid", as many keys do.
+    pub touch_says_auth_invalid: bool,
+    /// How many times it answers that with "denied" first, as a Titan v2 does when nobody touches it.
+    pub touch_denials: u32,
 }
 
 impl Default for Settings {
@@ -89,6 +99,11 @@ impl Default for Settings {
             fingerprint_fails_in_request: false,
             last_packet_fails: None,
             fingerprints_blocked: false,
+            pin_tries: 8,
+            busy_pin_tries: 0,
+            unplug_first: false,
+            touch_says_auth_invalid: false,
+            touch_denials: 0,
         }
     }
 }
@@ -172,7 +187,6 @@ const CHANNEL: ChannelId = [0x0A, 0x0B, 0x0C, 0x0D];
 const INVALID_COMMAND: u8 = 0x01;
 const INVALID_PARAMETER: u8 = 0x02;
 const NOT_ALLOWED: u8 = 0x30;
-const PIN_AUTH_INVALID: u8 = 0x33;
 const INVALID_SUBCOMMAND: u8 = 0x3E;
 const UNAUTHORIZED_PERMISSION: u8 = 0x40;
 
@@ -192,6 +206,7 @@ impl SoftKey {
     pub fn new(settings: Settings) -> Self {
         Self(Arc::new(Mutex::new(State {
             fingerprint_tries: if settings.fingerprints_blocked { 0 } else { 3 },
+            pin_tries: settings.pin_tries,
             settings,
             passkeys: Vec::new(),
             log: Vec::new(),
@@ -200,7 +215,6 @@ impl SoftKey {
             outbox: VecDeque::new(),
             incoming: None,
             agreement_key: new_key(),
-            pin_tries: 8,
             misses: 0,
             token: None,
             waiting: None,
@@ -454,6 +468,11 @@ impl State {
         let may = p.get(9).and_then(Cbor::as_int);
         let rp_id = p.get(0x0A).and_then(Cbor::as_text).map(str::to_owned);
         match sub {
+            0x01 if self.settings.busy_pin_tries > 0 => {
+                self.settings.busy_pin_tries -= 1;
+                self.outbox.extend(packets(CHANNEL, ctaphid::ERROR, &[CHANNEL_BUSY]));
+            }
+            0x01 if self.settings.unplug_first => self.answer(&map! {3 => self.pin_tries, 4 => true}),
             0x01 => self.answer(&map! {3 => self.pin_tries}),
             0x02 => self.answer(&map! {1 => pin_uv::cose(&self.agreement_key.public_key())}),
             0x07 => self.answer(&map! {5 => self.fingerprint_tries}),
@@ -520,11 +539,11 @@ impl State {
         if let Some(signature) = p.get(signature_key).and_then(Cbor::as_bytes) {
             let version = p.get(signature_key + 1).and_then(Cbor::as_int);
             let wrong = match &self.token {
-                None => Some(PIN_AUTH_INVALID),
+                None => Some(status::PIN_AUTH_INVALID),
                 Some(token) => {
                     let signed = pin_uv::authenticate(if token.version == 2 { Version::Two } else { Version::One }, &token.bytes, hash);
                     if version != Some(token.version) || signature != signed {
-                        Some(PIN_AUTH_INVALID)
+                        Some(status::PIN_AUTH_INVALID)
                     } else if token.may & may == 0 || token.rp_id.as_ref().is_some_and(|id| id != rp_id) {
                         Some(UNAUTHORIZED_PERMISSION)
                     } else {
@@ -572,7 +591,15 @@ impl State {
                 self.waiting = Some(None);
                 return;
             }
-            return self.refuse(if pin { status::PIN_INVALID } else { status::PIN_NOT_SET });
+            if self.settings.touch_denials > 0 {
+                self.settings.touch_denials -= 1;
+                return self.refuse(status::OPERATION_DENIED);
+            }
+            return self.refuse(match pin {
+                false => status::PIN_NOT_SET,
+                true if self.settings.touch_says_auth_invalid => status::PIN_AUTH_INVALID,
+                true => status::PIN_INVALID,
+            });
         }
         let es256 = p.get(4).and_then(Cbor::as_array).is_some_and(|all| all.iter().any(|a| a.get("alg") == Some(&Cbor::Int(-7))));
         let (Some(hash), Some(rp_id), Some(user_id), true) = (
@@ -588,7 +615,7 @@ impl State {
             return self.refuse(status::PUAT_REQUIRED);
         }
         self.touch_once();
-        if self.settings.never_touched {
+        if self.settings.never_touched && !self.settings.answers_when_stopped {
             self.waiting = Some(None);
             return;
         }
@@ -621,7 +648,12 @@ impl State {
             auth.extend(extensions.encode());
         }
         self.passkeys.insert(0, passkey);
-        self.answer(&map! {1 => "none", 2 => &auth[..], 3 => map! {}});
+        let answer = map! {1 => "none", 2 => &auth[..], 3 => map! {}};
+        if self.settings.never_touched {
+            self.waiting = Some(Some(answer));
+        } else {
+            self.answer(&answer);
+        }
     }
 
     /// The start of authenticator data: whose it is, what happened, and a counter.

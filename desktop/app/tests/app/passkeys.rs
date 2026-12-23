@@ -1,10 +1,11 @@
 //! Linux's passkey window, with a security key in software. What the key itself does has its own tests, in filekey-passkeys.
 
-use crate::wait::{a_moment, rest, until};
+use crate::wait::{rest, until};
 use crate::{close, has_buttons, press, says, shows, type_into};
 use filekey_app::computer::{Later, Passkey, Prompt, Wanted};
+use filekey_app::ending::Ending;
 use filekey_app::system::Passkeys;
-use filekey_app::tasks;
+use filekey_app::{tasks, wording};
 use filekey_core::Result;
 use filekey_core::format::{Identity, Namespace, prf_input};
 use filekey_passkeys::security_key::{Finder, ReportLink};
@@ -34,6 +35,8 @@ struct Desk {
     passkeys: Rc<Passkeys>,
     /// How often the person got on with it.
     moved: Rc<Cell<u32>>,
+    /// Closes the prompt.
+    stop: RefCell<Rc<Ending>>,
 }
 
 /// A prompt's answer, once it has one.
@@ -58,7 +61,7 @@ impl<T: 'static> Asked<T> {
 impl Desk {
     fn new() -> Self {
         let port: &'static Port = Box::leak(Box::default());
-        Self { port, passkeys: Rc::new(Passkeys::new(port)), moved: Rc::default() }
+        Self { port, passkeys: Rc::new(Passkeys::new(port)), moved: Rc::default(), stop: RefCell::default() }
     }
 
     fn plug_in(&self, settings: Settings) -> SoftKey {
@@ -68,8 +71,13 @@ impl Desk {
     }
 
     fn prompt(&self) -> Prompt {
-        let moved = self.moved.clone();
-        Prompt { title: "Encrypt “a.txt”".into(), over: None, moved: Rc::new(move || moved.set(moved.get() + 1)) }
+        let (moved, stop) = (self.moved.clone(), Rc::new(Ending::default()));
+        *self.stop.borrow_mut() = stop.clone();
+        Prompt { title: "Encrypt “a.txt”".into(), over: None, moved: Rc::new(move || moved.set(moved.get() + 1)), stop }
+    }
+
+    fn stop(&self) {
+        self.stop.borrow().end(wording::stopped());
     }
 
     fn sign_in(&self, wanted: Wanted) -> Asked<Answer> {
@@ -123,7 +131,7 @@ pub async fn a_keys_last_tries_are_counted() {
         let before = desk.moved.get();
         press(window, "Continue");
         // It says to wait, and then asks again or gives up.
-        until("what comes of the PIN", || desk.moved.get() == before + 3 || !panel.is_open()).await;
+        until("what comes of the PIN", || desk.moved.get() == before + 2 || !panel.is_open()).await;
         said.push(window.get_detail().to_string());
     }
     let left = |n| format!("Try again. {n} left before the key locks.");
@@ -156,11 +164,9 @@ pub async fn a_no_closes_the_passkey_window() {
     let desk = Desk::new();
     let (panel, window) = (desk.passkeys.panel(), desk.passkeys.window());
     for how in ["Cancel", "close", "stop"] {
-        let prompt = desk.passkeys.sign_in(desk.prompt(), only(b"some passkey"));
-        let ending = Rc::new(filekey_app::ending::Ending::default());
-        let ends = ending.clone();
-        let asked = Asked::new(Box::pin(async move { ends.or(prompt).await }));
+        let asked = desk.sign_in(only(b"some passkey"));
         shows(panel, "plug-in").await;
+        assert!(desk.passkeys.is_asking());
         says(window, "Plug in your security key");
         has_buttons(window, &["Cancel"]);
         let code = match how {
@@ -173,13 +179,13 @@ pub async fn a_no_closes_the_passkey_window() {
                 "declined"
             }
             _ => {
-                ending.end(filekey_app::wording::stopped());
+                desk.stop();
                 "cancelled"
             }
         };
         assert_eq!(asked.answer().await.err().unwrap().code, code);
         assert!(!panel.is_open());
-        a_moment().await;
+        until("it to be over", || !desk.passkeys.is_asking()).await;
         assert!(!panel.is_open(), "it's back after {how}");
     }
 }
@@ -228,4 +234,41 @@ pub async fn a_new_passkey_is_saved_on_a_security_key() {
     let saved = port.state().passkeys[0].clone();
     assert_eq!((saved.name.as_str(), saved.id), ("FileKey 3", made.credential_id));
     assert!(!desk.passkeys.panel().is_open());
+}
+
+pub async fn one_thats_saved_just_as_its_stopped_counts() {
+    for how in ["stop", "Cancel", "a key that saved nothing"] {
+        let desk = Desk::new();
+        let key = desk.plug_in(Settings::pin_only());
+        let asked = Asked::new(desk.passkeys.create(desk.prompt(), "FileKey 3".into(), true));
+        let (panel, window) = (desk.passkeys.panel(), desk.passkeys.window());
+        shows(panel, "pin").await;
+        // The touch that saves it comes just as the key is told to stop, or never.
+        let answers_when_stopped = how != "a key that saved nothing";
+        (key.state().settings.never_touched, key.state().settings.answers_when_stopped) = (true, answers_when_stopped);
+        type_into(window, "Security key PIN", "1234");
+        press(window, "Continue");
+        until("the key to be asked", || key.count("makeCredential") == 1).await;
+        if how == "Cancel" {
+            press(window, "Cancel")
+        } else {
+            desk.stop()
+        }
+        until("the window to go", || !panel.is_open()).await;
+        let made = asked.answer().await;
+        assert_eq!(key.state().passkeys.len(), usize::from(answers_when_stopped), "{how}");
+        match key.state().passkeys.first() {
+            Some(saved) => assert_eq!(made.unwrap().credential_id, saved.id),
+            None => assert_eq!(made.err().unwrap().code, "cancelled"),
+        }
+    }
+}
+
+pub async fn only_what_the_person_does_gives_them_more_time() {
+    let desk = Desk::new();
+    // Nobody touches its reader for a while, so it asks again and again by itself. Then a finger isn't the one, and another is.
+    let key = desk.plug_in(Settings { timeouts: 4, fingerprint_misses: 1, ..Settings::default() });
+    key.add_passkey("filekey.app", "FileKey", true);
+    desk.sign_in(Wanted::Any { first: None }).answer().await.unwrap();
+    assert_eq!(desk.moved.get(), 2);
 }

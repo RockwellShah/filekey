@@ -11,6 +11,8 @@ use filekey_core::files::Files;
 use slint::PlatformError;
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::sync::mpsc;
+use std::time::Duration;
 use std::{env, panic, thread};
 
 const USAGE: &str = "\
@@ -35,11 +37,13 @@ fn main() -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
-    let Some(copy) = system::claim(&errand) else { return ExitCode::SUCCESS };
-    // There was none to quit.
+    let copy = system::claim(&errand);
     if errand == Errand::Quit {
+        drop(copy);
+        leave_nothing();
         return ExitCode::SUCCESS;
     }
+    let Some(copy) = copy else { return ExitCode::SUCCESS };
     // Once the windows' own thread breaks, nothing can be done with FileKey any more. The next launch removes what it was writing.
     let (usual, windows) = (panic::take_hook(), thread::current().id());
     panic::set_hook(Box::new(move |what| {
@@ -56,6 +60,20 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Remove what a crash left behind, and wait until a copy that was told to quit has removed what it was writing. FileKey may be about to be
+/// removed itself, and nothing else knows of any of it. A disk that doesn't answer doesn't hold this up for good.
+fn leave_nothing() {
+    let (done, is_done) = mpsc::channel();
+    thread::spawn(move || {
+        let files = Files::new(system::records_folder());
+        while files.sweep().live > 0 {
+            thread::sleep(Duration::from_millis(100));
+        }
+        let _ = done.send(());
+    });
+    let _ = is_done.recv_timeout(Duration::from_secs(60));
 }
 
 fn run(mut copy: system::OnlyCopy) -> Result<(), PlatformError> {

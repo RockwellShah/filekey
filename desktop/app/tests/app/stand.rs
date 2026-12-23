@@ -2,6 +2,7 @@
 
 use crate::wait::until;
 use filekey_app::computer::{Chooser, Computer, Later, Passkey, Prompt, Wanted};
+use filekey_app::ending::Ending;
 use filekey_app::updates::Found;
 use filekey_core::files::Files;
 use filekey_core::format::{Identity, Namespace};
@@ -103,6 +104,7 @@ pub struct Open {
     pub title: String,
     pub asks: Asks,
     moved: Rc<dyn Fn()>,
+    stop: Rc<Ending>,
     answer: RefCell<Option<oneshot::Sender<Result<Reply>>>>,
 }
 
@@ -203,6 +205,10 @@ pub struct Stand {
     prompt: Now<Open>,
     /// How many there have been.
     pub prompts: Cell<usize>,
+    /// The person saves a new passkey although its prompt was closed just then.
+    pub saves_late: Cell<bool>,
+    /// A security key hasn't heard yet that its prompt was closed.
+    pub still_asks: Cell<bool>,
     chooser: Now<Choice>,
     pub choosers: Cell<usize>,
     /// How many times the prompt was brought forward.
@@ -216,6 +222,10 @@ pub struct Stand {
     /// What's on it was put there as a secret.
     pub clipboard_is_private: Cell<bool>,
     pub cannot_copy: Cell<bool>,
+    /// Copying fails, but only once the text is on the clipboard.
+    pub copies_halfway: Cell<bool>,
+    /// Another program holds the clipboard.
+    pub clipboard_is_held: Cell<bool>,
     /// Why the computer stays awake.
     pub awake: Rc<RefCell<Vec<&'static str>>>,
     pub at_login: Cell<bool>,
@@ -236,7 +246,7 @@ impl Stand {
     }
 
     pub fn asks(&self) -> bool {
-        self.prompt.borrow().as_ref().is_some_and(|open| open.answer.borrow().is_some())
+        self.prompt.borrow().as_ref().is_some_and(|open| open.answer.borrow().is_some() && !open.stop.is_ended())
     }
 
     pub async fn chooser(&self) -> Rc<Choice> {
@@ -250,12 +260,15 @@ impl Stand {
 
     fn ask(&self, prompt: Prompt, asks: Asks) -> Later<Result<Reply>> {
         let (answer, answered) = oneshot::channel();
-        let Prompt { title, moved, .. } = prompt;
-        let open = open(&self.prompt, Open { title, asks, moved, answer: RefCell::new(Some(answer)) });
+        let Prompt { title, moved, stop, .. } = prompt;
+        let open = open(&self.prompt, Open { title, asks, moved, stop: stop.clone(), answer: RefCell::new(Some(answer)) });
         self.prompts.set(self.prompts.get() + 1);
+        let saves_late = self.saves_late.get();
         Box::pin(async move {
             let _open = open;
-            answered.await.expect("an answer")
+            let mut answered = Box::pin(async { answered.await.expect("an answer") });
+            let answer = stop.or(&mut answered).await;
+            if stop.is_ended() && saves_late { answered.await } else { answer }
         })
     }
 }
@@ -287,6 +300,10 @@ impl Computer for Stand {
         }
     }
 
+    fn is_asking(&self) -> bool {
+        self.still_asks.get()
+    }
+
     fn choose(&self, chooser: Chooser) -> Later<Result<Vec<PathBuf>>> {
         let (answer, answered) = oneshot::channel();
         let open = open(&self.chooser, Choice { chooser, answer: RefCell::new(Some(answer)) });
@@ -313,15 +330,15 @@ impl Computer for Stand {
         }
         *self.clipboard.borrow_mut() = Some(text.to_owned());
         self.clipboard_is_private.set(private);
+        !self.copies_halfway.get()
+    }
+
+    fn clear_copied(&self, is_it: &dyn Fn(&str) -> bool) -> bool {
+        if self.clipboard_is_held.get() {
+            return false;
+        }
+        self.clipboard.borrow_mut().take_if(|text| is_it(text));
         true
-    }
-
-    fn copied(&self) -> Option<String> {
-        self.clipboard.borrow().clone()
-    }
-
-    fn clear_copied(&self) {
-        self.clipboard.borrow_mut().take();
     }
 
     fn keep_awake(&self, why: &'static str) -> Box<dyn Any> {

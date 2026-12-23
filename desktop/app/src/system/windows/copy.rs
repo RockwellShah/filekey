@@ -90,7 +90,9 @@ pub fn claim(errand: &Errand) -> Option<OnlyCopy> {
             }
         }
     }
-    let ((to, errands), (says, said), is_shut) = (unbounded_channel(), unbounded_channel(), Arc::default());
+    let ((to, errands), (says, said)) = (unbounded_channel(), unbounded_channel());
+    // One that's here only to quit takes nothing that comes.
+    let is_shut = Arc::new(AtomicBool::new(*errand == Errand::Quit));
     // Before any that's handed over.
     let _ = to.send(errand.clone());
     let window = HiddenWindow::open(Door { errands: to, said: says, is_shut: Arc::clone(&is_shut) });

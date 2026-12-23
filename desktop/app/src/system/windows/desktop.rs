@@ -5,7 +5,7 @@ use super::passkeys::Passkeys;
 use super::window::Said;
 use super::{chooser, login, package};
 use crate::computer::{Chooser, Computer, Later, Prompt, Wanted};
-use crate::system::{Clipboard, Stop, on_lock};
+use crate::system::{Clipboard, ScreenLocks, Stop};
 use crate::tasks;
 use crate::updates::{self, Found};
 use crate::wording::StopReason;
@@ -63,10 +63,11 @@ impl Desktop {
     pub fn watch(&self, stop: Stop) {
         let Some(mut said) = self.said.take() else { return };
         tasks::start(async move {
-            let locked = on_lock(stop.clone());
+            let locks = ScreenLocks::new(stop.clone());
             while let Some(said) = said.recv().await {
                 match said {
-                    Said::Locked => locked(),
+                    Said::Locked => locks.locked(),
+                    Said::Unlocked => locks.unlocked(),
                     Said::Sleeping(hold) => {
                         let stopped = stop(StopReason::Sleep);
                         tasks::start(async move {
@@ -98,6 +99,10 @@ impl Computer for Desktop {
         self.passkeys.bring_forward();
     }
 
+    fn is_asking(&self) -> bool {
+        self.passkeys.is_asking()
+    }
+
     fn choose(&self, chooser: Chooser) -> Later<Result<Vec<PathBuf>>> {
         Box::pin(chooser::choose(chooser))
     }
@@ -126,12 +131,8 @@ impl Computer for Desktop {
         self.clipboard.copy(text, private)
     }
 
-    fn copied(&self) -> Option<String> {
-        self.clipboard.text()
-    }
-
-    fn clear_copied(&self) {
-        self.clipboard.clear();
+    fn clear_copied(&self, is_it: &dyn Fn(&str) -> bool) -> bool {
+        self.clipboard.clear_if(is_it)
     }
 
     fn keep_awake(&self, why: &'static str) -> Box<dyn Any> {

@@ -9,8 +9,8 @@
 //! FileKey's window: it shows what the key needs, and asks for the PIN. It all runs on the caller's thread.
 
 use crate::cbor::{Cbor, malformed, map};
-use crate::ctap2::{self, Client, Fault, Info, MAY_SAVE, MAY_SIGN_IN, Proof, Token, normal_pin, status};
-use crate::ctaphid::{Channel, busy, cancelled};
+use crate::ctap2::{self, Client, Fault, GAVE_UP_AFTER, Info, MAY_SAVE, MAY_SIGN_IN, Proof, Token, normal_pin, status};
+use crate::ctaphid::{Channel, busy, cancelled, not_allowed};
 pub use crate::ctaphid::{Report, ReportLink};
 use crate::pin_uv::Version;
 use crate::{Answer, Created, Key, Via};
@@ -19,7 +19,7 @@ use filekey_core::{Error, Result, sha256};
 use std::cell::{Cell, RefCell};
 use std::sync::mpsc;
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 /// What FileKey's window says about the security key.
@@ -49,8 +49,10 @@ pub enum PinAsk {
     Wrong {
         left: Option<i64>,
     },
+    /// It never went to the key, so there are as many tries as before.
     TooShort {
         minimum: usize,
+        left: Option<i64>,
     },
 }
 
@@ -129,11 +131,25 @@ pub struct Session<'a> {
     /// The person has used the key.
     touched: Cell<bool>,
     shown: RefCell<Option<Step>>,
+    // The tests are in more of a hurry.
+    gave_up_after: Duration,
+    /// How long a key may be there before FileKey says that Linux doesn't let it in. That comes a moment after the key itself.
+    let_in_within: Duration,
 }
 
 impl<'a> Session<'a> {
     pub fn new(rp_id: &'a str, finder: &'a dyn Finder, prompter: &'a dyn Prompter, cancel: &'a CancelFlag) -> Self {
-        Self { rp_id, finder, prompter, cancel, chosen: None, touched: Cell::new(false), shown: RefCell::new(None) }
+        Self {
+            rp_id,
+            finder,
+            prompter,
+            cancel,
+            chosen: None,
+            touched: Cell::new(false),
+            shown: RefCell::new(None),
+            gave_up_after: GAVE_UP_AFTER,
+            let_in_within: Duration::from_secs(3),
+        }
     }
 
     /// A phone is asked at the same time, and whichever the person uses answers. `chosen` is called when they use the key: by a
@@ -146,9 +162,9 @@ impl<'a> Session<'a> {
     }
 
     /// Save a new passkey called `name` on the key. Its own key comes from a sign-in afterwards: few security keys give it
-    /// when they save.
+    /// when they save. One that was saved just as a stop came is given all the same, since it's on the key now.
     pub fn create(&self, name: &str) -> Result<Created> {
-        self.with_key(&|client, info| {
+        self.with_key(true, &|client, info| {
             if !info.keeps_passkeys() {
                 return Err(say::too_old().into());
             }
@@ -175,7 +191,7 @@ impl<'a> Session<'a> {
     /// Sign in with one of the passkeys `allow`, or with any of the site's that's kept on the key when that's empty. Then every
     /// one of them answers.
     pub fn sign_in(&self, prf_input: &[u8; 32], allow: &[&[u8]]) -> Result<Vec<Answer>> {
-        self.with_key(&|client, info| {
+        self.with_key(false, &|client, info| {
             let (answers, shared) = self.verified(client, info, MAY_SIGN_IN, &|proof, version| {
                 // hmac-secret has a key agreement of its own, a fresh one each time.
                 let (mine, shared) = client.agree(version)?;
@@ -333,15 +349,16 @@ impl<'a> Session<'a> {
             return Err(say::change_pin().into());
         }
         self.wait_for_touch(client, info)?;
-        let mut ask = PinAsk::Enter { left: client.pin_tries(version).ok() };
+        let mut left = self.pin_tries_left(client, version)?;
+        let mut ask = PinAsk::Enter { left };
         loop {
             let pin = normal_pin(&self.until_cancelled(|reply| self.prompter.ask_pin(ask, reply))?);
             if pin.chars().count() < info.shortest_pin {
-                ask = PinAsk::TooShort { minimum: info.shortest_pin };
+                ask = PinAsk::TooShort { minimum: info.shortest_pin, left };
                 continue;
             }
             if pin.len() > 63 {
-                ask = PinAsk::Wrong { left: None };
+                ask = PinAsk::Wrong { left };
                 continue;
             }
             self.show(Step::Working);
@@ -352,37 +369,60 @@ impl<'a> Session<'a> {
                 }
                 Err(Fault::Status(status::PIN_INVALID)) => {
                     self.prompter.log("pin wrong");
-                    ask = PinAsk::Wrong { left: client.pin_tries(version).ok() };
+                    left = self.pin_tries_left(client, version)?;
+                    ask = PinAsk::Wrong { left };
                 }
                 Err(e) => return Err(e),
             }
         }
     }
 
+    /// How many tries its PIN has left, or `None` when the key doesn't say. It fails when no PIN would do any more, or none until
+    /// the key is plugged in again.
+    fn pin_tries_left(&self, client: &Client, version: Version) -> ctap2::Result<Option<i64>> {
+        match self.when_free(|| client.pin_tries(version)) {
+            Ok((0, _)) => Err(say::pin_locked().into()),
+            Ok((_, true)) => Err(say::unplug_and_retry().into()),
+            Ok((left, false)) => Ok(Some(left)),
+            Err(Fault::Status(_)) => Ok(None),
+            Err(Fault::Error(e)) if e == malformed() => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     // The key itself
 
-    /// Find the one key that's plugged in, asking for one, or for just one, until it is, and do `work` with it.
-    fn with_key<T>(&self, work: &dyn Fn(&Client, &Info) -> ctap2::Result<T>) -> Result<T> {
+    /// Find the one key that's plugged in, asking for one, or for just one, until it is, and do `work` with it, which may be
+    /// something that `saves` a passkey there.
+    fn with_key<T>(&self, saves: bool, work: &dyn Fn(&Client, &Info) -> ctap2::Result<T>) -> Result<T> {
         let mut unusable = None;
+        // The key that was there last, and since when.
+        let mut seen = (String::new(), Instant::now());
         loop {
             self.still_on()?;
             match &self.finder.plugged_in()[..] {
                 [] => self.show(Step::PlugIn),
                 [key] if unusable.as_ref() == Some(key) => {}
-                [key] => match self.with_this_key(key, work) {
-                    // The phone's still asked, and another key may be plugged in.
-                    Err(e) if self.is_waiting() && e.code != "cancelled" => {
-                        self.prompter.log(&format!("not used: {}", e.code));
-                        if e == say::not_touched() {
-                            continue;
-                        }
-                        if e != busy() {
-                            unusable = Some(key.clone());
-                        }
-                        self.show(Step::Unusable(e));
+                [key] => {
+                    if seen.0 != *key {
+                        seen = (key.clone(), Instant::now());
                     }
-                    result => return result,
-                },
+                    match self.with_this_key(key, saves, work) {
+                        Err(e) if e == not_allowed() && seen.1.elapsed() < self.let_in_within => {}
+                        // The phone's still asked, and another key may be plugged in.
+                        Err(e) if self.is_waiting() && e.code != "cancelled" => {
+                            self.prompter.log(&format!("not used: {}", e.code));
+                            if e == say::not_touched() {
+                                continue;
+                            }
+                            if e != busy() {
+                                unusable = Some(key.clone());
+                            }
+                            self.show(Step::Unusable(e));
+                        }
+                        result => return result,
+                    }
+                }
                 _ => self.show(Step::Several),
             }
             self.pause(Duration::from_millis(400))?;
@@ -390,7 +430,7 @@ impl<'a> Session<'a> {
     }
 
     /// Open a channel to the key, and do `work` with it. When the key says no, that becomes words a person can act on.
-    fn with_this_key<T>(&self, key: &str, work: &dyn Fn(&Client, &Info) -> ctap2::Result<T>) -> Result<T> {
+    fn with_this_key<T>(&self, key: &str, saves: bool, work: &dyn Fn(&Client, &Info) -> ctap2::Result<T>) -> Result<T> {
         let channel = Channel::new(self.finder.open(key)?);
         self.prompter.log(&format!("key \"{}\"", channel.product()));
         self.show(Step::Working);
@@ -400,9 +440,13 @@ impl<'a> Session<'a> {
                 self.show(Step::Touch);
             }
         };
-        let client = Client { channel: RefCell::new(channel), cancel: self.cancel, touch_needed: &touch_needed };
+        let (channel, gave_up_after) = (RefCell::new(channel), self.gave_up_after);
+        let client = Client { channel, cancel: self.cancel, touch_needed: &touch_needed, gave_up_after };
         let result = self.hello(&client).and_then(|info| work(&client, &info));
-        self.still_on()?;
+        // Nothing that comes after a stop is used. But a passkey that was saved is on the key now.
+        if !saves || result.is_err() {
+            self.still_on()?;
+        }
         result.map_err(|fault| match fault {
             Fault::Error(e) => e,
             Fault::Status(status) => {
@@ -423,20 +467,22 @@ impl<'a> Session<'a> {
         })
     }
 
-    /// What the key can do. Another program's request may hold it for a moment.
+    /// What the key can do.
     fn hello(&self, client: &Client) -> ctap2::Result<Info> {
-        let mut tries = 0;
-        let info = loop {
-            match client.hello() {
-                Err(Fault::Error(e)) if e == busy() && tries < 3 => {
-                    tries += 1;
-                    self.pause(Duration::from_millis(500))?;
-                }
-                info => break info?,
-            }
-        };
+        let info = self.when_free(|| client.hello())?;
         self.prompter.log(&info.to_string());
         Ok(info)
+    }
+
+    /// Ask the key something. Another program's request may hold it for a moment, and then it's asked again.
+    fn when_free<T>(&self, ask: impl Fn() -> ctap2::Result<T>) -> ctap2::Result<T> {
+        for _ in 0..3 {
+            match ask() {
+                Err(Fault::Error(e)) if e == busy() => self.pause(Duration::from_millis(500))?,
+                answer => return answer,
+            }
+        }
+        ask()
     }
 
     /// Before the PIN is asked for, or a request that checks a fingerprint itself: a touch, which says that the person chose the

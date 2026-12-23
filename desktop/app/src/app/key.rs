@@ -3,7 +3,7 @@
 use super::line::Place;
 use super::requests::{Job, Route};
 use super::setup::{self, First, Made};
-use super::{App, verb};
+use super::{App, AtLock, verb};
 use crate::computer::{Later, Prompt, Wanted};
 use crate::ending::Ending;
 use crate::job::Mode;
@@ -133,16 +133,18 @@ impl App {
     }
 
     pub(super) async fn sign_in(self: &Rc<Self>, step: &Rc<Step>, wanted: Wanted) -> Result<Answer> {
-        self.prompt(step, |prompt| self.computer.sign_in(prompt, wanted)).await
+        self.prompt(step, false, |prompt| self.computer.sign_in(prompt, wanted)).await
     }
 
-    /// `with_key` asks for the new passkey's key right away, which only some give.
+    /// `with_key` asks for the new passkey's key right away, which only some give. One that was saved just as its step ended counts, since
+    /// it's there now. Only `step` says then that it ended.
     pub(super) async fn save_passkey(self: &Rc<Self>, step: &Rc<Step>, name: &str, with_key: bool) -> Result<Created> {
-        self.prompt(step, |prompt| self.computer.create_passkey(prompt, name.to_owned(), with_key)).await
+        self.prompt(step, true, |prompt| self.computer.create_passkey(prompt, name.to_owned(), with_key)).await
     }
 
-    /// One passkey prompt. A stop or its time running out closes it, and wins over any answer that comes later.
-    async fn prompt<T>(self: &Rc<Self>, step: &Rc<Step>, open: impl FnOnce(Prompt) -> Later<Result<T>>) -> Result<T> {
+    /// One passkey prompt. A stop or its time running out closes it, and wins over any answer that comes later, unless it `saves` a
+    /// passkey.
+    async fn prompt<T>(self: &Rc<Self>, step: &Rc<Step>, saves: bool, open: impl FnOnce(Prompt) -> Later<Result<T>>) -> Result<T> {
         step.check()?;
         let (title, holder) = match &*self.asking.borrow() {
             Some(asking) => (asking.title.clone(), asking.holder.get()),
@@ -161,9 +163,16 @@ impl App {
             }
         });
         self.limit_time(step);
-        let answer = step.ending.or(open(Prompt { title, over, moved })).await;
+        let mut asked = open(Prompt { title, over, moved, stop: step.ending.clone() });
+        let answer = step.ending.or(&mut asked).await;
         step.rest();
-        answer
+        if !saves || !step.ending.is_ended() {
+            return answer;
+        }
+        // The prompt has closed, so nothing says any more what it was for.
+        self.asking.take();
+        self.show_asking();
+        asked.await
     }
 
     /// The person has a whole time limit from now on.
@@ -219,6 +228,7 @@ impl App {
                 Made::Existing(answer) => Ok(answer),
                 Made::New { passkey, .. } => {
                     first = Some(First { setup, passkey: passkey.clone() });
+                    step.check()?; // the stop that it was saved in spite of closed the window
                     self.setup.show(&setup::using_screen(files));
                     self.sign_in(step, Wanted::Only(passkey)).await
                 }
@@ -259,7 +269,7 @@ impl App {
                 if wording::is_no(&e) {
                     self.say(&line)
                 } else {
-                    self.report(line, false)
+                    self.report(line, AtLock::Goes)
                 }
                 Err(e)
             }

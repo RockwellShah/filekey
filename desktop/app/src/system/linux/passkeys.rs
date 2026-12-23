@@ -2,7 +2,8 @@
 //! and shows the key's passkeys when it has several. What it says of the security key is what the Mac app's window for one says.
 
 use crate::computer::{Later, Prompt, Wanted};
-use crate::system::note;
+use crate::system::{LAST_WORD, note};
+use crate::tasks;
 use crate::ui::PanelWindow;
 use crate::views::{Button, Choice, Panel, Screen};
 use crate::wording;
@@ -15,6 +16,7 @@ use filekey_passkeys::{Answer, Asking, Created, Via, Window, phone};
 use qrcodegen::{QrCode, QrCodeEcc};
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::thread;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use zeroize::Zeroizing;
@@ -23,6 +25,8 @@ pub struct Passkeys {
     panel: Rc<Panel>,
     /// The security keys that are plugged in.
     keys: &'static dyn Finder,
+    /// Each thread that asks has one of these.
+    threads: Arc<()>,
 }
 
 /// What happens while a passkey is asked for: what the phone and the key say, and what the person presses.
@@ -89,7 +93,11 @@ impl Drop for Up {
 
 impl Passkeys {
     pub fn new(keys: &'static dyn Finder) -> Self {
-        Self { panel: Panel::new(), keys }
+        Self { panel: Panel::new(), keys, threads: Arc::default() }
+    }
+
+    pub fn is_asking(&self) -> bool {
+        Arc::strong_count(&self.threads) > 1
     }
 
     pub fn panel(&self) -> &Panel {
@@ -125,7 +133,7 @@ impl Passkeys {
         only: Option<Via>,
         work: impl FnOnce(&Asking) -> Result<T> + Send + 'static,
     ) -> Later<Result<T>> {
-        let (panel, keys) = (self.panel.clone(), self.keys);
+        let (panel, keys, one_more) = (self.panel.clone(), self.keys, self.threads.clone());
         Box::pin(async move {
             let (events, mut happens) = unbounded_channel();
             let up = Up { panel, stop: CancelFlag::new() };
@@ -143,6 +151,7 @@ impl Passkeys {
             });
             let stop = up.stop.clone();
             let asks = move || {
+                let _one_more = one_more;
                 let (site, window) = (Namespace::filekey_app(), Courier(events));
                 let result = work(&Asking { rp_id: site.rp_id(), only, finder: keys, window: &window, cancel: &stop });
                 window.send(Event::Done(result));
@@ -153,7 +162,13 @@ impl Passkeys {
                 .map_err(|e| Error::new("no_thread", filekey_core::os_message(&e)))?;
 
             let mut asked = Asked { title: prompt.title, saves, via: only, phone: None, key: None, question: None };
-            while let Some(event) = happens.recv().await {
+            let why = loop {
+                let event = async { happens.recv().await.ok_or_else(|| Error::new("broke", "something went wrong in FileKey")) };
+                let event = match prompt.stop.or(event).await {
+                    Ok(event) => event,
+                    Err(why) => break why,
+                };
+                let is_persons = asked.is_persons(&event);
                 match event {
                     Event::Phone(step) => asked.phone = Some(step),
                     // Beside a code for a phone there's no telling that the key is being looked at.
@@ -174,7 +189,7 @@ impl Passkeys {
                         Some(Question::Pick(reply)) => drop(reply.send(up.panel.chosen())),
                         None => continue,
                     },
-                    Event::Pressed(_) | Event::Closed => return Err(Error::new("declined", "Cancelled")),
+                    Event::Pressed(_) | Event::Closed => break Error::new("declined", "Cancelled"),
                     Event::Done(result) => return result,
                 }
                 // What it says after that changes without it coming forward: the person may be in another program meanwhile.
@@ -183,9 +198,21 @@ impl Passkeys {
                 {
                     up.panel.show_in_place(&screen);
                 }
-                (prompt.moved)();
-            }
-            Err(Error::new("broke", "something went wrong in FileKey"))
+                if is_persons {
+                    (prompt.moved)();
+                }
+            };
+            drop((up, asked));
+            // A passkey that was saved just then is there now.
+            let last_word = async {
+                loop {
+                    if let Event::Done(result) = happens.recv().await? {
+                        return result.ok();
+                    }
+                }
+            };
+            let saved = if saves { tasks::within(LAST_WORD, last_word).await.flatten() } else { None };
+            saved.ok_or(why)
         })
     }
 }
@@ -216,6 +243,26 @@ enum Question {
 }
 
 impl Asked {
+    /// The person did something, so that they get the whole time again. A key can go on asking for the same thing by itself.
+    fn is_persons<T>(&self, event: &Event<T>) -> bool {
+        // How many keys are plugged in, and how often a finger wasn't the one.
+        let count = |step: &Step| match step {
+            Step::PlugIn => (0, 0),
+            Step::Several => (2, 0),
+            Step::Fingerprint { misses, .. } => (1, *misses),
+            Step::Touch | Step::Working | Step::Unusable(_) => (1, 0),
+        };
+        match event {
+            Event::Phone(step) => matches!(step, phone::Step::Connecting | phone::Step::Waiting),
+            Event::Key(step) => self.key.as_ref().is_some_and(|last| {
+                let ((keys_before, misses_before), (keys, misses)) = (count(last), count(step));
+                keys != keys_before || misses > misses_before
+            }),
+            Event::Using(_) | Event::AskPin(..) | Event::Pick(..) | Event::Pressed(_) => true,
+            Event::Closed | Event::Done(_) => false,
+        }
+    }
+
     /// `None` until there's something to say.
     fn screen(&self) -> Option<Screen> {
         match (self.via, &self.phone) {
@@ -291,8 +338,9 @@ impl Asked {
         let screen = match ask {
             PinAsk::Enter { left } => self.saying("pin", "Enter your security key's PIN", &few(left)),
             PinAsk::Wrong { left } => self.saying("pin-wrong", "Wrong PIN", format!("Try again. {}", few(left)).trim_end()),
-            PinAsk::TooShort { minimum } => {
-                self.saying("pin-short", "That PIN is too short", &format!("Your security key's PIN has at least {minimum} characters."))
+            PinAsk::TooShort { minimum, left } => {
+                let detail = format!("Your security key's PIN has at least {minimum} characters. {}", few(left));
+                self.saying("pin-short", "That PIN is too short", detail.trim_end())
             }
         };
         Screen { shows_pin: true, ..with_continue(screen) }

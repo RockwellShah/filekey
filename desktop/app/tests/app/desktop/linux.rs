@@ -1,6 +1,7 @@
 //! What a Linux desktop does for FileKey, with stand-ins for its services on a bus of the tests' own.
 
 use super::{Chosen, Stops};
+use crate::Test;
 use crate::wait::{a_moment, until};
 use filekey_app::app::{Request, Route};
 use filekey_app::computer::{Choosing, Computer};
@@ -9,7 +10,7 @@ use filekey_app::job::Mode;
 use filekey_app::system::{self, Desktop, OnlyCopy, claim};
 use filekey_app::tasks;
 use filekey_app::wording::StopReason;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::future::poll_fn;
@@ -484,6 +485,9 @@ pub async fn a_screen_lock_is_told_of_once() {
     assert_eq!(stops.next().await, StopReason::Screen);
     is_locked(&program, false).await;
     stops.has_none().await;
+    // The next one is another, however soon it comes.
+    is_locked(&program, true).await;
+    assert_eq!(stops.next().await, StopReason::Screen);
     program.ends().await;
     copy.name().release();
 }
@@ -504,8 +508,11 @@ pub async fn a_screensaver_stops_filekey_only_if_it_locks() {
     screensaver.says(CINNAMON[1], CINNAMON[0], "ActiveChanged", &(false,)).await;
 
     Tool::new("gsettings", Some("true\n"));
-    screensaver.says(CINNAMON[1], CINNAMON[0], "ActiveChanged", &(true,)).await;
-    assert_eq!(stops.next().await, StopReason::Screen);
+    for _ in 0..2 {
+        screensaver.says(CINNAMON[1], CINNAMON[0], "ActiveChanged", &(true,)).await;
+        assert_eq!(stops.next().await, StopReason::Screen);
+        screensaver.says(CINNAMON[1], CINNAMON[0], "ActiveChanged", &(false,)).await;
+    }
     screensaver.ends().await;
     program.ends().await;
     copy.name().release();
@@ -530,6 +537,35 @@ pub async fn another_copy_hands_over_what_it_was_started_for() {
     let mut more = Box::pin(copy.next());
     assert!(poll_fn(|context| Poll::Ready(more.as_mut().poll(context).is_pending())).await);
     next.name().release();
+}
+
+pub async fn quit_leaves_nothing_behind() {
+    let t = Test::new();
+    let state = t.settings().with_file_name("state");
+    fs::create_dir_all(state.join("filekey")).unwrap();
+    let quit = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_filekey"));
+        command.arg("--quit").env("XDG_STATE_HOME", &state).stdout(Stdio::null()).stderr(Stdio::null());
+        command
+    };
+    // No FileKey runs, but one that did crashed.
+    t.crash();
+    fs::rename(t.settings().with_file_name("ledger"), state.join("filekey/scratch")).unwrap();
+    let left = t.listing();
+    assert!(left.len() > 1 && quit().status().unwrap().success());
+    assert_eq!((t.listing(), fs::read_dir(state.join("filekey/scratch")).unwrap().count()), (vec!["photos.zip.filekey".into()], 0));
+    // One that runs is told to quit, and this ends once that has removed what it was writing.
+    let mut copy = this_copy().await;
+    let entry = state.join("filekey/scratch/0123456789abcdef0123456789abcdef");
+    let writing = fs::File::create(&entry).unwrap();
+    writing.lock().unwrap();
+    let child = RefCell::new(quit().spawn().unwrap());
+    assert_eq!(copy.next().await, Some(Errand::Quit));
+    tasks::sleep(Duration::from_millis(500)).await;
+    assert!(child.borrow_mut().try_wait().unwrap().is_none());
+    fs::remove_file(entry).unwrap();
+    until("it to end", || child.borrow_mut().try_wait().unwrap().is_some_and(|ended| ended.success())).await;
+    copy.name().release();
 }
 
 // The rest

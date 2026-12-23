@@ -31,7 +31,7 @@ pub enum Step {
     Unavailable(Error),
 }
 
-fn no_bluetooth() -> Error {
+pub(crate) fn no_bluetooth() -> Error {
     Error::new("phone_no_bluetooth", "FileKey reaches a phone by Bluetooth, and this computer's isn't available")
 }
 
@@ -47,6 +47,9 @@ fn no_prf() -> Error {
 fn unreadable() -> Error {
     Error::new("phone_reply", "Your phone sent an answer FileKey can't read")
 }
+
+/// How long a new passkey that a phone saved just as a stop came may take to get here.
+const LAST_WORD: Duration = Duration::from_millis(500);
 
 /// What the phone said no with.
 fn refused(status: u8) -> Error {
@@ -101,18 +104,21 @@ impl Session<'_> {
             pxp::connect(device, Updates(updates))
         };
         let message = [&[command][..], &request.encode()].concat();
-        let answer = runtime.block_on(self.exchange(&mut phone, &mut heard, code, message));
+        let saves = command == MAKE_CREDENTIAL;
+        let answer = runtime.block_on(self.exchange(&mut phone, &mut heard, code, message, saves));
         say_goodbye(runtime, phone);
         understand(&answer?, read)
     }
 
-    /// Show the code, wait for a phone, send it the request, and give its answer.
+    /// Show the code, wait for a phone, send it the request, and give its answer. When the request `saves` a passkey, one that's on
+    /// its way as a stop comes is waited for a moment longer: the passkey is on the phone by then.
     async fn exchange(
         &self,
         phone: &mut TunnelHandle,
         heard: &mut UnboundedReceiver<PxpUpdate>,
         code: String,
         message: Vec<u8>,
+        saves: bool,
     ) -> Result<Zeroizing<Vec<u8>>> {
         // A computer that has no Bluetooth says so at once. Then there's no code to show.
         let mut shown = false;
@@ -142,9 +148,17 @@ impl Session<'_> {
         }
         (self.show)(Step::Waiting);
         phone.ctap_sender.send(message).await.map_err(|_| not_connected())?;
+        let answer = async { phone.ctap_receiver.recv().await.map(Zeroizing::new).ok_or_else(not_connected) };
+        let stopped = async {
+            let stopped = self.cancelled().await;
+            if saves {
+                sleep(LAST_WORD).await;
+            }
+            stopped
+        };
         tokio::select! {
-            answer = phone.ctap_receiver.recv() => answer.map(Zeroizing::new).ok_or_else(not_connected),
-            e = self.cancelled() => Err(e),
+            answer = answer => answer,
+            e = stopped => Err(e),
         }
     }
 
@@ -312,6 +326,15 @@ mod tests {
         // Another passkey than the one that was asked for.
         assert_eq!(code(signed_in(&answer(&ok, results(&[5; 32])), SITE, &[&[4, 4]])), "security_key_reply");
         assert_eq!(code(signed_in(&answer(&ok, results(&[5; 32])), SITE, &[&[1, 2, 3]])), "ok");
+        // One that was asked for alone needn't say which it is. But if it does, it says it right.
+        let nameless = |passkey: Option<Cbor>| {
+            let mut answer = map! {2 => &ok[..], 8 => map! {"prf" => results(&[5; 32])}};
+            passkey.into_iter().for_each(|passkey| answer.insert(1, passkey));
+            answer
+        };
+        assert_eq!(code(signed_in(&nameless(None), SITE, &[&[1, 2, 3]])), "ok");
+        assert_eq!(code(signed_in(&nameless(None), SITE, &[])), "security_key_reply");
+        assert_eq!(code(signed_in(&nameless(Some(map! {"type" => "public-key"})), SITE, &[&[1, 2, 3]])), "security_key_reply");
     }
 
     #[test]

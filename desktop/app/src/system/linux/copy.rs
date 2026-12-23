@@ -48,7 +48,8 @@ impl Door {
 
 /// Be the only copy, or hand `errand` over to the one that is. Then this gives `None`.
 pub fn claim(errand: &Errand) -> Option<OnlyCopy> {
-    let ((to, errands), is_shut) = (unbounded_channel(), Arc::default());
+    // One that's here only to quit takes nothing that comes.
+    let ((to, errands), is_shut) = (unbounded_channel(), Arc::new(AtomicBool::new(*errand == Errand::Quit)));
     // Before any that's handed over.
     let _ = to.send((errand.clone(), String::new()));
     let bus = match open(Door { to, is_shut: Arc::clone(&is_shut) }) {

@@ -205,7 +205,7 @@ fn an_old_key_asks_for_its_pin() {
 
     let person = Person::typing(&["12"]);
     assert_eq!(code(sign_in(&key, &person, &[id])), "cancelled");
-    assert_eq!(person.pins_asked(), [PinAsk::Enter { left: Some(8) }, PinAsk::TooShort { minimum: 4 }]);
+    assert_eq!(person.pins_asked(), [PinAsk::Enter { left: Some(8) }, PinAsk::TooShort { minimum: 4, left: Some(8) }]);
     assert_eq!(key.count("clientPIN 5"), 3, "a PIN that's too short isn't sent");
 }
 
@@ -229,7 +229,7 @@ fn a_pins_length_is_counted_as_the_key_does() {
     let id = key.add_passkey(SITE, "x", true);
     let person = Person::typing(&["1234567890123456789012345678901234567890123456789012345678901234", "cafe\u{301}"]);
     assert_key(&key, &id, sign_in(&key, &person, &[&id]));
-    assert_eq!(person.pins_asked(), [PinAsk::Enter { left: Some(8) }, PinAsk::Wrong { left: None }]);
+    assert_eq!(person.pins_asked(), [PinAsk::Enter { left: Some(8) }, PinAsk::Wrong { left: Some(8) }]);
 }
 
 #[test]
@@ -356,6 +356,26 @@ fn the_last_wrong_pin_locks_the_key() {
     let person = Person::typing(&["9999"; 8]);
     assert_eq!(code(sign_in(&key, &person, &[&id])), "security_key_pin_blocked");
     assert_eq!(person.pins_asked().last(), Some(&PinAsk::Wrong { left: Some(1) }));
+    // From then on no PIN is asked for, as none would do. Nor is one that the key takes only once it's plugged in again.
+    let person = Person::typing(&["1234"]);
+    assert_eq!(code(sign_in(&key, &person, &[&id])), "security_key_pin_blocked");
+    let key = SoftKey::new(Settings { pin_tries: 5, unplug_first: true, ..Settings::pin_only() });
+    let id = key.add_passkey(SITE, "x", true);
+    assert_eq!(code(sign_in(&key, &person, &[&id])), "security_key_pin_auth_blocked");
+    assert!(person.pins_asked().is_empty());
+}
+
+#[test]
+fn a_last_try_is_always_told() {
+    // After a PIN that's too short to send, and while another program holds the key for a moment.
+    for (busy_pin_tries, pins) in [(0, &["12", "1234"][..]), (1, &["1234"])] {
+        let key = SoftKey::new(Settings { pin_tries: 1, busy_pin_tries, ..Settings::pin_only() });
+        let id = key.add_passkey(SITE, "x", true);
+        let person = Person::typing(pins);
+        assert_key(&key, &id, sign_in(&key, &person, &[&id]));
+        let asked = [PinAsk::Enter { left: Some(1) }, PinAsk::TooShort { minimum: 4, left: Some(1) }];
+        assert_eq!(person.pins_asked(), asked[..pins.len()]);
+    }
 }
 
 #[test]
@@ -371,6 +391,17 @@ fn a_stop_ends_a_touch_the_key_waits_for() {
         stop.join().unwrap();
         assert_eq!((key.count("cancel"), key.state().open), (1, false));
     }
+}
+
+#[test]
+fn a_passkey_saved_as_a_stop_comes_counts() {
+    let key = SoftKey::new(Settings { never_touched: true, answers_when_stopped: true, ..Settings::pin_only() });
+    let (finder, person, cancel) = (Plugged::just(&key), Person::typing(&["1234"]), CancelFlag::new());
+    let stop = stop_at(&key, "makeCredential", &cancel);
+    let made = Session::new(SITE, &finder, &person, &cancel).create("x").unwrap();
+    stop.join().unwrap();
+    // It's on the key now.
+    assert_eq!((key.count("cancel"), &key.state().passkeys[0].id), (1, &made.credential_id));
 }
 
 #[test]
@@ -465,6 +496,42 @@ fn one_key_is_waited_for() {
     assert_eq!(code(Session::new(SITE, &none, &person, &cancel).create("x")), "cancelled");
 }
 
+/// A key that Linux doesn't let FileKey open the first few times.
+struct Guarded(Plugged, AtomicUsize);
+
+impl Finder for Guarded {
+    fn plugged_in(&self) -> Vec<String> {
+        self.0.plugged_in()
+    }
+
+    fn open(&self, key: &str) -> Result<Box<dyn ReportLink>> {
+        match self.1.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |refusals| refusals.checked_sub(1)) {
+            Ok(_) => Err(not_allowed()),
+            Err(_) => self.0.open(key),
+        }
+    }
+}
+
+#[test]
+fn a_key_that_was_just_plugged_in_gets_a_moment() {
+    let key = SoftKey::new(Settings::default());
+    let id = key.add_passkey(SITE, "x", true);
+    let (person, cancel) = (Person::default(), CancelFlag::new());
+    let finder = Guarded(Plugged::just(&key), AtomicUsize::new(2));
+    assert_key(&key, &id, Session::new(SITE, &finder, &person, &cancel).sign_in_one(&prf_input(), &[&id], None, &|_| String::new()));
+    // Beside a phone it isn't said to be of no use, either.
+    let finder = Guarded(Plugged::just(&key), AtomicUsize::new(2));
+    let session = Session::new(SITE, &finder, &person, &cancel).beside_phone(&|| true);
+    assert_key(&key, &id, session.sign_in_one(&prf_input(), &[&id], None, &|_| String::new()));
+    assert!(!person.steps().iter().any(|step| matches!(step, Step::Unusable(_))));
+    // One that Linux never lets it open is.
+    let finder = Guarded(Plugged::just(&key), AtomicUsize::new(100));
+    let mut session = Session::new(SITE, &finder, &person, &cancel);
+    session.let_in_within = Duration::from_millis(500);
+    assert_eq!(code(session.sign_in(&prf_input(), &[&id])), "security_key_open");
+    assert_eq!(finder.1.load(Ordering::Relaxed), 97, "it was tried again until then");
+}
+
 // While a phone is asked too
 
 /// Sign in with a phone asked at the same time. `first`: whether the key is used before the phone.
@@ -498,7 +565,9 @@ fn a_finger_on_the_key_chooses_it() {
 
 #[test]
 fn a_touch_chooses_a_pin_key_before_its_pin() {
-    for (settings, how) in [(Settings::pin_only(), "selection"), (Settings::old(), "touch-request")] {
+    let says_so_another_way = Settings { touch_says_auth_invalid: true, ..Settings::old() };
+    for (settings, how) in [(Settings::pin_only(), "selection"), (Settings::old(), "touch-request"), (says_so_another_way, "touch-request")]
+    {
         let key = SoftKey::new(settings);
         let id = key.add_passkey(SITE, "PIN", true);
         let person = Person::typing(&["1234"]);
@@ -551,6 +620,27 @@ fn a_key_nobody_touches_is_asked_until_someone_does() {
         assert_key(&key, &id, sign_in_beside_phone(&Plugged::just(&key), &person, &CancelFlag::new(), true));
         assert!(!person.steps().iter().any(|step| matches!(step, Step::Unusable(_))));
     }
+}
+
+#[test]
+fn a_no_after_a_long_wait_isnt_the_persons() {
+    let key = SoftKey::new(Settings { touch_denials: 2, ..Settings::old() });
+    let id = key.add_passkey(SITE, "x", true);
+    // At once it's a no, from a key with a screen of its own. Then the phone's still there.
+    let (finder, person, cancel) = (Plugged::just(&key), Person::typing(&["1234"]), CancelFlag::new());
+    let stop = stop_at(&key, "touch-request", &cancel);
+    assert_eq!(code(sign_in_beside_phone(&finder, &person, &cancel, true)), "cancelled");
+    stop.join().unwrap();
+    // After the time that the key waits for a touch, it's asked again until someone's there.
+    let (person, cancel) = (Person::typing(&["1234"]), CancelFlag::new());
+    let chosen = || true;
+    let mut session = Session::new(SITE, &finder, &person, &cancel).beside_phone(&chosen);
+    session.gave_up_after = Duration::ZERO;
+    key.state().settings.touch_denials = 2;
+    let before = key.count("touch-request");
+    assert_key(&key, &id, session.sign_in_one(&prf_input(), &[], None, &|_| String::new()));
+    assert_eq!(key.count("touch-request"), before + 3);
+    assert!(!person.steps().iter().any(|step| matches!(step, Step::Unusable(_))));
 }
 
 #[test]

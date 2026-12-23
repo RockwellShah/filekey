@@ -3,7 +3,7 @@
 // It opens every file that was encrypted with its passkey, so while no screen reader is on, other programs that read windows
 // get dots in its place.
 import { Palette, ScrollView } from "std-widgets.slint";
-import { ButtonRow, Detail, Headline, Keys, Look, Note, Press } from "common.slint";
+import { ButtonRow, Detail, Headline, Keys, Look, Note, Press, Undo } from "common.slint";
 
 export component RecoveryCodeWindow inherits Window {
     in property <string> headline;
@@ -153,6 +153,9 @@ export component RecoveryEntryWindow inherits Window {
         capture-key-pressed(event) => {
             // Nothing that's typed here can be copied out of it: a copy would stay on the clipboard.
             if (event.modifiers.control && (event.text == "c" || event.text == "x" || event.text == "C" || event.text == "X" || event.text == Key.Insert)) {
+                return accept;
+            }
+            if (Undo.is-meant(event)) {
                 return accept;
             }
             if (event.modifiers.shift && event.text == Key.Delete) {

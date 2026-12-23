@@ -252,6 +252,10 @@ pub async fn a_screen_lock_is_told_of_once() {
     tell(WM_WTSSESSION_CHANGE, WTS_CONSOLE_DISCONNECT);
     assert_eq!(stops.next().await, StopReason::Screen);
     stops.has_none().await;
+    // The next one is another, however soon it comes.
+    tell(WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK);
+    tell(WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK);
+    assert_eq!(stops.next().await, StopReason::Screen);
 }
 
 // One copy

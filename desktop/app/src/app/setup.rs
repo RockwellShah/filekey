@@ -2,8 +2,8 @@
 //!
 //! These windows are the first that someone new to FileKey reads, so their words are plain.
 
-use super::App;
 use super::key::{Holder, Step, place_of};
+use super::{App, AtLock};
 use crate::computer::Passkey;
 use crate::tasks;
 use crate::ui::Symbol;
@@ -115,9 +115,14 @@ impl App {
                         Ok(passkey) => return Ok(Made::New { passkey, name }),
                         Err(e) if step.is_no(&e) => screen = first.clone(),
                         Err(e) => {
+                            let (why, is_saved) = (wording::error_sentence(&e), e.code == "no_prf");
+                            if is_saved {
+                                self.say(&why);
+                            }
                             step.check()?;
-                            let why = wording::error_sentence(&e);
-                            self.say(&if e.code == "no_prf" { why } else { format!("Couldn't create a passkey. {why}") });
+                            if !is_saved {
+                                self.say(&format!("Couldn't create a passkey. {why}"));
+                            }
                             screen = failed_screen(&e, first_lock);
                         }
                     }
@@ -128,7 +133,7 @@ impl App {
     }
 
     /// Save a new passkey. `number` is the one in its usual name, which is taken as soon as it's saved, whatever it was called in the
-    /// end, so that the next one's name goes on from it.
+    /// end, so that the next one's name goes on from it. It gives one that was saved just as `step` ended, too.
     async fn create(self: &Rc<Self>, step: &Rc<Step>, name: &str, number: u32) -> Result<Passkey> {
         let made = self.save_passkey(step, name, false).await?;
         self.settings.change(|saved| saved.passkey_number = number);
@@ -138,6 +143,10 @@ impl App {
         }
         self.settings.change(|saved| saved.passkey_ready = true);
         self.say(&format!("Created a passkey, via {}.", place_of(made.via)));
+        // The system closed the window whose last screen would have said this.
+        if step.ending.is_ended() && !self.setup.is_open() && self.last_stop.get().is_systems() {
+            self.report(NEW_PASSKEY_NOTE.into(), AtLock::Stays);
+        }
         Ok(Passkey { id: made.credential_id, via: made.via })
     }
 
@@ -199,7 +208,7 @@ impl App {
                         app.setup.close("done");
                     }
                     let line = wording::key_failure(&e, "Didn't create a passkey", app.times.prompt);
-                    if wording::is_no(&e) { app.say(&line) } else { app.report(line, false) }
+                    if wording::is_no(&e) { app.say(&line) } else { app.report(line, AtLock::Goes) }
                 }
             }
             app.menu_setup.set(false);

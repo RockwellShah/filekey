@@ -10,7 +10,7 @@ use filekey_core::files::CancelFlag;
 use filekey_core::{Error, sha256};
 use std::cell::RefCell;
 use std::fmt;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use unicode_normalization::UnicodeNormalization;
 use zeroize::Zeroizing;
 
@@ -36,6 +36,7 @@ pub mod status {
     pub const USER_ACTION_TIMEOUT: u8 = 0x2F;
     pub const PIN_INVALID: u8 = 0x31;
     pub const PIN_BLOCKED: u8 = 0x32;
+    pub const PIN_AUTH_INVALID: u8 = 0x33;
     pub const PIN_AUTH_BLOCKED: u8 = 0x34;
     pub const PIN_NOT_SET: u8 = 0x35;
     /// A token is needed.
@@ -65,6 +66,8 @@ pub type Result<T, E = Fault> = std::result::Result<T, E>;
 /// How long a request that waits for a touch may take in all. A key gives up by itself after about 30 seconds.
 const TOUCH_TIMEOUT: Duration = Duration::from_secs(60);
 const QUICK_TIMEOUT: Duration = Duration::from_secs(10);
+/// A key that says no after it has waited this long for a touch has given up on one. Google's Titan v2 does, after 23 seconds.
+pub const GAVE_UP_AFTER: Duration = Duration::from_secs(20);
 /// The most passkeys of one site a sign-in goes through. Real keys hold a hundred or so.
 const MOST_PASSKEYS: i64 = 256;
 
@@ -237,12 +240,15 @@ pub struct Assertion {
 
 impl Assertion {
     /// `allow`: the passkeys that were asked for, or none for any. A key may leave out which one answered when it was asked for
-    /// one.
+    /// just one.
     pub fn new(answer: &Cbor, allow: &[&[u8]]) -> Result<Self, Error> {
         let auth = AuthData::new(answer.get(2).and_then(Cbor::as_bytes).ok_or_else(malformed)?)?;
-        let given = answer.get(1).and_then(|c| c.get("id")).and_then(Cbor::as_bytes);
-        let only = if let [only] = allow { Some(*only) } else { None };
-        let id = given.or(only).filter(|id| allow.is_empty() || allow.contains(id)).ok_or_else(malformed)?;
+        let id = match (answer.get(1), allow) {
+            (Some(passkey), _) => passkey.get("id").and_then(Cbor::as_bytes),
+            (None, [only]) => Some(*only),
+            (None, _) => None,
+        };
+        let id = id.filter(|id| allow.is_empty() || allow.contains(id)).ok_or_else(malformed)?;
         let user = |key: &str| answer.get(4)?.get(key)?.as_text().map(str::to_owned);
         Ok(Self {
             credential_id: id.to_vec(),
@@ -331,16 +337,21 @@ pub struct Client<'a> {
     pub cancel: &'a CancelFlag,
     /// Called while the key waits for a touch.
     pub touch_needed: &'a dyn Fn(),
+    /// See `GAVE_UP_AFTER`.
+    pub gave_up_after: Duration,
 }
 
 impl Client<'_> {
     /// Send a command and read its answer.
     fn request(&self, command: u8, parameters: Option<&Cbor>, timeout: Duration) -> Result<Cbor> {
-        let (status, body) = self.channel.borrow_mut().cbor(command, parameters, timeout, self.cancel, self.touch_needed)?;
+        let asked = Instant::now();
+        let saves = command == MAKE_CREDENTIAL;
+        let (status, body) = self.channel.borrow_mut().cbor(command, parameters, timeout, self.cancel, saves, self.touch_needed)?;
         match status {
             0 if body.is_empty() => Ok(Cbor::Null),
             0 => Ok(Cbor::decode(&body)?),
             status::KEEPALIVE_CANCEL if self.cancel.is_cancelled() => Err(cancelled().into()),
+            status::OPERATION_DENIED if asked.elapsed() >= self.gave_up_after => Err(Fault::Status(status::USER_ACTION_TIMEOUT)),
             status => Err(Fault::Status(status)),
         }
     }
@@ -366,10 +377,12 @@ impl Client<'_> {
         Ok(Shared::agree(version, answer.get(1).ok_or_else(malformed)?)?)
     }
 
-    /// How many tries its PIN has left before it locks for good.
-    pub fn pin_tries(&self, version: Version) -> Result<i64> {
+    /// How many tries its PIN has left before it locks for good, and whether it takes none at all, right or wrong, until it's
+    /// plugged in again. That's so after a few wrong ones in a row.
+    pub fn pin_tries(&self, version: Version) -> Result<(i64, bool)> {
         let answer = self.client_pin(version, 0x01, map! {}, QUICK_TIMEOUT)?;
-        Ok(answer.get(3).and_then(Cbor::as_int).ok_or_else(malformed)?)
+        let left = answer.get(3).and_then(Cbor::as_int).ok_or_else(malformed)?;
+        Ok((left, answer.get(4).and_then(Cbor::as_bool) == Some(true)))
     }
 
     /// How many tries a fingerprint has left before it takes only its PIN.
@@ -399,7 +412,9 @@ impl Client<'_> {
     }
 
     /// Wait for a touch that picks this key. A CTAP 2.0 key has no command for that. One asked to save a passkey with an empty
-    /// proof waits for a touch and then says no (the PIN is wrong, or not set), which is as good. Nothing is saved either way.
+    /// proof waits for a touch and then says no, which is as good. It should say that the PIN is wrong, or not set. But many keys
+    /// with a PIN (older YubiKey 5s, SoloKeys, Nitrokeys, Feitian's) say that the proof is, and Chrome takes that for the touch
+    /// too. Nothing is saved either way.
     pub fn select(&self, rp_id: &str, ctap21: bool) -> Result<()> {
         if ctap21 {
             return self.request(SELECTION, None, TOUCH_TIMEOUT).map(drop);
@@ -408,7 +423,7 @@ impl Client<'_> {
         request.insert(8, &[][..]);
         request.insert(9, 1);
         match self.request(MAKE_CREDENTIAL, Some(&request), TOUCH_TIMEOUT) {
-            Err(Fault::Status(status::PIN_INVALID | status::PIN_NOT_SET)) => Ok(()),
+            Err(Fault::Status(status::PIN_INVALID | status::PIN_AUTH_INVALID | status::PIN_NOT_SET)) => Ok(()),
             Err(e) => Err(e),
             Ok(_) => Err(malformed().into()), // one that saves something here isn't right
         }
@@ -416,6 +431,7 @@ impl Client<'_> {
 
     // Passkeys. Both wait for a touch.
 
+    /// It gives a passkey that was saved just as a stop came too.
     pub fn save(&self, request: &Cbor) -> Result<AuthData> {
         let answer = self.request(MAKE_CREDENTIAL, Some(request), TOUCH_TIMEOUT)?;
         Ok(AuthData::new(answer.get(2).and_then(Cbor::as_bytes).ok_or_else(malformed)?)?)

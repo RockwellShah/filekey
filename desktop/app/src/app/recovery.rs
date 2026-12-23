@@ -1,9 +1,9 @@
 //! Recovery codes: showing one, taking one for some files, and the one in a recovery file.
 
-use super::App;
 use super::key::Key;
 use super::line::Place;
-use super::requests::{From, Job, Request, Route, opens_any};
+use super::requests::{From, Job, Request, Route, State, opens_any};
+use super::{App, AtLock};
 use crate::computer::{Chooser, Choosing, Passkey, Wanted};
 use crate::ending::Ending;
 use crate::job::Mode;
@@ -17,16 +17,20 @@ use slint::TimerMode;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// The way in without FileKey: a page that works offline.
 const TOOL: &str = "https://filekey.app/recover.html";
+
+/// Why something ended that was asked for from a recovery code's window: that was closed.
+pub(super) const CLOSED: &str = "closed";
 
 /// The code that a recovery file held, for as long as the window that shows it is open. That closing ends whatever was asked for from it
 /// and isn't at work yet.
 #[derive(Clone)]
 pub(super) struct Recovered {
-    identity: Arc<Identity>,
-    window: Rc<Ending>,
+    pub identity: Arc<Identity>,
+    pub window: Rc<Ending>,
 }
 
 impl App {
@@ -47,7 +51,7 @@ impl App {
             }
             let line = "Didn't show the new passkey's recovery code, since another was waiting. Once that one's closed, choose Recovery > \
                         Show Recovery Code in the FileKey menu.";
-            return self.report(line.into(), false);
+            return self.report(line.into(), AtLock::Goes);
         }
         self.showing_code.set(true);
         *self.code_wanted_for.borrow_mut() = wanted;
@@ -77,7 +81,7 @@ impl App {
                 }
                 Err(e) => {
                     let line = wording::key_failure(&e, "Didn't show the recovery code", app.times.prompt);
-                    if wording::is_no(&e) { app.say(&line) } else { app.report(line, false) }
+                    if wording::is_no(&e) { app.say(&line) } else { app.report(line, AtLock::Goes) }
                 }
             }
             app.showing_code.set(false);
@@ -91,11 +95,25 @@ impl App {
         *self.recovered.borrow_mut() = Some(Recovered { identity: Arc::new(contents.identity), window: Rc::default() });
     }
 
-    pub(super) fn recovery_code_closed(&self) {
+    pub(super) fn recovery_code_closed(&self, how: &str) {
         self.code_shown_for.take();
-        if let Some(recovered) = self.recovered.take() {
-            recovered.window.end(Error::new("closed", "the recovery code's window was closed"));
+        let Some(Recovered { window, .. }) = self.recovered.take() else { return };
+        let closed = || Error::new(CLOSED, "the recovery code's window was closed");
+        window.end(closed());
+        // What closes it with everything else stops that right after, and says what it stopped.
+        if matches!(how, "screen" | "sleep" | "quit") {
+            return;
         }
+        for job in self.jobs.borrow().iter().filter(|job| !job.is_at_work()) {
+            if job.window.as_ref().is_some_and(|its| Rc::ptr_eq(its, &window)) {
+                job.ending.end(closed());
+            }
+        }
+    }
+
+    /// That ended a request, which whoever closed it needn't be told.
+    pub(super) fn say_code_closed(&self, files: &[PathBuf]) {
+        self.say(&format!("Didn't decrypt {} because the recovery code's window was closed.", wording::names(files)));
     }
 
     pub(super) fn pressed_with_code(self: &Rc<Self>, press: RecoveryCodePress) {
@@ -120,26 +138,38 @@ impl App {
     /// The words, on the clipboard for a while, and only for as long as nothing else is copied.
     fn copy_code(self: &Rc<Self>) {
         let Some(words) = self.recovery_code.words() else { return };
-        if !self.computer.copy(&words, true) {
-            return self.recovery_code.note_copy_failed();
-        }
+        let is_copied = self.computer.copy(&words, true);
         self.copied_code.set(Some(sha256(words.as_bytes())));
-        self.recovery_code.note_copied(Some(self.times.clipboard.as_secs()));
+        if is_copied {
+            self.recovery_code.note_copied(Some(self.times.clipboard.as_secs()));
+            self.clear_copied_code_in(self.times.clipboard);
+        } else {
+            // They may be on it all the same, without what keeps them out of its history: that goes on it after them.
+            self.recovery_code.note_copy_failed();
+            self.clear_copied_code();
+        }
+    }
+
+    fn clear_copied_code_in(self: &Rc<Self>, time: Duration) {
         let app = Rc::downgrade(self);
-        self.uncopier.start(TimerMode::SingleShot, self.times.clipboard, move || {
+        self.uncopier.start(TimerMode::SingleShot, time, move || {
             if let Some(app) = app.upgrade() {
                 app.clear_copied_code();
             }
         });
     }
 
-    pub(super) fn clear_copied_code(&self) {
+    /// Take the words off the clipboard, if they're what's on it. While another program holds it there's no telling, nor any clearing it,
+    /// so that's tried again until it's done, and only then said to be.
+    pub(super) fn clear_copied_code(self: &Rc<Self>) {
         self.uncopier.stop();
-        let Some(copied) = self.copied_code.take() else { return };
-        if self.computer.copied().is_some_and(|text| sha256(text.as_bytes()) == copied) {
-            self.computer.clear_copied();
+        let Some(copied) = self.copied_code.get() else { return };
+        if self.computer.clear_copied(&|text| sha256(text.as_bytes()) == copied) {
+            self.copied_code.set(None);
+            self.recovery_code.note_copied(None);
+        } else {
+            self.clear_copied_code_in(self.times.again);
         }
-        self.recovery_code.note_copied(None);
     }
 
     /// The key of a Decrypt with Recovery Code… request: the code that the person types in its window, which has to open one of the
@@ -149,7 +179,7 @@ impl App {
         if self.entering_code.get() {
             let line =
                 format!("Didn't decrypt {names} because the recovery code window is open for other files. Finish or cancel it first.");
-            self.report(line, false);
+            self.report(line, AtLock::Goes);
             return Err(Error::new("busy", ""));
         }
         self.entering_code.set(true);
@@ -175,9 +205,8 @@ impl App {
 
     /// The key of a Decrypt Files with This Code… request: the code in the window that it was asked from. As with one that's typed, it
     /// has to open one of the files.
-    pub(super) async fn file_code_key(self: &Rc<Self>, job: &Job, files: &[PathBuf], recovered: &Recovered) -> Result<Key> {
-        let Recovered { identity, window } = recovered;
-        let opens = window.or(opens_any(self.files, files, identity, &self.namespace, &job.ending)).await.and_then(|opens| {
+    pub(super) async fn file_code_key(self: &Rc<Self>, job: &Job, files: &[PathBuf], identity: Arc<Identity>) -> Result<Key> {
+        let opens = opens_any(self.files, files, &identity, &self.namespace, &job.ending).await.and_then(|opens| {
             opens
                 .then_some(())
                 .ok_or_else(|| Error::new("recovery_no_match", "the recovery code from your recovery file doesn't open them"))
@@ -185,12 +214,13 @@ impl App {
         match opens {
             Ok(()) => {
                 self.say(&format!("Recovery code for passkey code {}, from a recovery file.", identity.fingerprint().code()));
-                Ok(Key::new(identity.clone(), KeySource::RecoveryCode))
+                Ok(Key::new(identity, KeySource::RecoveryCode))
             }
             Err(e) => {
-                if !job.ending.is_ended() {
-                    let line = format!("Didn't decrypt {} because {}.", wording::names(files), e.message);
-                    if e.code == "closed" { self.say(&line) } else { self.report(line, false) }
+                if e.code == CLOSED {
+                    self.say_code_closed(files);
+                } else if !job.ending.is_ended() {
+                    self.report(format!("Didn't decrypt {} because {}.", wording::names(files), e.message), AtLock::Goes);
                 }
                 Err(e)
             }
@@ -208,6 +238,9 @@ impl App {
         recovery_file: &Path,
     ) -> Result<Key> {
         let picked = self.passkey_key(job, files, place, route, true).await?;
+        // From here on it's FileKey that looks at the files again.
+        job.state.set(State::Checking);
+        self.refresh();
         let opened = async {
             if opens_any(self.files, files, &picked.identity, &self.namespace, &job.ending).await? {
                 self.settings.change(|saved| saved.passkey_ready = true);
@@ -236,7 +269,7 @@ impl App {
             Err(e) => {
                 if !job.ending.is_ended() {
                     let why = wording::message(&e, KeySource::BackupKey);
-                    self.report(format!("Didn't decrypt {} because {why}.", wording::names(files)), false);
+                    self.report(format!("Didn't decrypt {} because {why}.", wording::names(files)), AtLock::Goes);
                 }
                 Err(e)
             }

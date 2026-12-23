@@ -206,7 +206,7 @@ impl Asking<'_> {
             return Err(refused(result, self.cancel));
         }
         // SAFETY: Windows gave the answer, and it's let go only after it's read.
-        let answer = unsafe { read_assertion(&*found) };
+        let answer = unsafe { read_assertion(found) };
         // SAFETY: it's Windows' own, and nothing points into it any more.
         unsafe { (library.free_assertion)(found) };
         let answer = answer?;
@@ -274,18 +274,15 @@ impl Asking<'_> {
         if result < 0 || made.is_null() {
             return Err(refused(result, self.cancel));
         }
-        // SAFETY: Windows gave the answer, and it's let go only after it's read.
+        // SAFETY: Windows gave the answer, and it's let go only after it's read. An older version's is shorter, so nothing here refers
+        // to the whole of it, and only what its version has is read.
         let created = unsafe {
-            let made = &*made;
+            let version = (*made).dwVersion;
             Created {
-                credential_id: bytes(made.pbCredentialId, made.cbCredentialId).to_vec(),
-                via: if made.dwVersion >= WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_3 {
-                    via(made.dwUsedTransport)
-                } else {
-                    Via::ThisComputer
-                },
+                credential_id: bytes((*made).pbCredentialId, (*made).cbCredentialId).to_vec(),
+                via: if version >= WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_3 { via((*made).dwUsedTransport) } else { Via::ThisComputer },
                 // An older Windows doesn't say. The sign-in afterwards does.
-                prf: made.dwVersion < WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_5 || made.bPrfEnabled != 0,
+                prf: version < WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_5 || (*made).bPrfEnabled != 0,
                 key: None,
             }
         };
@@ -311,18 +308,23 @@ fn client_data(json: &mut [u8]) -> WEBAUTHN_CLIENT_DATA {
     }
 }
 
-/// Read only what the answer's version has, and wipe Windows' copy of the key.
+/// Read only what the answer's version has, and wipe Windows' copy of the key. An older version's is shorter, so nothing here refers to
+/// the whole of it.
 ///
 /// # Safety
 /// It's an answer that Windows gave and hasn't let go of.
-unsafe fn read_assertion(answer: &WEBAUTHN_ASSERTION) -> Result<Answer> {
-    // SAFETY: Windows gives each part's length with it.
-    let (auth, id) =
-        unsafe { (bytes(answer.pbAuthenticatorData, answer.cbAuthenticatorData), bytes(answer.Credential.pbId, answer.Credential.cbId)) };
+unsafe fn read_assertion(answer: *const WEBAUTHN_ASSERTION) -> Result<Answer> {
+    // SAFETY: every version has these, and Windows gives each part's length with it.
+    let (version, auth, id) = unsafe {
+        let (auth, id) = ((*answer).pbAuthenticatorData, (*answer).Credential.pbId);
+        ((*answer).dwVersion, bytes(auth, (*answer).cbAuthenticatorData), bytes(id, (*answer).Credential.cbId))
+    };
     let mut key = None;
-    if answer.dwVersion >= WEBAUTHN_ASSERTION_VERSION_3 && !answer.pHmacSecret.is_null() {
-        // SAFETY: this version has it, and it's there.
-        let secret = unsafe { &*answer.pHmacSecret };
+    // SAFETY: this version has it.
+    let secret = if version >= WEBAUTHN_ASSERTION_VERSION_3 { unsafe { (*answer).pHmacSecret } } else { null_mut() };
+    if !secret.is_null() {
+        // SAFETY: it's there, and the same in every version.
+        let secret = unsafe { &*secret };
         if secret.cbFirst == 32 && !secret.pbFirst.is_null() {
             // SAFETY: it's 32 bytes long, and nobody else reads it.
             let theirs = unsafe { slice::from_raw_parts_mut(secret.pbFirst, 32) };
@@ -337,7 +339,8 @@ unsafe fn read_assertion(answer: &WEBAUTHN_ASSERTION) -> Result<Answer> {
         return Err(Error::new("not_verified", "The passkey didn't check that it's you"));
     }
     let key = key.ok_or_else(|| Error::new("no_prf", "This passkey doesn't work with FileKey. Try one saved with Windows Hello"))?;
-    let via = if answer.dwVersion >= WEBAUTHN_ASSERTION_VERSION_4 { via(answer.dwUsedTransport) } else { Via::ThisComputer };
+    // SAFETY: this version has it.
+    let via = if version >= WEBAUTHN_ASSERTION_VERSION_4 { via(unsafe { (*answer).dwUsedTransport }) } else { Via::ThisComputer };
     Ok(Answer { credential_id: id.to_vec(), key, name: None, via })
 }
 

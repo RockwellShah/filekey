@@ -46,8 +46,12 @@ pub struct Times {
     pub linger: Duration,
     /// A recovery code on the clipboard.
     pub clipboard: Duration,
+    /// Between one try to take it off and the next, while another program holds the clipboard.
+    pub again: Duration,
     /// Quitting waits this long for work to remove what it was writing. The next launch removes anything that's left.
     pub quit: Duration,
+    /// ...and this long for a passkey prompt to be gone.
+    pub let_go: Duration,
 }
 
 impl Default for Times {
@@ -58,17 +62,42 @@ impl Default for Times {
             tick: Duration::from_millis(250),
             linger: Duration::from_millis(300),
             clipboard: Duration::from_secs(30),
+            again: Duration::from_secs(1),
             quit: Duration::from_secs(5),
+            let_go: Duration::from_millis(500),
         }
     }
 }
 
-/// A line of the progress window's report: something that didn't happen. A screen lock clears the lines that name a file, and
-/// leaves those that are kept.
-#[derive(Clone)]
+/// A line of the progress window's report: something that didn't happen.
 struct Reported {
     text: String,
-    keep: bool,
+    at_lock: AtLock,
+}
+
+/// What a screen lock leaves of a line in the report, which names no file from then on.
+enum AtLock {
+    /// Nothing.
+    Goes,
+    /// All of it, since it names none.
+    Stays,
+    /// These words in its place.
+    Becomes(String),
+    /// These, for as long as its request is at work. How the rest of that goes may need no word, so nothing else would say that this file
+    /// is one that didn't make it.
+    BecomesAtWork(Weak<Job>, String),
+}
+
+impl Reported {
+    fn after_lock(self) -> Option<Self> {
+        let text = match self.at_lock {
+            AtLock::Goes => return None,
+            AtLock::Stays => self.text,
+            AtLock::Becomes(words) => words,
+            AtLock::BecomesAtWork(job, words) => job.upgrade().filter(|job| job.is_at_work()).map(|_| words)?,
+        };
+        Some(Self { text, at_lock: AtLock::Stays })
+    }
 }
 
 pub struct App {
@@ -197,7 +226,7 @@ impl App {
         self.progress.on_stopped(tell(self, |app, ()| app.stop_all(StopReason::Stop)));
         self.progress.on_dismissed(tell(self, |app, how| app.report_seen(how)));
         self.setup.on_closed(tell(self, |app, _| app.setup_owner.set(0)));
-        self.recovery_code.on_closed(tell(self, |app, _| app.recovery_code_closed()));
+        self.recovery_code.on_closed(tell(self, |app, how| app.recovery_code_closed(how)));
         self.recovery_code.on_pressed(tell(self, Self::pressed_with_code));
         self.updates.on_pressed(tell(self, Self::pressed_for_update));
         self.logs.on_copied(tell(self, |app, text: String| {
@@ -298,10 +327,19 @@ impl App {
         });
     }
 
-    /// Wait until work that was stopped has removed what it was writing, or until that has taken too long.
-    pub async fn settle(&self) {
-        let ends = Instant::now() + self.times.quit;
-        while self.jobs.borrow().iter().any(|job| job.state.get() == State::Working) && Instant::now() < ends {
+    /// Wait until work that was stopped has removed what it was writing, and a recovery code is off the clipboard, or until that has taken
+    /// too long. A security key gets a moment to hear that nothing's asked of it any more.
+    pub async fn settle(self: &Rc<Self>) {
+        let stopped = Instant::now();
+        let is_working = || self.jobs.borrow().iter().any(|job| job.state.get() == State::Working);
+        let is_asking = || self.line.is_busy() || self.computer.is_asking();
+        loop {
+            self.clear_copied_code();
+            let is_busy = is_working() || self.copied_code.get().is_some();
+            let waits = is_busy && stopped.elapsed() < self.times.quit || is_asking() && stopped.elapsed() < self.times.let_go;
+            if !waits {
+                return;
+            }
             tasks::sleep(Duration::from_millis(20)).await;
         }
     }
@@ -388,7 +426,7 @@ impl App {
 
     /// The computer goes to sleep, or its screen locks. Sleep stops everything, as Stop does. A screen lock stops what still needs the
     /// person: work that has its key goes on, since a big job is mostly left alone, and so is a screen that locks. It also clears what
-    /// FileKey has shown, since that names files: the Logs window, and the report but for the lines that are kept.
+    /// FileKey has shown, since that names files: the Logs window, and the report but for what each line leaves.
     pub fn system_stopped(self: &Rc<Self>, reason: StopReason) {
         // A recovery code on the screen or the clipboard goes first, as one on an unattended computer would.
         let how = if reason == StopReason::Screen { "screen" } else { "sleep" };
@@ -398,9 +436,9 @@ impl App {
             self.screen_locks.set(self.screen_locks.get() + 1);
             self.jobs.borrow().iter().for_each(|job| job.nameless.set(true));
             self.logs.clear();
-            let kept: Vec<_> = self.report.borrow().iter().filter(|line| line.keep).cloned().collect();
-            kept.iter().for_each(|line| self.say(&line.text));
-            *self.report.borrow_mut() = kept;
+            let left: Vec<_> = self.report.take().into_iter().filter_map(Reported::after_lock).collect();
+            left.iter().for_each(|line| self.say(&line.text));
+            *self.report.borrow_mut() = left;
             self.show_report();
         }
         self.stop_all(reason);
@@ -411,13 +449,18 @@ impl App {
 
     /// Stop everything: close the passkey prompt, drop the requests that wait for theirs, and stop work at its next piece, whose
     /// result goes. Only a screen lock leaves work going. There's no key to forget, since each request's own goes when its work ends.
+    /// The computer may go to sleep from now on, however long a disk that hangs holds up the work.
     fn stop_all(self: &Rc<Self>, reason: StopReason) {
         self.last_stop.set(reason);
         let mut stopped = Stopped::default();
         let mut going_on = Vec::new();
         for job in self.jobs.borrow().iter().filter(|job| !job.ending.is_ended()) {
+            if job.is_at_work() && reason == StopReason::Screen {
+                going_on.push(job.ending.clone());
+                continue;
+            }
+            job.awake.take();
             match job.state.get() {
-                State::Working if reason == StopReason::Screen => going_on.push(job.ending.clone()),
                 // One that's still checking its files is in progress too, as far as anyone can tell.
                 State::Checking | State::Working => stopped.in_progress += 1,
                 State::WaitingForKey if job.takes_code => stopped.waiting_for_code += 1,
@@ -436,7 +479,7 @@ impl App {
             self.say_stopped(line);
         }
         if reason.is_systems() && self.shows_new_passkey() {
-            self.report(NEW_PASSKEY_NOTE.into(), true);
+            self.report(NEW_PASSKEY_NOTE.into(), AtLock::Stays);
         }
         // What they show names files. They go once everything's said, so that FileKey stays in front with it.
         self.setup.close("stop");
@@ -447,7 +490,7 @@ impl App {
     /// out of sight.
     fn say_stopped(self: &Rc<Self>, line: String) {
         if self.last_stop.get().is_systems() {
-            self.report(line, true);
+            self.report(line, AtLock::Stays);
         } else {
             self.say(&line);
         }
@@ -461,14 +504,14 @@ impl App {
 
     /// Something didn't happen: say so in the Logs window, and in the progress window's report, which comes forward with it. While a
     /// passkey prompt is up, that waits until it's done.
-    fn report(self: &Rc<Self>, line: String, keep: bool) {
-        self.add_to_report(line, keep);
+    fn report(self: &Rc<Self>, line: String, at_lock: AtLock) {
+        self.add_to_report(line, at_lock);
         self.show_waiting_report();
     }
 
-    fn add_to_report(&self, line: String, keep: bool) {
+    fn add_to_report(&self, line: String, at_lock: AtLock) {
         self.say(&line);
-        self.report.borrow_mut().push(Reported { text: line, keep });
+        self.report.borrow_mut().push(Reported { text: line, at_lock });
         self.show_report();
     }
 

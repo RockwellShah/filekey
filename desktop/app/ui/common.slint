@@ -3,7 +3,7 @@
 // Most of them are as large as what's in them (`wide` and `tall`), and can't be resized. They say that with the smallest and the largest
 // size, and leave out `width` and `height`: some desktops give them another size anyway, and then what's in them keeps its own, at the
 // top and in the middle, with the window's color around it.
-import { Button, Palette } from "std-widgets.slint";
+import { Button, LineEdit, Palette } from "std-widgets.slint";
 
 export global Look {
     out property <image> icon: @image-url("icons/filekey.png");
@@ -73,6 +73,66 @@ export component ButtonRow inherits HorizontalLayout {
             primary: button.preferred;
             enabled: !button.disabled;
             clicked => { root.pressed(i); }
+        }
+    }
+}
+
+/// Undo and Redo, which none of FileKey's boxes has. Slint keeps what was erased for as long as nothing but typing changes the text, so
+/// one that's used again could give back a recovery code from before. And its Redo can end FileKey: it may take out what isn't there.
+export global Undo {
+    public pure function is-meant(event: KeyEvent) -> bool {
+        return event.modifiers.control && (event.text == "z" || event.text == "Z" || event.text == "y" || event.text == "Y");
+    }
+}
+
+/// A box for a line of text, with a menu that has no Undo either.
+export component LineBox {
+    in property <string> label;
+    in-out property <string> text <=> box.text;
+    in property <string> placeholder-text <=> box.placeholder-text;
+    in property <InputType> input-type <=> box.input-type;
+    in property <bool> enabled <=> box.enabled;
+    callback edited <=> box.edited;
+    callback accepted <=> box.accepted;
+    public function put-cursor(at: int) { box.set-selection-offsets(at, at); }
+    forward-focus: box;
+    horizontal-stretch: 1;
+
+    HorizontalLayout {
+        box := LineEdit {
+            accessible-label: root.label;
+            key-pressed(event) => {
+                if (event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift)) {
+                    menu.show({ x: 0px, y: 0px });
+                    return accept;
+                }
+                return Undo.is-meant(event) ? accept : reject;
+            }
+        }
+    }
+    // It's over the box, so that it gets a right-click before the box's own.
+    menu := ContextMenuArea {
+        enabled: root.enabled;
+        Menu {
+            MenuItem {
+                title: "Cut";
+                enabled: box.has-selection && root.input-type != InputType.password;
+                activated => { box.cut(); }
+            }
+            MenuItem {
+                title: "Copy";
+                enabled: box.has-selection && root.input-type != InputType.password;
+                activated => { box.copy(); }
+            }
+            MenuItem {
+                title: "Paste";
+                activated => { box.paste(); }
+            }
+            MenuItem {
+                title: "Select All";
+                enabled: !root.text.is-empty;
+                activated => { box.select-all(); }
+            }
         }
     }
 }
