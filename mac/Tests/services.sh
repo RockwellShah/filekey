@@ -993,14 +993,23 @@ check '[ $seen = 0 ] && [ $quiet = 0 ] && [ $bl = 0 ] && [ "$(events "progress-w
   "seen=$seen asking=$asking bl=$bl again=$again rc=$rc"
 # While a request works (the test build pauses after every chunk): Show Progress in the menu, and the window's
 # Stop stops the work. Whoever pressed Stop knows, so there's nothing to report and the window closes.
+# With another app in front once the work has taken a second (typing or a click there, with the Mac in use), the
+# window stays down, and Show Progress brings it up, as it would for the person.
 mkdir -p "$W/m2" && head -c 20000000 /dev/urandom > "$W/m2/$P.bin"
 defaults write "$BID" FKTestSlowMs -int 15
 WORKING="open=yes | title=FileKey | parts=progress,footer | buttons=Stop | report=0"
 before=$(events "request mode=lock"); stops=$(events "stop by=stop jobs=1 waiting=0"); stopped=$(events "stopped mode=lock")
+held=$(events "progress-window held by=background")
 "$PS" "$LOCK_SVC" "$W/m2/$P.bin" --wait 2 > /dev/null &
 P1=$!
 wait_for 'started lock $before' 10; going=$?
-wait_for '[ "$(progress_line)" = "$WORKING" ]' 4; seen=$?
+via=itself
+wait_for '[ "$(events "progress-window held by=background")" -gt $held ] || [ "$(progress_line)" = "$WORKING" ]' 4
+if [ "$(events "progress-window held by=background")" -gt $held ]; then
+  via=menu
+  post_with menu-pick "Show Progress" "test-menu-pick found="
+fi
+wait_for '[ "$(progress_line)" = "$WORKING" ]' 2; seen=$?
 post_and_wait menu "menu option=1"
 work_menu=$(menu_line 0)
 work_forward=$(forward_line 0)
@@ -1014,7 +1023,8 @@ wait "$P1"
 defaults delete "$BID" FKTestSlowMs
 check '[ $going = 0 ] && [ $seen = 0 ] && [ "$work_menu" = "Working…|Show Progress|Stop|-|$IDLE" ] && [ "$work_forward" = "Show Progress,$FORWARD" ] && [ "$pressed" = yes ] && [ "$(events "stop by=stop jobs=1 waiting=0")" = $((stops + 1)) ] && [ "$(events "stopped mode=lock")" = $((stopped + 1)) ] && [ ! -e "$W/m2/$P.bin.filekey" ] && only_in "$W/m2" "$P.bin" && [ $shut = 0 ] && all_freed' \
   "while a request works, the menu has Show Progress (which brings FileKey to the front) and Stop, the progress window shows how far it has got with Stop, and that Stop stops it: no output, nothing to report, and the window closes" \
-  "going=$going seen=$seen menu=$work_menu forward=$work_forward pressed=$pressed stops=$(( $(events "stop by=stop jobs=1 waiting=0") - stops )) stopped=$(( $(events "stopped mode=lock") - stopped )) output=$([ -e "$W/m2/$P.bin.filekey" ] && echo yes || echo no) shut=$shut freed=$(all_freed && echo yes || echo no)"
+  "going=$going seen=$seen via=$via menu=$work_menu forward=$work_forward pressed=$pressed stops=$(( $(events "stop by=stop jobs=1 waiting=0") - stops )) stopped=$(( $(events "stopped mode=lock") - stopped )) output=$([ -e "$W/m2/$P.bin.filekey" ] && echo yes || echo no) shut=$shut freed=$(all_freed && echo yes || echo no)"
+if [ $via = menu ]; then echo "      (another app was in front after the first second, so the window rightly stayed down until Show Progress)"; fi
 idle_icon=$(status_icon)
 check '[ "$busy_icon" = "symbol=touchid label=FileKey, waiting for your passkey" ] && [ "$work_icon" = "symbol=lock.fill label=FileKey, working" ] && [ "$idle_icon" = "symbol=lock.fill label=FileKey" ]' \
   "the menu bar icon is a fingerprint while a request has its turn at the sheet (for Accessibility, “FileKey, waiting for your passkey”), and the lock otherwise: “FileKey, working” while work goes on, “FileKey” once nothing is" \
@@ -2712,10 +2722,11 @@ mkdir -p "$W/sl" "$W/slo" "$W/slk" && head -c 20000000 /dev/urandom > "$W/sl/$P.
 defaults write "$BID" FKTestSlowMs -int 15
 NOTED="open=yes | title=FileKey | parts=report,footer | buttons=OK | report=1"
 cleared=$(events "cleared by=test-screen kept=0"); stops=$(events "stop by=test-screen jobs=0 waiting=1 going-on=1")
-before=$(events "request mode=lock"); dones=$(events "done mode=lock"); sheets=$(events "test-sheet up")
+before=$(events "request mode=lock"); dones=$(events "done mode=lock")
 "$PS" "$LOCK_SVC" "$W/sl/$P.bin" --expect "$W/sl/$P.bin.filekey" --wait 30 > /dev/null &
 PSPID=$!
 if wait_for 'started lock $before' 10; then
+  sheets=$(events "test-sheet up") # the lock's own sheet has been and gone
   defaults write "$BID" FKTestKeyHold -bool true
   "$PS" "$UNLOCK_SVC" "$W/slk/$NAME.filekey" --expect-none "$W/slk/$NAME" --wait 4 > /dev/null &
   P2=$!
