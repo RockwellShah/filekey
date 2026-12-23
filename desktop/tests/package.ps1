@@ -74,21 +74,19 @@ Check "a switch in its window turns that off" (Until "that" { -not (& $is_on) })
 Press "Open at Login"
 Check "and on again" (Until "that" $is_on)
 
-# Decrypting one of the files that filekey.app is tested with, by its recovery code. Nobody is there to use a passkey.
-$shared = Get-Content -Raw "$PSScriptRoot/../../reference/test/vectors.json" | ConvertFrom-Json
-$file = $shared.files | Where-Object name -eq "sub-chunk-self"
-[IO.File]::WriteAllBytes("$folder\kept.filekey", [Convert]::FromHexString($file.file_hex))
+# Decrypting the sample that Microsoft's reviewers get too, by its recovery code. Nobody is there to use a passkey.
+Copy-Item "$PSScriptRoot/Sample.txt.filekey" $folder
 Press "Recovery"
 Press "Decrypt with Recovery Code…"
 [void] (Until "the file chooser" { "$(Get-TextOf FileKey)" -match "File name:" })
-Enter-Text "$folder\kept.filekey"
+Enter-Text "$folder\Sample.txt.filekey"
 [void] (Until "the window for the code" { "$(Get-TextOf FileKey)" -match "Enter your recovery code" })
-Enter-Text $shared.identity.sender.recovery_bech32m
-$opened = "$folder\sub-chunk-self.bin"
+Enter-Text "fkeyrec1q8ca8q23smeht3pgg3afj5k05w80flmepyfng70x77xjwa5cqfpr5t3pcvasaqm3eh"
+$opened = "$folder\Sample.txt"
 Check "it decrypts a file, right beside it" $(try { Until "the file" { Test-Path $opened } } catch { Write-Host "     $_"; Get-TextOf FileKey | Write-Host })
-Check "just as it was" ((Get-FileHash $opened -ErrorAction Ignore).Hash -like "$($file.plaintext_sha256_prefix)*")
+Check "just as it was" ((Get-Content $opened -ErrorAction Ignore) -eq "You decrypted this file with FileKey.")
 Quit
-Remove-Item "$folder\kept.filekey", $opened -ErrorAction Ignore
+Remove-Item "$opened.filekey", $opened -ErrorAction Ignore
 
 Open-Folder
 Open-Menu "report.txt"
