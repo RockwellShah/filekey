@@ -159,6 +159,7 @@ export component HomeWindow inherits Window {
 
     title: "FileKey";
     icon: Look.icon;
+    default-font-size: Look.size;
     min-width: root.wide;
     max-width: root.wide;
     min-height: root.tall;
@@ -195,15 +196,12 @@ export component HomeWindow inherits Window {
                         height: 44px;
                         accessible-role: none;
                     }
-                    VerticalLayout {
+                    Text {
                         horizontal-stretch: 1;
-                        alignment: center;
-                        Text {
-                            text: "FileKey";
-                            font-size: 18px;
-                            font-weight: 600;
-                        }
-                        Note { text: root.menus.working ? "Working…" : "Encrypt and decrypt files with your passkey."; }
+                        text: "FileKey";
+                        font-size: 18px;
+                        font-weight: 600;
+                        vertical-alignment: center;
                     }
                 }
                 if !root.shows-recovery && (root.menus.prompt != "" || root.menus.enters-code || root.menus.working): Card {

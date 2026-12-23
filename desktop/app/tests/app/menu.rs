@@ -403,7 +403,6 @@ pub async fn the_main_window_has_everything_that_the_menu_has() {
     prompt.answer(&key(1));
     t.gate.is_reached().await;
     until("the work to start", || buttons(window)[..2] == ["Show Progress", "Stop"]).await;
-    says(window, "Working…");
     press(window, "Stop");
     t.gate.open();
     t.idle().await;
