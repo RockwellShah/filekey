@@ -107,7 +107,7 @@ FileKey 1.1 uses a new, standards-based format and cannot open files made by the
 
 ### 😎 Is this vibe coded/AI-slop?!?
 
-No. While agents helped engineer this, it's not "vibe coded." We originally built v1 of **[FileKey](https://github.com/RockwellShah/filekey/tree/v1)** by hand in late 2024, which was made to encrypt files with passkeys. With AI models we made a number of improvements to FileKey and hardened its security over time.
+No. While agents helped engineer this, it's not "vibe coded." We originally built **[v1 of FileKey](https://github.com/RockwellShah/filekey/tree/v1)** by hand in late 2024, which was made to encrypt files with passkeys. With AI models we made a number of improvements to FileKey and hardened its security over time.
 
 A few years ago we did our first passkey-based encryption app called **[bitnote](https://www.bitnote.xyz/)**, which was made entirely by hand, and had a full security audit from Cure53, a pretty reputable cybersecurity firm (they are the same guys that do audits of 1Password, Mullvad, ExpressVPN, MetaMask, etc.).
 
