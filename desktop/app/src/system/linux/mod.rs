@@ -41,15 +41,19 @@ pub fn handle(_window: &slint::Window) -> Option<isize> {
     None
 }
 
-/// Whether it's the desktop that says how large a window is, and this is one that can't be resized.
-fn is_fixed_on_wayland(window: &slint::Window) -> bool {
-    window.with_winit_window(|its| {
-        let is_on_wayland = matches!(its.window_handle().map(|handle| handle.as_raw()), Ok(RawWindowHandle::Wayland(_)));
-        is_on_wayland && !its.is_resizable()
-    }) == Some(true)
+/// Whether it's the desktop that says where a window goes, and how large it is.
+fn is_on_wayland(window: &slint::Window) -> bool {
+    window.with_winit_window(|its| matches!(its.window_handle().map(|handle| handle.as_raw()), Ok(RawWindowHandle::Wayland(_))))
+        == Some(true)
 }
 
-/// A window gets another size. One that can't be resized keeps `its_own`, and this gives whether it does: on Wayland the desktop can give it
+/// Whether a program can't put a window that's open in front of the others here, or bring one back that was minimized, while a new one
+/// opens in front.
+pub fn only_opens_in_front(window: &slint::Window) -> bool {
+    is_on_wayland(window)
+}
+
+/// A window that can't be resized gets another size. It keeps `its_own`, and this gives whether it does: on Wayland the desktop can give it
 /// another. GNOME's gives it an older one of its own once another window comes in front, and fills the screen with it when asked to, as
 /// the title bar that the window library draws there offers.
 pub fn keep_size(window: &slint::Window, its_own: LogicalSize, new: PhysicalSize) -> bool {
@@ -57,7 +61,7 @@ pub fn keep_size(window: &slint::Window, its_own: LogicalSize, new: PhysicalSize
         let size = size.to_logical(window.scale_factor());
         (size.width - its_own.width).abs() <= 1.0 && (size.height - its_own.height).abs() <= 1.0
     };
-    if is_own(new) || !is_fixed_on_wayland(window) {
+    if is_own(new) || !is_on_wayland(window) {
         return false;
     }
     window.with_winit_window(|its| {
@@ -70,11 +74,12 @@ pub fn keep_size(window: &slint::Window, its_own: LogicalSize, new: PhysicalSize
     is_own(window.size())
 }
 
-/// Give a new window its size again. Where the desktop draws no title bars, as GNOME on Wayland, the window library draws one, but only
-/// once the window is there: its height comes off what's in the window, and it offers to make a window larger that can't be, until it's
-/// told both once more. The icon is that of FileKey's entry among the applications.
-pub fn dress(window: &slint::Window, size: LogicalSize) {
-    if is_fixed_on_wayland(window) {
+/// Give a new window that can't be resized its size again. Where the desktop draws no title bars, as GNOME on Wayland, the window library
+/// draws one, but only once the window is there: its height comes off what's in the window, and it offers to make a window larger that
+/// can't be, until it's told both once more. And of a window that was closed and is opened again there, Slint doesn't say that it can't be
+/// resized. The icon is that of FileKey's entry among the applications.
+pub fn dress(window: &slint::Window, fixed: Option<LogicalSize>) {
+    if let Some(size) = fixed.filter(|_| is_on_wayland(window)) {
         window.set_size(size);
         window.with_winit_window(|its| {
             its.set_resizable(true);

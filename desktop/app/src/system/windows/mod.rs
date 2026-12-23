@@ -62,6 +62,11 @@ pub fn handle(window: &slint::Window) -> Option<isize> {
     }
 }
 
+/// Whether only a new window opens in front of the others here.
+pub fn only_opens_in_front(_window: &slint::Window) -> bool {
+    false
+}
+
 /// Windows only gives a window another size when it's asked to.
 pub fn keep_size(_window: &slint::Window, _its_own: LogicalSize, _new: PhysicalSize) -> bool {
     false
@@ -70,7 +75,7 @@ pub fn keep_size(_window: &slint::Window, _its_own: LogicalSize, _new: PhysicalS
 thread_local!(static ICONS: RefCell<HashMap<i32, Option<HICON>>> = RefCell::default());
 
 /// Give a window FileKey's icon as it was drawn for each size: a small one for its title bar, and a large one for the taskbar.
-pub fn dress(window: &slint::Window, _size: LogicalSize) {
+pub fn dress(window: &slint::Window, _fixed: Option<LogicalSize>) {
     let Some(window) = handle(window).map(|window| HWND(window as *mut _)) else { return };
     // SAFETY: The icon is number 1 of the program's own, and stays for as long as that runs.
     let load = |size| unsafe {

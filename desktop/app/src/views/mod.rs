@@ -21,7 +21,8 @@ use slint::platform::WindowEvent;
 use slint::winit_030::winit::{event, window::UserAttentionType};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{ComponentHandle, LogicalSize, ModelRc, PhysicalSize, Timer, VecModel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::ptr;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -117,15 +118,21 @@ impl<T> Told<T> {
     }
 }
 
-/// One of FileKey's windows. Most are always as large as what's in them, and `size` is what a window opens with.
+/// One of FileKey's windows.
 trait Shown: ComponentHandle + 'static {
+    /// Whether it's always as large as what's in it.
+    const IS_FIXED: bool;
+
+    /// What it opens with.
     fn size(&self) -> LogicalSize;
     fn look(&self) -> Look<'_>;
 }
 
 macro_rules! shown {
-    ($($window:ty),*) => {
+    ($is_fixed:literal: $($window:ty),*) => {
         $(impl Shown for $window {
+            const IS_FIXED: bool = $is_fixed;
+
             fn size(&self) -> LogicalSize {
                 LogicalSize::new(self.get_wide(), self.get_tall())
             }
@@ -137,7 +144,8 @@ macro_rules! shown {
     };
 }
 
-shown!(HomeWindow, LogsWindow, PanelWindow, ProgressWindow, RecoveryCodeWindow, RecoveryEntryWindow, UpdatesWindow);
+shown!(true: HomeWindow, PanelWindow, ProgressWindow, RecoveryCodeWindow, RecoveryEntryWindow, UpdatesWindow);
+shown!(false: LogsWindow);
 
 /// Get a new window ready: what the system has to be asked for once, and the font for text in columns.
 fn prepare<W: Shown>(window: &W) {
@@ -157,7 +165,7 @@ fn listen<W: Shown>(window: &W, mut told: impl FnMut(&event::WindowEvent) + 'sta
             WindowEvent::Touch(touch) if touch.phase == TouchPhase::Started => window.look().get_just_opened(),
             WindowEvent::Resized(size) => {
                 system::keep_on_screen(its, size.height.saturating_sub(its.size().height) as i32);
-                system::keep_size(its, window.size(), PhysicalSize::new(size.width, size.height))
+                W::IS_FIXED && system::keep_size(its, window.size(), PhysicalSize::new(size.width, size.height))
             }
             WindowEvent::ScaleFactorChanged { .. } => {
                 // It has to be painted anew, all of it. On Wayland Slint would leave some of what was there before. For a picture it
@@ -197,24 +205,41 @@ fn bring_forward<W: Shown>(window: &W) {
     put_forward(window, false);
 }
 
-/// Where a program may not put itself in front (on Wayland, or on Windows while the person types elsewhere), its button in the taskbar
-/// asks for attention instead.
+thread_local! {
+    /// The window that was the last to come forward.
+    static FRONT: Cell<*const slint::Window> = const { Cell::new(ptr::null()) };
+    /// Those that are coming forward by being opened anew, in this order.
+    static COMING: RefCell<Vec<(*const slint::Window, Box<dyn Coming>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Where a program may not put itself in front, as on Windows while the person types elsewhere, its button in the taskbar asks for
+/// attention instead.
 fn put_forward<W: Shown>(window: &W, is_new: bool) {
+    let which: *const slint::Window = window.window();
+    FRONT.set(which);
     let _ = window.show();
+    if !is_new && system::only_opens_in_front(window.window()) {
+        // One with the keyboard is in front already.
+        if !has_keyboard(window) {
+            come_forward_anew(window);
+        }
+        return;
+    }
     let weak = window.as_weak();
     let forward = async move {
         let Some(window) = weak.upgrade() else { return };
         // There's none in the tests.
         let Ok(its) = window.window().winit_window().await else { return };
         if is_new {
-            system::dress(window.window(), window.size());
+            system::dress(window.window(), W::IS_FIXED.then(|| window.size()));
         }
         its.set_minimized(false);
         its.focus_window();
         drop(its);
         let weak = window.as_weak();
         Timer::single_shot(Duration::from_millis(400), move || {
-            let Some(window) = weak.upgrade().filter(|window| window.window().is_visible()) else { return };
+            // Another of FileKey's may have come in front of it, or it may have been closed.
+            let Some(window) = weak.upgrade().filter(|window| FRONT.get() == which && window.window().is_visible()) else { return };
             window.window().with_winit_window(|its| {
                 if !its.has_focus() {
                     its.request_user_attention(Some(UserAttentionType::Informational));
@@ -223,4 +248,49 @@ fn put_forward<W: Shown>(window: &W, is_new: bool) {
         });
     };
     let _ = slint::spawn_local(forward);
+}
+
+fn has_keyboard<W: Shown>(window: &W) -> bool {
+    window.window().with_winit_window(|its| its.has_focus()) == Some(true)
+}
+
+/// Close a window that's open and open it again, with all that's in it as it was.
+fn come_forward_anew<W: Shown>(window: &W) {
+    let which: *const slint::Window = window.window();
+    let is_first = COMING.with_borrow_mut(|coming| {
+        let is_first = coming.is_empty();
+        coming.retain(|(other, _)| *other != which);
+        coming.push((which, Box::new(window.as_weak())));
+        is_first
+    });
+    if !is_first {
+        return;
+    }
+    // Where the person has just chosen files, the window behind that gets the keyboard back by then. And another window may have opened
+    // over these.
+    Timer::single_shot(Duration::from_millis(150), || {
+        let coming = COMING.take();
+        if coming.last().is_some_and(|(which, last)| *which == FRONT.get() && !last.has_keyboard()) {
+            coming.iter().for_each(|(_, window)| window.open_again());
+        }
+    });
+}
+
+trait Coming {
+    fn has_keyboard(&self) -> bool;
+    fn open_again(&self);
+}
+
+impl<W: Shown> Coming for slint::Weak<W> {
+    fn has_keyboard(&self) -> bool {
+        self.upgrade().is_some_and(|window| has_keyboard(&window))
+    }
+
+    fn open_again(&self) {
+        // It may have been closed since.
+        if let Some(window) = self.upgrade().filter(|window| window.window().is_visible()) {
+            let _ = window.hide();
+            show(&window, false);
+        }
+    }
 }
