@@ -18,10 +18,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: windows-11-arm, steps: 2 }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+        dark: ["$false", "$true"]
+    runs-on: windows-11-arm
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
@@ -30,6 +29,6 @@ jobs:
           path: built
           run-id: 51206656910
           github-token: ${{ github.token }}
-      - run: cargo build --release --locked -p filekey-core --example fk
+      - run: cargo build --release --locked -p filekey-core --example fk && cargo build --release --locked -p filekey
         working-directory: desktop
-      - run: ./.github/look/look.ps1 (Resolve-Path built/FileKey.msixbundle).Path -Steps ${{ matrix.steps }} -Dark
+      - run: ./.github/look/look.ps1 (Resolve-Path built/FileKey.msixbundle).Path -Steps 2 -Dark:${{ matrix.dark }}

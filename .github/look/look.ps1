@@ -97,8 +97,13 @@ $made = New-SelfSignedCertificate -Type Custom -Subject $identity.Publisher -Key
 $trusted = [Security.Cryptography.X509Certificates.X509Store]::new("TrustedPeople", "LocalMachine")
 $trusted.Open("ReadWrite")
 $trusted.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new((Get-Item "Cert:\CurrentUser\My\$($made.Thumbprint)").RawData))
-Use signtool sign /q /fd SHA256 /sha1 $made.Thumbprint "$work\FileKey.msixbundle"
-Add-AppxPackage "$work\FileKey.msixbundle"
+# With the FileKey that was built just now in it
+$with = (New-Item -ItemType Directory "$work\with").FullName
+Get-ChildItem "$work\new" | Where-Object Name -ne "AppxBlockMap.xml" | Copy-Item -Destination $with -Recurse
+Copy-Item "$PSScriptRoot\..\..\desktop\target\release\filekey.exe" "$with\FileKey.exe" -Force
+Use makeappx pack /o /d $with /p "$work\FileKey.msix"
+Use signtool sign /q /fd SHA256 /sha1 $made.Thumbprint "$work\FileKey.msix"
+Add-AppxPackage "$work\FileKey.msix"
 $family = (Get-AppxPackage $identity.Name).PackageFamilyName
 $start = "shell:AppsFolder\$family!FileKey"
 $settings = "$env:LOCALAPPDATA\Packages\$family\LocalCache\Local\FileKey"
@@ -168,6 +173,43 @@ Start-Sleep 2
 [void] [Display]::SetCursorPos(1700, 40)
 Start-Sleep 1
 Photo "home"
+
+Say "tray"
+$more = [PropertyCondition]::new([AutomationElement]::NameProperty, "Show Hidden Icons")
+$bar = [AutomationElement]::RootElement.FindFirst("Children", [PropertyCondition]::new([AutomationElement]::ClassNameProperty, "Shell_TrayWnd"))
+try {
+    $at = $bar.FindFirst("Descendants", $more).Current.BoundingRectangle
+    Say "the button for hidden icons is at $at"
+    [Display]::Press($at.X + $at.Width / 2, $at.Y + $at.Height / 2, $false)
+    Start-Sleep 2
+    Photo "hidden"
+    [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+    Start-Sleep 1
+} catch { Say "no hidden icons: $_" }
+foreach ($one in Get-ChildItem "HKCU:\Control Panel\NotifyIconSettings" -ErrorAction Ignore) {
+    Say "icon: $($one.GetValue("ExecutablePath")), $($one.GetValue("InitialTooltip")), $($one.GetValue("IsPromoted"))"
+    if ($one.GetValue("ExecutablePath") -match "FileKey") { Set-ItemProperty $one.PSPath IsPromoted 1 -Type DWord }
+}
+Start-Sleep 3
+Photo "tray"
+foreach ($step in 0, 1, 3, 4) {
+    Say "scale: $([Display]::Scale($step))"
+    Start-Sleep 5
+    Photo "tray-$(100 + 25 * $step)"
+}
+Say "scale: $([Display]::Scale($Steps))"
+Start-Sleep 5
+Quit
+Start-Process $program "--encrypt", "`"$folder\Tax return 2026.pdf`""
+[void] (Until "Windows' passkey window" { "$(Get-TextOf CredentialUIBroker)" -match "Passkey for filekey\.app" })
+Start-Sleep 2
+Photo "waiting"
+Quit
+Start-Sleep 2
+
+explorer.exe $start
+Place "FileKey" 1230 90
+Start-Sleep 2
 Press "Recovery"
 Start-Sleep 1
 Photo "recovery"
