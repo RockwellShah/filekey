@@ -18,9 +18,13 @@ function Press([string] $Name) {
     if ($it.TryGetCurrentPattern([TogglePattern]::Pattern, [ref] $how)) { $how.Toggle() } else { $it.GetCurrentPattern([InvokePattern]::Pattern).Invoke() }
 }
 
-function Enter-Text([string] $Text) {
+# Typed letters get lost where Windows suggests how a path goes on.
+function Paste([string] $Text) {
     Start-Sleep 1
-    [System.Windows.Forms.SendKeys]::SendWait("$Text{ENTER}")
+    Set-Clipboard $Text
+    [System.Windows.Forms.SendKeys]::SendWait("^v")
+    Start-Sleep 1
+    [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
 }
 
 # The package, signed, and a later one with the stand-in as FileKey.exe.
@@ -28,7 +32,7 @@ $work = (New-Item -ItemType Directory "$notes\packages").FullName
 Copy-Item $Bundle "$work\FileKey.msixbundle"
 Use makeappx unbundle /p "$work\FileKey.msixbundle" /d "$work\bundle"
 Use makeappx unpack /p "$work\bundle\FileKey-$this_processor.msix" /d "$work\later"
-Remove-Item -LiteralPath "$work\later\AppxBlockMap.xml", "$work\later\[Content_Types].xml"
+Remove-Item "$work\later\AppxBlockMap.xml"
 Copy-Item "$notes\stand-in.exe" "$work\later\FileKey.exe"
 $manifest = [xml] (Get-Content -Raw "$work\later\AppxManifest.xml")
 $identity = $manifest.Package.Identity
@@ -79,9 +83,9 @@ Copy-Item "$PSScriptRoot/Sample.txt.filekey" $folder
 Press "Recovery"
 Press "Decrypt with Recovery Code…"
 [void] (Until "the file chooser" { "$(Get-TextOf FileKey)" -match "File name:" })
-Enter-Text "$folder\Sample.txt.filekey"
+Paste "$folder\Sample.txt.filekey"
 [void] (Until "the window for the code" { "$(Get-TextOf FileKey)" -match "Enter your recovery code" })
-Enter-Text "fkeyrec1q8ca8q23smeht3pgg3afj5k05w80flmepyfng70x77xjwa5cqfpr5t3pcvasaqm3eh"
+Paste "fkeyrec1q8ca8q23smeht3pgg3afj5k05w80flmepyfng70x77xjwa5cqfpr5t3pcvasaqm3eh"
 $opened = "$folder\Sample.txt"
 Check "it decrypts a file, right beside it" $(try { Until "the file" { Test-Path $opened } } catch { Write-Host "     $_"; Get-TextOf FileKey | Write-Host })
 Check "just as it was" ((Get-Content $opened -ErrorAction Ignore) -eq "You decrypted this file with FileKey.")
@@ -99,8 +103,8 @@ foreach ($name in "a", "b") { Invoke-Item "$folder\$name.txt.filekey" }
 Test-Decrypt "encrypted files open with it"
 Quit
 
-# Updating it while it runs
-& $program --at-login
+# Updating it while it runs. PowerShell would wait for what it starts there until that quits.
+Start-Process $program "--at-login"
 [void] (Until "FileKey" { Get-Process FileKey -ErrorAction Ignore })
 Test-Rest "with nothing open"
 Check "nothing opened" (-not (Get-WindowOf FileKey))
@@ -138,7 +142,11 @@ foreach ($case in $cases) {
 $windows = "HKCU:\Software\Microsoft\Windows\CurrentVersion"
 New-Item "$windows\Run" -ErrorAction Ignore | Out-Null
 New-ItemProperty "$windows\Run" "FileKey test" -Value "`"$notes\stand-in.exe`" --something-else" | Out-Null
-Get-ChildItem "$windows\Explorer\SessionInfo" -Recurse | Where-Object PSChildName -in "StartupHasBeenRun", "RunStuffHasBeenRun" | Remove-Item -Recurse
+$noted = Get-ChildItem "$windows\Explorer\SessionInfo" -Recurse | Where-Object PSChildName -in "StartupHasBeenRun", "RunStuffHasBeenRun"
+$noted | Remove-Item -Recurse
+# A new computer with Windows 11 would ask about privacy then, in front of everything.
+$asks = New-Item "HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE" -Force
+$asks | New-ItemProperty -Name DisablePrivacyExperience -Value 1 | Out-Null
 Stop-Process -Name explorer -Force
 $told = try { Until "what opens at login" { Get-Told } 60 } catch { $null }
 Start-Sleep 20
@@ -149,11 +157,12 @@ if ($told) {
     Write-Host "     Explorer opens nothing at login on this computer, so what FileKey is told then isn't tested here."
 }
 Remove-ItemProperty "$windows\Run" "FileKey test"
+$asks | Remove-Item
 Open-Folder
 
 # Removing it while it runs
 Add-AppxPackage "$work\FileKey.msixbundle" -ForceUpdateFromAnyVersion
-& $program --at-login
+Start-Process $program "--at-login"
 [void] (Until "FileKey" { Get-Process FileKey -ErrorAction Ignore })
 Start-Sleep 3
 Find-Package | Remove-AppxPackage
