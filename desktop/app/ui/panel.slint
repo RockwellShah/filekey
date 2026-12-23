@@ -224,9 +224,10 @@ export component PanelWindow inherits Window {
                         Rectangle {
                             width: 50px;
                             Image {
-                                width: 34px;
-                                height: 34px;
-                                source: row.symbol == Symbol.document ? @image-url("icons/document-lock.svg") : row.symbol == Symbol.click ? @image-url("icons/click.svg") : row.symbol == Symbol.key ? @image-url("icons/key.svg") : @image-url("icons/lock.svg");
+                                // The lock is the one by the clock. Its lines are thicker, so it's smaller.
+                                width: row.symbol == Symbol.lock ? 28px : 34px;
+                                height: self.width;
+                                source: row.symbol == Symbol.document ? @image-url("icons/document-lock.svg") : row.symbol == Symbol.click ? @image-url("icons/click.svg") : row.symbol == Symbol.key ? @image-url("icons/key.svg") : @image-url("icons/tray.svg");
                                 colorize: Palette.accent-background;
                                 // Only a picture of what the lines beside it say.
                                 accessible-role: none;

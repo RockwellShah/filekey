@@ -196,9 +196,9 @@ fn screens() -> Vec<(&'static str, Screen)> {
                 headline: "Welcome to FileKey".into(),
                 centered: true,
                 rows: vec![
-                    row(Symbol::Click, "Right-click any file or folder to encrypt", "In File Explorer, choose “Encrypt with FileKey”."),
-                    row(Symbol::Document, "Double-click to decrypt", "Only you can open it."),
-                    row(Symbol::Lock, "Find us down by the clock", "Look for the little lock in your taskbar, behind the ^ arrow."),
+                    row(Symbol::Document, "Right-click any file or folder to encrypt", "In File Explorer, choose “Encrypt with FileKey”."),
+                    row(Symbol::Click, "Double-click to decrypt", "Only you can open it."),
+                    row(Symbol::Lock, "Find us by the clock", "Look for the little lock in your taskbar, behind the ^ arrow."),
                 ],
                 buttons: vec![Button::preferred("Let's Go", Choice::Ok)],
                 ..Screen::default()
