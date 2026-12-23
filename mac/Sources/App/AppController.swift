@@ -3388,7 +3388,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 throw FileKeyError("cancelled", "Cancelled")
             }
         }
-        func save(_ name: String) async throws -> CreatedPasskey {
+        func save(_ name: String, main: Data) async throws -> CreatedPasskey {
             while true {
                 try stillOn()
                 // One saved before and set aside (it turned out to be the main passkey, or gives no key) is left.
@@ -3397,7 +3397,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 backupWindow.show(backupSaveScreen(name))
                 startTimeLimit(for: step)
                 do {
-                    let made = try await createBackupPasskey(step, name: name, generation: gen, on: anchor)
+                    let made = try await createBackupPasskey(step, name: name, main: main, generation: gen, on: anchor)
                     pauseTimeLimit(for: step)
                     return made
                 } catch where step.ended == nil && gen == generation && answeredNo(error) {
@@ -3456,10 +3456,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 b = try await touch(backupSpareScreen(), only: made.credentialID, role: .backup, securityKey: made.via == "security key")
             } else if case .create(let name) = try await pick() {
                 adopted = nil
-                let fresh = try await save(name)
-                // Every backup key FileKey saves is remembered, so it's never backed up as the main passkey; never the
-                // main passkey's own credential, should a password manager answer with it.
-                if fresh.credentialID != mainCredential { rememberBackupKey(fresh.credentialID) }
+                let fresh = try await save(name, main: mainCredential)
                 guard fresh.prf else {
                     // Saved where FileKey can't get a key from it: no use as a backup. Try Again saves another.
                     say("Set Up a Backup Key: “\(fresh.name)” was saved but doesn't work with FileKey. You can delete it.")
@@ -3547,8 +3544,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// a stand-in sheet, held like a passkey sheet (FKTestKeyHold, FKTestKeyDelayMs), whose passkey has the backup
     /// test key (FKTestBackupPRFHex) and that key's ID (SHA-256 of it, cut to 16 bytes, as its sign-ins give), from
     /// FKTestBackupVia. FKTestBackupCreateResult: "cancel" (a no), "fail", "no-prf" (saved where FileKey gets no key),
-    /// "no-key-at-save" (no key from the save, so a sign-in gets it), or saved with its key.
-    private func createBackupPasskey(_ step: KeyStep, name: String, generation gen: Int, on anchor: NSWindow) async throws -> CreatedPasskey {
+    /// "no-key-at-save" (no key from the save, so a sign-in gets it), or saved with its key ("late": also once the step
+    /// has ended, as a security key can). `main`: the ID of the passkey being backed up.
+    private func createBackupPasskey(_ step: KeyStep, name: String, main: Data, generation gen: Int, on anchor: NSWindow) async throws -> CreatedPasskey {
         passkey.anchor = anchor
         let made: CreatedPasskey
         let tag: String
@@ -3560,15 +3558,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             defer { if let stand { anchor.endSheet(stand) } }
             let until = Date().addingTimeInterval(TimeInterval(max(0, d.integer(forKey: "FKTestKeyDelayMs"))) / 1000)
             let hold = d.bool(forKey: "FKTestKeyHold")
-            while step.ended == nil, hold ? !testKeyReleased : Date() < until {
+            let answer = d.string(forKey: "FKTestBackupCreateResult") ?? "ok", late = answer == "late"
+            while late || step.ended == nil, hold ? !testKeyReleased : Date() < until {
                 try? await Task.sleep(nanoseconds: 20_000_000)
             }
-            if let e = step.ended { throw e }
-            guard gen == generation else { throw FileKeyError("cancelled", "Stopped") }
+            if !late {
+                if let e = step.ended { throw e }
+                guard gen == generation else { throw FileKeyError("cancelled", "Stopped") }
+            }
             let key = Data(hex: d.string(forKey: "FKTestBackupPRFHex") ?? hex) ?? Data()
             let id = Data(SHA256.hash(data: key).prefix(16))
             let via = d.string(forKey: "FKTestBackupVia") ?? "the test stand-in"
-            switch d.string(forKey: "FKTestBackupCreateResult") ?? "ok" {
+            switch answer {
             case "cancel": throw FileKeyError("cancelled", "Cancelled (test hook)")
             case "fail": throw FileKeyError("failed", "The test stand-in failed")
             case "no-prf": made = CreatedPasskey(credentialID: id, name: name, via: via, prf: false)
@@ -3585,6 +3586,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         tag = "passkey"
         #endif
         if made.via == "security key" { savedOnSecurityKey.insert(made.credentialID) }
+        // Every backup key FileKey saves is remembered, also one saved just as its setup was stopped, so it's never
+        // backed up as the main passkey; never the main passkey's own credential, should a password manager answer with
+        // it.
+        if made.credentialID != main { rememberBackupKey(made.credentialID) }
         event("backup-saved-key via=\(tag) prf=\(made.prf ? "yes" : "no") key-at-save=\(made.first == nil ? "no" : "yes")")
         say("Set Up a Backup Key: saved “\(name)”, via \(made.via).")
         // Stopped, or out of time, while the sheet was open: drop it.

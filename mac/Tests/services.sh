@@ -2617,6 +2617,31 @@ left=$(logs_have "Set Up a Backup Key didn't use “FileKey Backup · ")
 check '[ $held = 0 ] && [ $stopped = 0 ] && [ -z "$(ls -A "$W/bk/out6")" ] && [ "$(events "backup-left")" = $((lf + 1)) ] && [ "$left" = yes ] && all_freed' \
   "Stop while the backup key's save sheet waits closes the window and saves nothing, and the Logs say a backup key may be left in the password manager" \
   "held=$held stopped=$stopped left=$left"
+# Stopped just as it's saved (the stand-in answers after the stop, as a security key can): it's there, and it's a backup
+# key, whatever became of its setup.
+LATEKEY=$(printf '88%.0s' {1..32}); LATEID=$(printf '%s' "$LATEKEY" | xxd -r -p | shasum -a 256 | cut -c1-32)
+defaults write "$BID" FKTestBackupPRFHex "$LATEKEY"
+defaults write "$BID" FKTestBackupCreateResult late
+defaults write "$BID" FKTestBackupFolder "$W/bk/out6"
+defaults write "$BID" FKTestKeyHold -bool true
+i=$(bshows intro); m=$(bshows main); sv=$(bshows save); made=$(events "backup-saved-key via=test-hook")
+post_with menu-pick "Set Up a Backup Key…" "test-menu-pick found="
+wait_for '[ "$(bshows intro)" -gt $i ]' 5
+bpress Continue
+wait_for '[ "$(bshows main)" -gt $m ]' 5
+post_and_wait key-release "test-key-released"
+wait_for '[ "$(bshows save)" -gt $sv ]' 5; held=$?
+post_with menu-pick "Stop" "test-menu-pick found="
+wait_for '[ "$(latest "backup-window closed by=")" = stop ]' 3; stopped=$?
+post_and_wait key-release "test-key-released"
+wait_for '[ "$(events "backup-saved-key via=test-hook")" -gt $made ]' 5; saved=$?
+defaults delete "$BID" FKTestKeyHold; defaults delete "$BID" FKTestBackupCreateResult
+defaults write "$BID" FKTestBackupPRFHex "$BACKUPKEY"
+defaults write "$BID" FKTestBackupFolder "$W/bk/out"
+wait_for 'all_freed' 3
+check '[ $held = 0 ] && [ $stopped = 0 ] && [ $saved = 0 ] && [ -z "$(ls -A "$W/bk/out6")" ] && [[ "$(defaults read "$BID" FKBackupKeyIDs 2> /dev/null)" == *"$LATEID"* ]] && all_freed' \
+  "...and one saved just as it's stopped is remembered as a backup key, so it's never taken as the passkey to back up" \
+  "held=$held stopped=$stopped saved=$saved"
 brefused folder-refused FKTestNoClone 1 "Choose Another Folder…"; r=$?
 check '[ $r = 0 ] && [ "$BKTOUCHES" = 0 ]' \
   "a folder on a disk where FileKey can't write with no name and name it without risk of replacing a file is refused before any passkey is asked for" "$BKSEEN touches=$BKTOUCHES"
