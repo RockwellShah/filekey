@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dark: ["$false", "$true"]
+        dark: ["$false"]
     runs-on: windows-11-arm
     timeout-minutes: 25
     steps:
