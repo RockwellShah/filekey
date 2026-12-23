@@ -12,6 +12,10 @@ public static class Display {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsW(string device, int which, ref Mode mode);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsW(ref Mode mode, int flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SystemParametersInfoW(int what, int a, string b, int how);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, IntPtr w, string l, uint how, uint wait, out IntPtr result);
+    /// Tells every program that light or dark was changed.
+    public static void TellColors() { SendMessageTimeoutW((IntPtr) 0xFFFF, 0x1A, IntPtr.Zero, "ImmersiveColorSet", 2, 3000, out _); }
     [DllImport("user32.dll")] static extern bool SystemParametersInfoW(int what, int a, IntPtr b, int how);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr how);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);

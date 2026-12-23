@@ -67,9 +67,8 @@ if ($Dark) {
     foreach ($what in "AppsUseLightTheme", "SystemUsesLightTheme") {
         New-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" $what -Value 0 -PropertyType DWord -Force | Out-Null
     }
-    Stop-Process -Name explorer -Force
-    Start-Sleep 6
-    if (-not (Get-Process explorer -ErrorAction Ignore)) { Start-Process explorer; Start-Sleep 5 }
+    [Display]::TellColors()
+    Start-Sleep 3
 }
 $shades = if ($Dark) { @(38, 52, 78), @(13, 19, 32) } else { @(224, 235, 248), @(158, 187, 224) }
 Say "size: $([Display]::Set(1920, 1080)), scale: $([Display]::Scale($Steps)), icons: $([Display]::ToggleIcons())"
