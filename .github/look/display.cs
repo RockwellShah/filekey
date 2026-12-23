@@ -16,6 +16,20 @@ public static class Display {
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr how);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(int what, int x, int y, int more, IntPtr extra);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int what, out int value, int size);
+    public static bool Shows(IntPtr window) {
+        int hidden = 0;
+        DwmGetWindowAttribute(window, 14, out hidden, 4); // DWMWA_CLOAKED
+        return IsWindowVisible(window) && hidden == 0;
+    }
+    public static void Press(double x, double y, bool right) {
+        SetCursorPos((int)x - 6, (int)y - 2); System.Threading.Thread.Sleep(150);
+        SetCursorPos((int)x, (int)y); System.Threading.Thread.Sleep(300);
+        mouse_event(right ? 8 : 2, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(60);
+        mouse_event(right ? 16 : 4, 0, 0, 0, IntPtr.Zero);
+    }
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, int how);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr of, IntPtr after, string kind, string title);
     [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr a, IntPtr b);
@@ -24,6 +38,24 @@ public static class Display {
         EnumDisplaySettingsW(null, -1, ref mode);
         mode.width = width; mode.height = height; mode.fields = 0x80000 | 0x100000;
         return ChangeDisplaySettingsW(ref mode, 0);
+    }
+    [StructLayout(LayoutKind.Sequential)] struct Message { public IntPtr window; public int what; public IntPtr a, b; public int time, x, y, more; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr CreateWindowExW(int more, string kind, string title, uint style, int x, int y, int width, int height, IntPtr of, IntPtr menu, IntPtr program, IntPtr extra);
+    [DllImport("user32.dll")] static extern int GetMessageW(out Message message, IntPtr window, int from, int to);
+    [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref Message message);
+    // A window behind all others, with a picture: Windows writes its version over the wallpaper.
+    public static void Backdrop(IntPtr bitmap, int width, int height) {
+        var thread = new System.Threading.Thread(() => {
+            RealPixels();
+            var window = CreateWindowExW(0x08000080, "STATIC", null, 0x9000004E, 0, 0, width, height, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            SendMessageW(window, 0x172, IntPtr.Zero, bitmap); // STM_SETIMAGE
+            SetWindowPos(window, (IntPtr)1, 0, 0, width, height, 0x10); // HWND_BOTTOM
+            Message message;
+            while (GetMessageW(out message, IntPtr.Zero, 0, 0) > 0) DispatchMessageW(ref message);
+        });
+        thread.IsBackground = true;
+        thread.Start();
     }
     public static bool Scale(int steps) { return SystemParametersInfoW(0x9F, steps, IntPtr.Zero, 1); }
     public static bool Wallpaper(string path) { return SystemParametersInfoW(20, 0, path, 3); }

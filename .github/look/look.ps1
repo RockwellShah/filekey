@@ -8,7 +8,24 @@ $tests = "$PSScriptRoot/../../desktop/tests"
 . "$PSScriptRoot/../../desktop/windows/sdk.ps1"
 Add-Type -AssemblyName System.Drawing
 function Say([string] $What) { Write-Host "=== $(Get-Date -Format HH:mm:ss) $What" }
+function Clear-Others {
+    foreach ($one in [AutomationElement]::RootElement.FindAll("Children", [Condition]::TrueCondition)) {
+        $handle = [IntPtr] $one.Current.NativeWindowHandle
+        $of = (Get-Process -Id $one.Current.ProcessId -ErrorAction Ignore).Name
+        if ($of -in "explorer", "FileKey", "CredentialUIBroker" -or -not $one.Current.Name -or -not [Display]::Shows($handle)) { continue }
+        Say "hides `"$($one.Current.Name)`" of $of"
+        [void] [Display]::ShowWindow($handle, 0)
+    }
+}
+function Paste([string] $Text) {
+    Start-Sleep 1
+    Set-Clipboard $Text
+    [System.Windows.Forms.SendKeys]::SendWait("^v")
+    Start-Sleep 1
+}
 function Photo([string] $Name) {
+    Clear-Others
+    Start-Sleep -Milliseconds 300
     [Display]::RealPixels()
     $picture = [Drawing.Bitmap]::new(1920, 1080)
     [Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
@@ -41,8 +58,10 @@ $brush = [Drawing.Drawing2D.LinearGradientBrush]::new([Drawing.Rectangle]::new(0
 [Drawing.Graphics]::FromImage($paper).FillRectangle($brush, 0, 0, 1920, 1080)
 $paper.Save("$notes\paper.png")
 Say "wallpaper: $([Display]::Wallpaper("$notes\paper.png"))"
+$behind = $paper.Clone([Drawing.Rectangle]::new(0, 0, 1920, 1008), $paper.PixelFormat)
+[Display]::Backdrop($behind.GetHbitmap(), 1920, 1008)
 $mine = "HKCU:\Software\Microsoft\Windows\CurrentVersion"
-foreach ($what in @("Search", "SearchboxTaskbarMode", 0), @("Explorer\Advanced", "ShowTaskViewButton", 0), @("Explorer\Advanced", "TaskbarDa", 0), @("Explorer\Advanced", "ShowCopilotButton", 0), @("Explorer\Advanced", "HideFileExt", 0)) {
+foreach ($what in @("Search", "SearchboxTaskbarMode", 0), @("Explorer\Advanced", "ShowTaskViewButton", 0), @("Explorer\Advanced", "TaskbarDa", 0), @("Explorer\Advanced", "ShowCopilotButton", 0)) {
     try { New-ItemProperty "$mine\$($what[0])" $what[1] -Value $what[2] -PropertyType DWord -Force -ErrorAction Stop | Out-Null } catch { Say "$($what[1]): $_" }
 }
 Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Name -notin "explorer", "TextInputHost" } | ForEach-Object { [void] [Display]::ShowWindow($_.MainWindowHandle, 0) }
@@ -71,7 +90,7 @@ $random = [Random]::new(7)
 function Fill([string] $Name, [int] $Bytes) { $some = [byte[]]::new($Bytes); $random.NextBytes($some); [IO.File]::WriteAllBytes("$folder\$Name", $some) }
 Fill "Bank statement.pdf" 412873
 Fill "Insurance policy.pdf" 1834211
-Fill "Passport scan.jpg" 2914377
+Fill "Passport scan.pdf" 2914377
 Fill "Tax return 2026.pdf" 1287340
 Fill "Tax return 2025.pdf" 1194822
 [void] (New-Item -ItemType Directory "$folder\Medical records")
@@ -89,15 +108,28 @@ Photo "welcome"
 Quit
 Set-Used $settings
 Open-Folder
-$explorer.Document.CurrentViewMode = 4
-$explorer.Left = 90; $explorer.Top = 60; $explorer.Width = 1130; $explorer.Height = 620
+$explorer.Left = 90; $explorer.Top = 60; $explorer.Width = 1130; $explorer.Height = 780
+$explorer.Document.CurrentViewMode = 1
+$explorer.Document.IconSize = 96
 Start-Sleep 2
+[void] [Display]::SetCursorPos(1700, 40)
 Photo "explorer"
 
 Say "menu"
-Open-Menu "Tax return 2026.pdf"
+$named = [PropertyCondition]::new([AutomationElement]::NameProperty, "Tax return 2026.pdf")
+$short = [PropertyCondition]::new([AutomationElement]::NameProperty, "Tax return 2026")
+$window = [AutomationElement]::FromHandle($explorer.HWND)
+$file = Until "the file" { $window.FindFirst("Descendants", [OrCondition]::new($named, $short)) }
+Select-File "Tax return 2026.pdf"
+$at = $file.Current.BoundingRectangle
+Say "the file is at $at"
+[Display]::Press($at.X + $at.Width / 2, $at.Y + $at.Height / 2, $true)
 $item = Until "FileKey in the menu" { Get-MenuItem "Encrypt with FileKey" | Select-Object -First 1 }
+Start-Sleep 1
 $at = $item.Current.BoundingRectangle
+Say "the item is at $at"
+[void] [Display]::SetCursorPos($at.X + $at.Width / 2 - 5, $at.Y + $at.Height / 2)
+Start-Sleep -Milliseconds 300
 [void] [Display]::SetCursorPos($at.X + $at.Width / 2, $at.Y + $at.Height / 2)
 Start-Sleep 1
 Photo "menu"
@@ -105,13 +137,14 @@ Press-MenuItem $item
 [void] (Until "Windows' passkey window" { "$(Get-TextOf CredentialUIBroker)" -match "Passkey for filekey\.app" })
 Start-Sleep 2
 Photo "passkey"
+Get-TextOf CredentialUIBroker | Out-String | Write-Host
 Quit
 
 Say "home"
 explorer.exe $start
 Place "FileKey" 1230 90
 Start-Sleep 2
-[void] [Display]::SetCursorPos(1900, 500)
+[void] [Display]::SetCursorPos(1700, 40)
 Start-Sleep 1
 Photo "home"
 Press "Recovery"
@@ -119,15 +152,16 @@ Start-Sleep 1
 Photo "recovery"
 Press "Decrypt with Recovery Code…"
 [void] (Until "the file chooser" { "$(Get-TextOf FileKey)" -match "File name:" })
-Start-Sleep 1
-[System.Windows.Forms.SendKeys]::SendWait("$folder{ENTER}")
+Paste $folder
+[System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
 Start-Sleep 2
-[System.Windows.Forms.SendKeys]::SendWait('"Medical records.zip.filekey" "Tax return 2025.pdf.filekey" "Wedding video.mp4.filekey"{ENTER}')
+Paste '"Medical records.zip.filekey" "Tax return 2025.pdf.filekey" "Wedding video.mp4.filekey"'
+[System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
 [void] (Until "the window for the code" { "$(Get-TextOf FileKey)" -match "Enter your recovery code" })
 Start-Sleep 1
 Photo "code"
-[System.Windows.Forms.SendKeys]::SendWait($code)
-Start-Sleep 1
+Paste $code
+Photo "pasted"
 [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
 foreach ($n in 1..6) { Start-Sleep -Milliseconds 1500; Photo "progress$n" }
 foreach ($n in 1..60) { Start-Sleep 1; if (Test-Path "$folder\Wedding video.mp4") { break } }
