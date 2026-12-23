@@ -29,7 +29,7 @@ elif ! "$here/bin/filekey" --version; then
     fail "FileKey can't run on this system."
 fi
 
-# The one that's there goes first, so that nothing of it stays behind.
+# The one that's there goes first, so that nothing of it stays behind. As it quits, it also removes what a crash may have left.
 if [ -e "$list" ]; then
     "$to/bin/filekey" --quit >/dev/null 2>&1 || true
     installed="$(LC_ALL=C sort -r "$list")" # so a folder comes after what's in it, and this list is among it all
@@ -77,7 +77,11 @@ if [ "$remove" ]; then
     settings="${XDG_CONFIG_HOME:-$HOME/.config}"
     login="$settings/autostart/app.filekey.FileKey.desktop"
     if grep -qsF "\"$to/bin/filekey\"" "$login"; then rm "$login"; fi
-    rm -rf "$settings/filekey" "${XDG_STATE_HOME:-$HOME/.local/state}/filekey"
+    rm -rf "$settings/filekey"
+    # Its record of what it was writing has something in it only when that's on a disk that isn't connected now. FileKey removes it from
+    # there once it's installed again.
+    record="${XDG_STATE_HOME:-$HOME/.local/state}/filekey"
+    rmdir "$record/scratch" "$record" 2>/dev/null || true
     echo "FileKey is removed."
 else
     echo "FileKey is installed. Open it from your apps, or with $to/bin/filekey"

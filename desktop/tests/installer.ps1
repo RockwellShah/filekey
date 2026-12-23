@@ -25,6 +25,19 @@ function Use-StandIn([scriptblock] $Work) {
     try { & $Work } finally { Move-Item "$notes\FileKey.exe" $program -Force }
 }
 
+# What a crash leaves behind: a folder that was being decrypted, and FileKey's record of it, as core/src/files/ledger.rs writes that.
+function New-Leftover {
+    $left = (New-Item -ItemType Directory "$env:USERPROFILE\Documents\~filekey-00000000-0000-4000-8000-000000000000.tmp").FullName
+    [void] (New-Item -ItemType Directory "$left\folder")
+    Set-Content "$left\folder\secret.txt" "a secret"
+    $number = [bigint]::Parse("0" + ("$(fsutil file queryFileID $left)" -replace ".*0x").Trim(), [Globalization.NumberStyles]::HexNumber)
+    $disk = (Get-Volume -FilePath $left).UniqueId.Split("\")[3].ToLower()
+    $hex = [Text.Encoding]::UTF8.GetBytes($disk), [Text.Encoding]::Unicode.GetBytes($left) | ForEach-Object { [Convert]::ToHexString($_).ToLower() }
+    $record = (New-Item -ItemType Directory "$settings\Scratch" -Force).FullName
+    [IO.File]::WriteAllText("$record\$("1".PadLeft(32, "0"))", "1 folder $number $($hex -join " ")`n")
+    $left
+}
+
 # Installing it
 Start-Process $Installer
 Check "it installs, and then FileKey opens" (Until "FileKey's window" { Get-WindowOf FileKey } 90)
@@ -60,7 +73,8 @@ Quit
 foreach ($name in "a", "b") { Invoke-Item "$folder\$name.txt.filekey" }
 Test-Decrypt "encrypted files open with it, all at once"
 
-# Updating it while it runs, and while Explorer has its library
+# Updating it while it runs, and while Explorer has its library. Something of another program's is in its folder too.
+Set-Content "$there\settings.old" "of another program's"
 $library = "$there\filekey_explorer.dll"
 $used = [Library]::LoadLibraryW($library)
 $first = (Get-Process FileKey).Id
@@ -76,13 +90,16 @@ Check "it updates while it doesn't run" ((Silently $Installer) -eq 0)
 Start-Sleep 2
 Check "and doesn't start then" (-not (Get-Process FileKey -ErrorAction Ignore))
 # Explorer has had the library since it was used from there, which can go only once Explorer lets go of it.
-Check "nothing old is left but that" (@(Get-ChildItem "$there\*.old").Count -le 1)
+Check "nothing old is left but that" (@(Get-ChildItem "$there\filekey_explorer.*.old").Count -le 1)
+Check "what isn't FileKey's is left alone" (Test-Path "$there\settings.old")
+Remove-Item "$there\settings.old"
 Use-StandIn { Test-OlderMenu $cases[0] }
 
 # Removing it, while it runs
 New-ItemProperty "$windows\Run" "FileKey" -Value "`"$program`" --at-login" -Force | Out-Null
 Start-Process $program "--at-login"
 Start-Sleep 3
+$left = New-Leftover
 Check "it's removed" ((Silently "$there\Uninstall.exe") -eq 0)
 $all = @(
     $there
@@ -100,9 +117,10 @@ foreach ($what in $all) {
     Check "$what is gone" (-not (Test-Path $what))
     Get-ChildItem $what -Recurse -ErrorAction Ignore | Out-String | Write-Host
 }
+Check "so is what a crash had left behind" (-not (Test-Path $left))
 Check "it no longer opens at login" ($null -eq (Get-Item "$windows\Run").GetValue("FileKey"))
 Check "it no longer runs" (-not (Get-Process FileKey -ErrorAction Ignore))
 Test-NoMenu
-Check "the person's files are still there" ((Get-ChildItem $folder).Count -eq 5)
+Check "the person's files are still there" ((Get-ChildItem $folder).Count -eq 6)
 
 End-Test

@@ -79,7 +79,7 @@ function Test-Decrypt([string] $What) {
 # What FileKey is started with shows nowhere. So something else takes its place meanwhile, which writes that down: an option, if there's
 # one, and files. Explorer's menus hand all of it over as the program's input. A command line has no room for a large selection.
 $folder = (New-Item -ItemType Directory "$env:USERPROFILE\Documents\Things of mine").FullName
-[void] (New-Item -ItemType Directory "$folder\Photos")
+foreach ($name in "Photos", "Old.filekey") { [void] (New-Item -ItemType Directory "$folder\$name") }
 foreach ($name in "report.txt", "Übung 100% & more.txt", "a.txt.filekey", "b.txt.filekey") { Set-Content "$folder\$name" "Hello" }
 $notes = (New-Item -ItemType Directory "$env:TEMP\FileKey notes").FullName
 Set-Content "$notes\stand-in.cs" @"
@@ -185,6 +185,7 @@ function Open-Menu([string[]] $Names, [switch] $Older) {
 $cases = @(
     @{ names = , "report.txt"; item = "Encrypt with FileKey"; option = "--encrypt" }
     @{ names = , "Photos"; item = "Encrypt with FileKey"; option = "--encrypt" }
+    @{ names = , "Old.filekey"; item = "Encrypt with FileKey"; option = "--encrypt" }
     @{ names = "report.txt", "Übung 100% & more.txt", "Photos"; item = "Encrypt with FileKey"; option = "--encrypt" }
     @{ names = "a.txt.filekey", "b.txt.filekey"; item = "Decrypt with FileKey"; option = "--decrypt" }
     @{ names = "report.txt", "a.txt.filekey"; item = "Encrypt with FileKey"; option = "--encrypt" })

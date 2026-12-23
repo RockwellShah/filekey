@@ -22,10 +22,10 @@ mod menu {
     use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     use windows::Win32::UI::Shell::Common::ITEMIDLIST;
     use windows::Win32::UI::Shell::{
-        ECS_ENABLED, IExecuteCommand, IExplorerCommand, IObjectWithSelection, IShellItemArray, SHCreateShellItemArrayFromIDLists,
-        SHParseDisplayName,
+        ECS_ENABLED, ECS_HIDDEN, IExecuteCommand, IExplorerCommand, IObjectWithSelection, IShellItemArray,
+        SHCreateShellItemArrayFromIDLists, SHParseDisplayName,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_CLOSE};
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetDlgItemTextW, PostMessageW, WM_CLOSE};
     use windows::core::{GUID, HRESULT, HSTRING, IUnknown, Interface, PWSTR, Result, s, w};
 
     /// The one that FileKey's package has, and the two that the installer registers.
@@ -48,11 +48,12 @@ mod menu {
         });
         // SAFETY: It's this thread's first use of COM.
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.unwrap();
-        let scenarios: [(&str, fn()); 5] = [
+        let scenarios: [(&str, fn()); 6] = [
             ("the_item_says_what_it_would_do", the_item_says_what_it_would_do),
             ("filekey_gets_the_whole_selection", filekey_gets_the_whole_selection),
             ("a_large_selection_arrives_too", a_large_selection_arrives_too),
             ("a_missing_filekey_is_reported", a_missing_filekey_is_reported),
+            ("what_isnt_on_a_disk_is_left_alone", what_isnt_on_a_disk_is_left_alone),
             ("explorer_can_let_go_of_it", explorer_can_let_go_of_it),
         ];
         for (name, scenario) in scenarios {
@@ -203,8 +204,10 @@ mod menu {
     fn the_item_says_what_it_would_do() {
         let there = Installed::new();
         let [text, umlaut, locked, loud] = ["a.txt", "Übung 100%.txt", "a.txt.filekey", "B.FILEKEY"].map(|name| there.file(name));
-        let folder = there.files.path().join("Folder");
-        fs::create_dir(&folder).unwrap();
+        let [folder, odd] = ["Folder", "Old.filekey"].map(|name| there.files.path().join(name));
+        for folder in [&folder, &odd] {
+            fs::create_dir(folder).unwrap();
+        }
         let item: IExplorerCommand = there.make(&ITEM);
         for (selected, title) in [
             (vec![text.clone()], "Encrypt with FileKey"),
@@ -212,6 +215,8 @@ mod menu {
             (vec![umlaut, folder, text.clone()], "Encrypt with FileKey"),
             (vec![locked.clone()], "Decrypt with FileKey"),
             (vec![locked.clone(), loud.clone()], "Decrypt with FileKey"),
+            (vec![odd.clone()], "Encrypt with FileKey"),
+            (vec![locked.clone(), odd], "Encrypt with FileKey"),
             (vec![locked, text, loud], "Encrypt with FileKey"),
         ] {
             let selection = select(&selected);
@@ -258,25 +263,47 @@ mod menu {
         assert!(paths.len() == 2_000 && length > 200_000, "{} files, {length}", paths.len());
     }
 
+    /// Choose something that can't be done, and give what the message says that comes then.
+    fn refused(there: &Installed, class: &GUID, selection: &IShellItemArray) -> String {
+        // Someone reads it, and closes it.
+        let reader = thread::spawn(|| {
+            for _ in 0..1_000 {
+                thread::sleep(Duration::from_millis(20));
+                let mut words = [0; 200];
+                // SAFETY: It reads a message and closes it, if there's one.
+                unsafe {
+                    let Ok(message) = FindWindowW(w!("#32770"), w!("FileKey")) else { continue };
+                    // 0xFFFF is the text in it.
+                    let len = GetDlgItemTextW(message, 0xFFFF, &mut words) as usize;
+                    if len > 0 {
+                        PostMessageW(Some(message), WM_CLOSE, WPARAM(0), LPARAM(0)).unwrap();
+                        return String::from_utf16(&words[..len]).unwrap();
+                    }
+                }
+            }
+            "there was no message".into()
+        });
+        assert!(there.choose(class, selection).is_err());
+        reader.join().unwrap()
+    }
+
     fn a_missing_filekey_is_reported() {
         let there = Installed::new();
         fs::remove_file(there.program.path().join("FileKey.exe")).unwrap();
-        // Someone reads what it says, and closes it.
-        let reader = thread::spawn(|| {
-            for _ in 0..1_000 {
-                // SAFETY: It closes a message, if there's one.
-                unsafe {
-                    if let Ok(message) = FindWindowW(w!("#32770"), w!("FileKey")) {
-                        PostMessageW(Some(message), WM_CLOSE, WPARAM(0), LPARAM(0)).unwrap();
-                        return true;
-                    }
-                }
-                thread::sleep(Duration::from_millis(20));
-            }
-            false
-        });
-        assert!(there.choose(&ENCRYPT, &select(&[there.file("a.txt")])).is_err());
-        assert!(reader.join().unwrap(), "there was no message");
+        let said = refused(&there, &ENCRYPT, &select(&[there.file("a.txt")]));
+        assert_eq!(said, "FileKey couldn't start. Install it again from filekey.app.");
+    }
+
+    fn what_isnt_on_a_disk_is_left_alone() {
+        let there = Installed::new();
+        // That's how Windows calls This PC. It's in no folder, and neither is what Explorer shows of a phone or of a zip.
+        let selection = select(&["::{20D04FE0-3AEA-1069-A2D8-08002B30309D}".into()]);
+        let item: IExplorerCommand = there.make(&ITEM);
+        // SAFETY: The selection is there throughout.
+        assert_eq!(unsafe { item.GetState(&selection, false) }.unwrap(), ECS_HIDDEN.0 as u32);
+        // The older menu can still have it, if it's selected along with something else.
+        let said = refused(&there, &ENCRYPT, &selection);
+        assert_eq!(said, "FileKey can't reach this where it is. Copy it to a folder on this computer first.");
     }
 
     fn explorer_can_let_go_of_it() {

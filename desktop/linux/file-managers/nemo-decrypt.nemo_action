@@ -4,5 +4,5 @@ Comment=Decrypt with your passkey
 Exec=filekey --decrypt -- %F
 Icon-Name=app.filekey.FileKey
 Selection=notnone
-Extensions=filekey;
+Mimetypes=application/x-filekey;
 Dependencies=filekey;

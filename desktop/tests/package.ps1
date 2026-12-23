@@ -175,7 +175,7 @@ foreach ($what in $place, $program, "$env:LOCALAPPDATA\FileKey") {
 }
 Check "its files are nobody's" ($shell.NameSpace($folder).ParseName("a.txt.filekey").Type -ne "FileKey encrypted file")
 Test-NoMenu
-Check "the person's files are still there" ((Get-ChildItem $folder).Count -eq 5)
+Check "the person's files are still there" ((Get-ChildItem $folder).Count -eq 6)
 
 # What Microsoft tests in every package before it's in the Store, where the SDK has it: not on computers with ARM.
 $kit = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"

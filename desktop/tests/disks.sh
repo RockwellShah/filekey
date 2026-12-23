@@ -12,16 +12,17 @@ sudo apt-get install -yqq dosfstools exfatprogs ntfs-3g samba cifs-utils nfs-ker
 sudo apt-get install -yqq "linux-modules-extra-$(uname -r)" >/dev/null 2>&1 || true
 
 owned="uid=${me%:*},gid=${me#*:}"
-image() { # name, command that makes the disk, options
-  local name=$1 make=$2 options=$3
-  truncate -s 800M "$work/$name.img"
-  $make "$work/$name.img" >/dev/null
-  mkdir "$work/$name"
-  sudo mount -t "$name" -o "loop,$options" "$work/$name.img" "$work/$name"
+declare -A connect
+image() { # name, command that makes the disk
+  truncate -s 800M "$work/$1.img"
+  $2 "$work/$1.img" >/dev/null
+  mkdir "$work/$1"
+  connect[$1]="sudo mount -t $1 -o loop,$owned $work/$1.img $work/$1"
+  ${connect[$1]}
 }
-image vfat "mkfs.vfat -F 32" "$owned"
-image exfat "mkfs.exfat" "$owned"
-image ntfs3 "mkfs.ntfs -Q -F" "$owned"
+image vfat "mkfs.vfat -F 32"
+image exfat "mkfs.exfat"
+image ntfs3 "mkfs.ntfs -Q -F"
 
 mkdir "$work/shared" "$work/cifs" "$work/cifs-unix" "$work/nfs"
 sudo tee /etc/samba/smb.conf >/dev/null <<CONF
@@ -41,12 +42,23 @@ sudo systemctl restart nfs-server
 sudo mount -t nfs 127.0.0.1:"$work/shared" "$work/nfs"
 
 failed=()
+try() { # what it's about, the test if it isn't all of them
+  cargo test -p filekey-core --lib --locked "${@:2}" || failed+=("$1")
+}
 for name in vfat exfat ntfs3 cifs nfs; do
   echo "::group::$name"
   mount | grep " $work/$name "
   mkdir -p "$work/$name/tests"
-  FILEKEY_TEST_DIR="$work/$name/tests" cargo test -p filekey-core --lib --locked || failed+=("$name")
+  export FILEKEY_TEST_DIR="$work/$name/tests"
+  try "$name"
+  if [ "${connect[$name]:-}" ]; then
+    # Pulled out after a crash, and connected again.
+    export FILEKEY_TEST_RECONNECT="sudo umount $work/$name && ${connect[$name]}"
+    try "$name once it's connected again" a_leftover_goes_once_its_disk_is_connected_again -- --ignored
+  fi
   echo "left behind: $(ls -A "$work/$name/tests")"
   echo "::endgroup::"
 done
-[ ${#failed[@]} = 0 ] || { echo "::error::failed on ${failed[*]}"; exit 1; }
+unset FILEKEY_TEST_DIR
+FILEKEY_TEST_MOUNTS="$work" try "all of them in one folder" a_disk_in_a_folder_is_asked_itself
+[ ${#failed[@]} = 0 ] || { printf '::error::failed on %s\n' "${failed[@]}"; exit 1; }

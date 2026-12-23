@@ -20,15 +20,16 @@ use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW, GetModuleHandleExW,
 };
 use windows::Win32::System::Pipes::CreatePipe;
+use windows::Win32::System::SystemServices::{SFGAO_FILESYSTEM, SFGAO_FOLDER};
 use windows::Win32::System::Threading::{
     CREATE_DEFAULT_ERROR_MODE, CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
     InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION,
     STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW, UpdateProcThreadAttribute,
 };
 use windows::Win32::UI::Shell::{
-    ECF_DEFAULT, ECS_ENABLED, IEnumExplorerCommand, IExecuteCommand, IExecuteCommand_Impl, IExplorerCommand, IExplorerCommand_Impl,
-    IObjectWithSelection, IObjectWithSelection_Impl, IShellItem, IShellItemArray, SHStrDupW, SIGDN, SIGDN_FILESYSPATH,
-    SIGDN_PARENTRELATIVEPARSING,
+    ECF_DEFAULT, ECS_ENABLED, ECS_HIDDEN, IEnumExplorerCommand, IExecuteCommand, IExecuteCommand_Impl, IExplorerCommand,
+    IExplorerCommand_Impl, IObjectWithSelection, IObjectWithSelection_Impl, IShellItem, IShellItemArray, SHStrDupW, SIATTRIBFLAGS_AND,
+    SIGDN, SIGDN_FILESYSPATH, SIGDN_PARENTRELATIVEPARSING,
 };
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_SETFOREGROUND, MessageBoxW};
 use windows::core::{BOOL, Error, GUID, HRESULT, HSTRING, IUnknown, Interface, PCWSTR, PWSTR, Ref, Result, implement, w};
@@ -43,8 +44,11 @@ impl What {
     /// Nothing but encrypted files is decrypted, and any other selection encrypted.
     fn fits(items: &IShellItemArray) -> Result<Self> {
         for item in all(items)? {
-            let name = text(&item?, SIGDN_PARENTRELATIVEPARSING)?.to_string_lossy().to_lowercase();
-            if !name.ends_with(".filekey") {
+            let item = item?;
+            let name = text(&item, SIGDN_PARENTRELATIVEPARSING)?.to_string_lossy().to_lowercase();
+            // A folder can be called that too.
+            // SAFETY: It only asks about the item.
+            if !name.ends_with(".filekey") || unsafe { item.GetAttributes(SFGAO_FOLDER) }?.contains(SFGAO_FOLDER) {
                 return Ok(Self::Encrypt);
             }
         }
@@ -123,6 +127,12 @@ fn text(item: &IShellItem, form: SIGDN) -> Result<OsString> {
         CoTaskMemFree(Some(made.0.cast()));
         Ok(text)
     }
+}
+
+/// Whether all of it is on disks. What Explorer shows of a phone isn't, and neither is what it shows of a zip.
+fn is_on_disks(items: &IShellItemArray) -> Result<bool> {
+    // SAFETY: It only asks about the selection.
+    Ok(unsafe { items.GetAttributes(SIATTRIBFLAGS_AND, SFGAO_FILESYSTEM) }?.contains(SFGAO_FILESYSTEM))
 }
 
 /// FileKey.exe, in the folder that this library was loaded from.
@@ -215,17 +225,17 @@ fn start(errand: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Do what was chosen, or say that it can't be done.
+/// Do what was chosen, or say why it can't be done.
 fn run(errand: impl FnOnce() -> Result<Vec<u8>>) -> Result<()> {
-    let started = guard(|| start(&errand()?));
-    if started.is_err() {
-        // SAFETY: The words are part of the library.
-        unsafe {
-            let words = w!("FileKey couldn't start. Install it again from filekey.app.");
-            MessageBoxW(None, words, w!("FileKey"), MB_ICONERROR | MB_SETFOREGROUND)
-        };
-    }
-    started
+    let (words, why) = match guard(errand).map(|errand| guard(|| start(&errand))) {
+        Ok(Ok(())) => return Ok(()),
+        Ok(Err(why)) => (w!("FileKey couldn't start. Install it again from filekey.app."), why),
+        // Something has no path.
+        Err(why) => (w!("FileKey can't reach this where it is. Copy it to a folder on this computer first."), why),
+    };
+    // SAFETY: The words are part of the library.
+    unsafe { MessageBoxW(None, words, w!("FileKey"), MB_ICONERROR | MB_SETFOREGROUND) };
+    Err(why)
 }
 
 /// FileKey's one item in Windows 11's own menu, which has room only for apps that come as packages. It asks the item everything, and
@@ -259,8 +269,9 @@ impl IExplorerCommand_Impl for Item_Impl {
         Err(E_NOTIMPL.into())
     }
 
-    fn GetState(&self, _: Ref<IShellItemArray>, _: BOOL) -> Result<u32> {
-        Ok(ECS_ENABLED.0 as u32)
+    fn GetState(&self, items: Ref<IShellItemArray>, _: BOOL) -> Result<u32> {
+        let is_for_it = guard(|| is_on_disks(items.ok()?)).unwrap_or(true);
+        Ok(if is_for_it { ECS_ENABLED } else { ECS_HIDDEN }.0 as u32)
     }
 
     fn Invoke(&self, items: Ref<IShellItemArray>, _: Ref<IBindCtx>) -> Result<()> {

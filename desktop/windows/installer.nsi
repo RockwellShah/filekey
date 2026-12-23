@@ -118,8 +118,9 @@ Function ${UN}Quit
   FindWindow $0 "app.filekey.FileKey"
   ${If} $0 <> 0
     StrCpy $WasRunning "yes"
-    ExecWait '"$INSTDIR\FileKey.exe" --quit'
   ${EndIf}
+  ; Also when it doesn't run, since this removes what a crash may have left behind. Nothing else would, once FileKey is gone.
+  ExecWait '"$INSTDIR\FileKey.exe" --quit'
   again:
   ${For} $1 1 100
     ClearErrors
@@ -137,17 +138,21 @@ FunctionEnd
 ; Explorer holds on to the library that it has loaded, so that can't be replaced or removed. But it can move out of the way, and what
 ; was moved before goes now, if Explorer has let go of it. If FileKey itself goes, the rest ends up with Windows' temporary files.
 Function ${UN}RemoveLibrary
-  Delete "$INSTDIR\*.old"
+  Delete "$INSTDIR\filekey_explorer.*.old"
   Delete "$INSTDIR\filekey_explorer.dll"
   ${If} ${FileExists} "$INSTDIR\filekey_explorer.dll"
-    GetTempFileName $0 "$INSTDIR"
-    Delete "$0"
-    Rename "$INSTDIR\filekey_explorer.dll" "$0.old"
+    StrCpy $1 1
+    ${While} ${FileExists} "$INSTDIR\filekey_explorer.$1.old"
+      IntOp $1 $1 + 1
+    ${EndWhile}
+    Rename "$INSTDIR\filekey_explorer.dll" "$INSTDIR\filekey_explorer.$1.old"
   ${EndIf}
 !if "${UN}" != ""
-  FindFirst $0 $1 "$INSTDIR\*.old"
+  FindFirst $0 $1 "$INSTDIR\filekey_explorer.*.old"
   ${While} $1 != ""
-    Rename "$INSTDIR\$1" "$TEMP\$1"
+    GetTempFileName $2
+    Delete "$2"
+    Rename "$INSTDIR\$1" "$2"
     FindNext $0 $1
   ${EndWhile}
   FindClose $0
@@ -185,8 +190,9 @@ Section
   WriteRegStr HKCU "${APP_PATH}" "" "$INSTDIR\FileKey.exe"
 
   ; These are in the older menu, which "Show more options" opens. Windows 11's own menu has room only for apps that come as packages.
-  !insertmacro ADD_ITEM "Encrypt" "${ENCRYPT}" 'NOT System.FileName:"*.filekey"'
-  !insertmacro ADD_ITEM "Decrypt" "${DECRYPT}" 'System.FileName:"*.filekey"'
+  ; A folder's type is "Directory", whatever it's called.
+  !insertmacro ADD_ITEM "Encrypt" "${ENCRYPT}" 'NOT System.ItemType:=".filekey"'
+  !insertmacro ADD_ITEM "Decrypt" "${DECRYPT}" 'System.ItemType:=".filekey"'
 
   WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "FileKey"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "${VERSION}"
@@ -228,9 +234,10 @@ Section "Uninstall"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\FileKey.lnk"
-  ; Its settings, and its record of what it was writing.
+  ; Its settings, and the folder for its record of what it's writing. If that has something in it, it's about a disk that isn't connected
+  ; now, and FileKey removes what's on that once it's installed again.
   Delete "$LOCALAPPDATA\FileKey\settings.json"
-  RMDir /r "$LOCALAPPDATA\FileKey\Scratch"
+  RMDir "$LOCALAPPDATA\FileKey\Scratch"
   RMDir "$LOCALAPPDATA\FileKey"
 
   ReadRegStr $0 HKCU "${CLASSES}\.filekey" ""

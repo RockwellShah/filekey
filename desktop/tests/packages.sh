@@ -58,6 +58,18 @@ opens() {
     ' - "$1" || fail "$1 didn't open its window, or didn't quit."
 }
 
+# What a crash leaves behind: a folder that was being decrypted, and FileKey's record of it, as core/src/files/ledger.rs writes that.
+crash() {
+    as_someone bash -euc '
+        hex() { printf %s "$1" | od -An -v -tx1 | tr -d " \n"; }
+        left="$HOME/.filekey-scratch-00000000-0000-4000-8000-000000000000" record="$HOME/.local/state/filekey/scratch"
+        mkdir -p "$left/folder" "$record"
+        echo "a secret" >"$left/folder/secret.txt"
+        disk="$(findmnt -nro FSTYPE,SOURCE -T "$left")"
+        echo "1 folder $(stat -c %i "$left") $(hex "$disk") $(hex "$left")" >"$record/$(printf %032d 1)"
+    '
+}
+
 # What FileKey keeps for a person stays with them when an administrator removes it.
 forget() { rm -r $home/.config/filekey $home/.config/autostart/*FileKey* $home/.local/state/filekey; }
 
@@ -91,6 +103,7 @@ before="$(look $home /usr/local)"
 as_someone "$unpacked/install.sh"
 as_someone "$unpacked/install.sh"
 opens $home/.local/bin/filekey
+crash
 as_someone $home/.local/share/filekey/install.sh --remove
 "$unpacked/install.sh" /usr/local
 opens /usr/local/bin/filekey

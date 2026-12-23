@@ -76,6 +76,8 @@ The installer does without the Store, and is there for trying a build. It isn't 
 
 **On Linux** the packages are built on Ubuntu 22.04, so they run there and on anything newer. The `.deb` and the `.rpm` also bring FileKey into the menus of the file managers of GNOME, KDE, Cinnamon, MATE and LXQt, and under Send To in Xfce's. GNOME's and MATE's show it once the person has logged out and in. The `.tar.gz` has a script that installs FileKey for one person, or with `sudo` for everyone.
 
+**Removing it:** when FileKey is cut off while it decrypts, its next launch removes what it had written. The installer and the `.tar.gz`'s script have it do that before they remove it. Windows doesn't let a package from the Store do anything then.
+
 ### Releasing
 
 The version is in `Cargo.toml`. The build number is when the source was last changed, so it only goes up.
