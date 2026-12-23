@@ -159,6 +159,12 @@ fn listen<W: Shown>(window: &W, mut told: impl FnMut(&event::WindowEvent) + 'sta
                 system::keep_on_screen(its, size.height.saturating_sub(its.size().height) as i32);
                 system::keep_size(its, window.size(), PhysicalSize::new(size.width, size.height))
             }
+            WindowEvent::ScaleFactorChanged { .. } => {
+                // It has to be painted anew, all of it. On Wayland Slint would leave some of what was there before. For a picture it
+                // forgets what it has painted.
+                let _ = window.window().take_snapshot();
+                false
+            }
             _ => false,
         };
         if is_dealt_with { EventResult::PreventDefault } else { EventResult::Propagate }
