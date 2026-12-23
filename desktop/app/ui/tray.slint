@@ -27,7 +27,8 @@ export component Tray inherits SystemTrayIcon {
     callback pick(Pick);
     callback opened();
 
-    icon: root.waiting ? @image-url("icons/tray-waiting.png") : @image-url("icons/tray.png");
+    // The lock in FileKey's logo, or a fingerprint while the passkey is asked for.
+    icon: root.waiting ? @image-url("icons/tray-waiting.png") : @image-url("icons/tray.svg");
     tooltip: root.label;
     title: "FileKey";
     clicked => { root.opened(); }
