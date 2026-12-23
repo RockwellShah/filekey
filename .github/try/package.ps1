@@ -103,8 +103,8 @@ foreach ($name in "a", "b") { Invoke-Item "$folder\$name.txt.filekey" }
 Test-Decrypt "encrypted files open with it"
 Quit
 
-# Updating it while it runs
-& $program --at-login
+# Updating it while it runs. PowerShell would wait for what it starts there until that quits.
+Start-Process $program "--at-login"
 [void] (Until "FileKey" { Get-Process FileKey -ErrorAction Ignore })
 Test-Rest "with nothing open"
 Check "nothing opened" (-not (Get-WindowOf FileKey))
@@ -157,7 +157,7 @@ Open-Folder
 
 # Removing it while it runs
 Add-AppxPackage "$work\FileKey.msixbundle" -ForceUpdateFromAnyVersion
-& $program --at-login
+Start-Process $program "--at-login"
 [void] (Until "FileKey" { Get-Process FileKey -ErrorAction Ignore })
 Start-Sleep 3
 Find-Package | Remove-AppxPackage
