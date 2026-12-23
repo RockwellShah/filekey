@@ -17,6 +17,16 @@ function Clear-Others {
         [void] [Display]::ShowWindow($handle, 0)
     }
 }
+# Windows 11 opens the Start menu by itself the first time.
+function Close-Start {
+    foreach ($n in 1..5) {
+        $front = (Get-Process -Id ([Display]::Front()) -ErrorAction Ignore).Name
+        if ($front -notin "StartMenuExperienceHost", "SearchHost", "ShellExperienceHost") { return }
+        Say "closes $front"
+        [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+        Start-Sleep 1
+    }
+}
 function Paste([string] $Text) {
     Start-Sleep 1
     Set-Clipboard $Text
@@ -24,6 +34,7 @@ function Paste([string] $Text) {
     Start-Sleep 1
 }
 function Photo([string] $Name) {
+    Close-Start
     Clear-Others
     Start-Sleep -Milliseconds 300
     [Display]::RealPixels()
@@ -66,6 +77,7 @@ foreach ($what in @("Search", "SearchboxTaskbarMode", 0), @("Explorer\Advanced",
 }
 Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Name -notin "explorer", "TextInputHost" } | ForEach-Object { [void] [Display]::ShowWindow($_.MainWindowHandle, 0) }
 
+[System.Windows.Forms.SendKeys]::SendWait("{ESC}")
 Say "the package"
 $work = (New-Item -ItemType Directory "$notes\packages").FullName
 Copy-Item $Bundle "$work\FileKey.msixbundle"
@@ -120,6 +132,7 @@ $named = [PropertyCondition]::new([AutomationElement]::NameProperty, "Tax return
 $short = [PropertyCondition]::new([AutomationElement]::NameProperty, "Tax return 2026")
 $window = [AutomationElement]::FromHandle($explorer.HWND)
 $file = Until "the file" { $window.FindFirst("Descendants", [OrCondition]::new($named, $short)) }
+Close-Start
 Select-File "Tax return 2026.pdf"
 $at = $file.Current.BoundingRectangle
 Say "the file is at $at"

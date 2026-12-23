@@ -19,6 +19,9 @@ public static class Display {
     [DllImport("user32.dll")] static extern void mouse_event(int what, int x, int y, int more, IntPtr extra);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int what, out int value, int size);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr window, out int process);
+    public static int Front() { int process; GetWindowThreadProcessId(GetForegroundWindow(), out process); return process; }
     public static bool Shows(IntPtr window) {
         int hidden = 0;
         DwmGetWindowAttribute(window, 14, out hidden, 4); // DWMWA_CLOAKED
@@ -50,7 +53,7 @@ public static class Display {
             RealPixels();
             var window = CreateWindowExW(0x08000080, "STATIC", null, 0x9000004E, 0, 0, width, height, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
             SendMessageW(window, 0x172, IntPtr.Zero, bitmap); // STM_SETIMAGE
-            SetWindowPos(window, (IntPtr)1, 0, 0, width, height, 0x10); // HWND_BOTTOM
+            SetWindowPos(window, IntPtr.Zero, 0, 0, width, height, 0x10); // over the desktop: what opens later is over this
             Message message;
             while (GetMessageW(out message, IntPtr.Zero, 0, 0) > 0) DispatchMessageW(ref message);
         });
