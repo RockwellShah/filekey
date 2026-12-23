@@ -20,9 +20,8 @@ jobs:
       matrix:
         include:
           - { os: windows-11-arm, steps: 2 }
-          - { os: windows-latest, steps: 2 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
@@ -33,4 +32,4 @@ jobs:
           github-token: ${{ github.token }}
       - run: cargo build --release --locked -p filekey-core --example fk
         working-directory: desktop
-      - run: ./.github/look/look.ps1 (Resolve-Path built/FileKey.msixbundle).Path -Steps ${{ matrix.steps }}
+      - run: ./.github/look/look.ps1 (Resolve-Path built/FileKey.msixbundle).Path -Steps ${{ matrix.steps }} -Dark

@@ -1,6 +1,6 @@
 # Pictures for the Store, of the real thing.
 using namespace System.Windows.Automation
-param([Parameter(Mandatory)] [string] $Bundle, [int] $Steps = 2)
+param([Parameter(Mandatory)] [string] $Bundle, [int] $Steps = 2, [switch] $Dark)
 Add-Type -Path "$PSScriptRoot/display.cs"
 $program = "$env:LOCALAPPDATA\Microsoft\WindowsApps\filekey.exe"
 $tests = "$PSScriptRoot/../../desktop/tests"
@@ -63,9 +63,18 @@ Say "the screen"
 [Display]::RealPixels()
 Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { Say "open: $($_.Name) $($_.MainWindowTitle)" }
 Get-Process WWAHost, CloudExperienceHost, UserOOBEBroker, SystemSettings -ErrorAction Ignore | Stop-Process -Force -ErrorAction Continue
+if ($Dark) {
+    foreach ($what in "AppsUseLightTheme", "SystemUsesLightTheme") {
+        New-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" $what -Value 0 -PropertyType DWord -Force | Out-Null
+    }
+    Stop-Process -Name explorer -Force
+    Start-Sleep 6
+    if (-not (Get-Process explorer -ErrorAction Ignore)) { Start-Process explorer; Start-Sleep 5 }
+}
+$shades = if ($Dark) { @(38, 52, 78), @(13, 19, 32) } else { @(224, 235, 248), @(158, 187, 224) }
 Say "size: $([Display]::Set(1920, 1080)), scale: $([Display]::Scale($Steps)), icons: $([Display]::ToggleIcons())"
 $paper = [Drawing.Bitmap]::new(1920, 1080)
-$brush = [Drawing.Drawing2D.LinearGradientBrush]::new([Drawing.Rectangle]::new(0, 0, 1920, 1080), [Drawing.Color]::FromArgb(224, 235, 248), [Drawing.Color]::FromArgb(158, 187, 224), 90)
+$brush = [Drawing.Drawing2D.LinearGradientBrush]::new([Drawing.Rectangle]::new(0, 0, 1920, 1080), [Drawing.Color]::FromArgb($shades[0][0], $shades[0][1], $shades[0][2]), [Drawing.Color]::FromArgb($shades[1][0], $shades[1][1], $shades[1][2]), 90)
 [Drawing.Graphics]::FromImage($paper).FillRectangle($brush, 0, 0, 1920, 1080)
 $paper.Save("$notes\paper.png")
 Say "wallpaper: $([Display]::Wallpaper("$notes\paper.png"))"
