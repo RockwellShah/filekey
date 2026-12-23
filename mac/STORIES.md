@@ -2355,7 +2355,7 @@ As someone saving a recovery file, I can count on FileKey never writing over a f
 
 ### BK-07 Checked with a fresh touch before it's saved
 As someone setting up a backup key, I can have FileKey ask for the backup key once more and open the file as written so that I know it opens before I rely on it.
-- Accept: The second answer comes from a sheet that offers just the backup key, must come from it (credential ID) and must open the file read back from disk, holding the main passkey's code; otherwise "Your backup key answered differently" or "That was a different passkey", and nothing is saved. The sign-in that gets its key when the save gave none must answer as it too.
+- Accept: The second answer comes from a sheet that offers just the backup key, must come from it (credential ID) and must open the file read back from disk, holding the main passkey's code; otherwise "Your backup key answered differently" or "That was a different passkey", and nothing is saved. A disk that can't read the file back is said as that, not as the key's doing. The sign-in that gets its key when the save gave none must answer as it too.
 - Tests: unit | services: "a backup key that answers differently the second time is refused" | services: "...as is a second answer from a different passkey" | services: "...and so is the backup key's own sign-in answering as another passkey"
 - Gaps: none
 
@@ -2381,7 +2381,7 @@ As someone who opened my recovery file, I can decrypt my files with its code str
 
 ### BK-11 A damaged recovery file
 As someone whose recovery file got damaged, I can see that it's damaged so that I don't trust a wrong code.
-- Accept: A recovery file whose extra isn't a strict code for this site, whose text lacks the words line (or has it twice, another passkey's words, CRLF line endings, text that isn't UTF-8), that's over 4 KiB or cut short is refused as damaged, and nothing is written.
+- Accept: A recovery file whose extra isn't a strict code for this site, whose text lacks the words line (or has it twice, another passkey's words, CRLF line endings, text that isn't UTF-8), that's over 4 KiB or cut short is refused as damaged, and nothing is written. One its disk can't read is said as that instead.
 - Tests: unit | interop: "a TS-made one whose text lacks the words line"
 - Gaps: none
 

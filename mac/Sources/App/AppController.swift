@@ -3460,7 +3460,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try stillOn()
             if let failed {
                 event("backup check-failed \(errorTag(failed))")
-                try await refused(backupAnsweredDifferentlyScreen())
+                // Only a wrong answer is the backup key's doing, not a disk that can't read the file back.
+                let wrongAnswer = (failed as? FileKeyError)?.code == "recovery_check"
+                try await refused(wrongAnswer ? backupAnsweredDifferentlyScreen() : backupSaveFailedScreen(failed))
                 continue
             }
             // 4. Checked: it's named once the passkey turn is over (runBackupKey).
