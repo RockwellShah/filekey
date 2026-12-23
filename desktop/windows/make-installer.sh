@@ -1,8 +1,8 @@
 #!/bin/sh
 # Makes FileKey's installer for Windows. It needs makensis (NSIS 3.08 or later), which there is for every system.
 #   windows/make-installer.sh FileKey.exe LICENSES FOLDER [ARM_FOLDER]
-# FOLDER has filekey.exe and filekey_explorer.dll for x64, as `cargo build --release` made them, and ARM_FOLDER those for ARM. If there's
-# a FileKey.msix with them, that goes in too: what make-package.ps1 made, and then signed. LICENSES is what licenses/make.sh wrote.
+# FOLDER has filekey.exe and filekey_explorer.dll for x64, as `cargo build --release` made them, and ARM_FOLDER those for ARM. LICENSES is
+# what licenses/make.sh wrote.
 set -eu
 whole() { (cd "$1" && pwd -W 2>/dev/null || pwd); }
 out="$(whole "$(dirname "$1")")/$(basename "$1")"

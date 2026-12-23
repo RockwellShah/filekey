@@ -13,8 +13,11 @@ const CONTACT: &str = "contact@filekey.app";
 
 impl App {
     /// Only when the person chooses it: FileKey never checks by itself. While it's checking, choosing it again brings its window
-    /// forward.
+    /// forward. What came from a store is updated there.
     pub(super) fn check_for_updates(self: &Rc<Self>) {
+        if let Some(page) = self.computer.store_page() {
+            return self.open(page, "The Microsoft Store didn't open. That's where FileKey is updated.".into());
+        }
         if self.update_check.borrow().is_some() {
             return self.updates.bring_forward();
         }
@@ -95,10 +98,16 @@ impl App {
     }
 
     pub(super) fn open_page(self: &Rc<Self>, address: String) {
+        let otherwise = format!("No browser opened. The page is {address}");
+        self.open(address, otherwise);
+    }
+
+    /// Open a page or an email. If nothing here does that, the Logs window comes up and says `otherwise`.
+    fn open(self: &Rc<Self>, address: String, otherwise: String) {
         let app = self.clone();
         tasks::start(async move {
             if !app.computer.open(&address).await {
-                app.say(&format!("No browser opened. The page is {address}"));
+                app.say(&otherwise);
                 app.logs.show();
             }
         });
@@ -110,13 +119,7 @@ impl App {
         let about = format!("\r\n\r\n\r\n{}, {}", version_line(), self.computer.system_version());
         let subject = format!("FileKey for {SYSTEM}");
         let email = format!("mailto:{CONTACT}?subject={}&body={}", percent_encoded(&subject), percent_encoded(&about));
-        let app = self.clone();
-        tasks::start(async move {
-            if !app.computer.open(&email).await {
-                app.say(&format!("No email app opened. You can write to {CONTACT}."));
-                app.logs.show();
-            }
-        });
+        self.open(email, format!("No email app opened. You can write to {CONTACT}."));
     }
 
     /// It's on from the first launch, so that FileKey's icon is there again after a restart. Once only: after that the person's own

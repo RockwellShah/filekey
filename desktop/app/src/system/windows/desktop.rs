@@ -3,7 +3,7 @@
 use super::copy::OnlyCopy;
 use super::passkeys::Passkeys;
 use super::window::Said;
-use super::{chooser, login};
+use super::{chooser, login, package};
 use crate::computer::{Chooser, Computer, Later, Prompt, Wanted};
 use crate::system::{Clipboard, Stop, on_lock};
 use crate::tasks;
@@ -24,7 +24,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, Owned, PCWSTR, PWSTR};
-use windows_registry::{CURRENT_USER, LOCAL_MACHINE};
+use windows_registry::LOCAL_MACHINE;
 
 pub struct Desktop {
     said: Cell<Option<UnboundedReceiver<Said>>>,
@@ -50,6 +50,9 @@ pub async fn with_shell<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Se
 
 impl Desktop {
     pub fn new(copy: &OnlyCopy) -> Self {
+        if package::is_packaged() {
+            package::stay_through_updates();
+        }
         Self { said: Cell::new(copy.said.take()), passkeys: Passkeys::new(copy.window.clone()), clipboard: Clipboard::default() }
     }
 
@@ -136,20 +139,24 @@ impl Computer for Desktop {
     }
 
     fn is_installed(&self) -> bool {
-        login::is_installed()
+        package::is_packaged() || login::is_installed()
     }
 
-    /// The installer puts them into the older menu only where Windows doesn't take FileKey's package.
+    /// Windows 11's own menu takes only what comes as a package.
     fn right_click_needs_shift(&self) -> bool {
-        CURRENT_USER.open(r"Software\Classes\AllFilesystemObjects\shell\FileKey.Encrypt").is_ok()
+        !package::is_packaged()
     }
 
     fn opens_at_login(&self) -> bool {
-        login::is_on()
+        if package::is_packaged() { package::opens_at_login() } else { login::is_on() }
     }
 
     fn set_open_at_login(&self, on: bool) -> Result<()> {
-        login::set(on)
+        if package::is_packaged() { package::set_open_at_login(on) } else { login::set(on) }
+    }
+
+    fn store_page(&self) -> Option<String> {
+        package::store_page()
     }
 
     fn find_newest(&self) -> Later<Found> {

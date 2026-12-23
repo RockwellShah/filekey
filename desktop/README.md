@@ -12,7 +12,7 @@ It needs Windows 11 (22H2 or later, for passkeys), or a Linux desktop about as n
 | `passkeys/` | Asks for a filekey.app passkey. On Windows that's Windows' own passkey window. Linux has none, so there FileKey asks a USB security key and a phone (by QR code) itself. |
 | `app/` | The program. `src/app/` is what it does, `src/views/` and `ui/` are its windows ([Slint](https://slint.dev)), and `src/system/` is what each system does its own way. |
 | `explorer/` | The library that brings FileKey into the right-click menu of Windows' File Explorer. |
-| `windows/`, `linux/` | The installer for Windows, and the packages for Linux. |
+| `windows/`, `linux/` | The package for the Microsoft Store and the installer for Windows, and the packages for Linux. |
 | `icons/`, `licenses/` | FileKey's icons, and what collects the licenses of the libraries in it. |
 | `tests/` | What's tested from the outside: installing it, other kinds of disks, and files that go between FileKey's apps. |
 
@@ -43,7 +43,7 @@ That includes FileKey from end to end: `app/tests/app/` presses the buttons in i
 | The same file handling on FAT, exFAT, NTFS, ReFS and network disks | `tests/disks.sh`, `tests/disks.ps1` |
 | A security key in software that Linux takes for a USB one, and what Windows makes of FileKey's requests | `passkeys/tests/uhid.rs`, `passkeys/src/windows/tests.rs` |
 | Files that go between this app, the Mac app and filekey.app | `tests/exchange.sh` |
-| Installing, updating and removing it on Windows, and its items in Explorer's menus | `tests/installer.ps1` |
+| Installing, updating and removing it on Windows, and its items in Explorer's menus | `tests/package.ps1`, `tests/installer.ps1` |
 | Installing and removing it on six Linux systems | `tests/packages.sh` |
 
 What only a person can check is [at the end](#checks-by-hand).
@@ -54,7 +54,7 @@ It does what the Mac app does, in the same words. [`mac/README.md`](../mac/READM
 
 - **It has a main window** with everything that the menu has. GNOME shows no icon by the clock without an extension, and Windows 11 hides new ones. Opened at login, FileKey shows nothing.
 - **Encrypt Folder…** is an item of its own, since the systems' windows for choosing take either files or folders.
-- **Check for Updates** opens the download page. It doesn't install anything itself.
+- **Check for Updates** opens the download page, or FileKey's page in the Microsoft Store if it came from there. It doesn't install anything itself.
 - **A recovery code** can't be kept out of screenshots on Linux. On Windows it is, and what's copied stays out of the clipboard's history there. Neither system can keep other programs from watching what's typed.
 - **Check Passkey Match…**, a check for developers, isn't there. `cargo run -p filekey-passkeys --example ask` shows a passkey's code on Linux.
 
@@ -68,28 +68,21 @@ Every way gives the same key for the same passkey, so files open wherever the pa
 
 ## What people install
 
-`desktop.yml` makes all of it on every push: `FileKey-for-Windows` (one installer for x64 and ARM) and `FileKey-for-Linux-x64` and `-arm64` (a `.deb`, an `.rpm` and a `.tar.gz` each). They're under Artifacts on the run's page.
+`desktop.yml` makes all of it on every push: `FileKey-for-Microsoft-Store`, `FileKey-for-Windows` (an installer), and `FileKey-for-Linux-x64` and `-arm64` (a `.deb`, an `.rpm` and a `.tar.gz` each). They're under Artifacts on the run's page.
 
-**On Windows** the installer needs no administrator: FileKey goes into `%LOCALAPPDATA%\Programs\FileKey`. A newer installer updates it, also while it runs, and Windows' Settings removes it. How it gets into the right-click menu depends on its signature:
+**On Windows** people get FileKey from the Microsoft Store. That takes a package (`windows/AppxManifest.xml` says what's in it), one for x64 and ARM, which `windows/make-package.ps1` makes. The Store signs it, so Windows trusts it, and that lets FileKey into Windows 11's own right-click menu. Windows installs, updates and removes it by itself. An update that comes while FileKey runs waits until FileKey starts the next time.
 
-- Windows 11's own menu takes only apps that come as a package signed by someone Windows trusts. The installer has such a package, which holds nothing but a description (`windows/AppxManifest.xml`). Its one item is Encrypt or Decrypt with FileKey, by what's selected.
-- Where Windows doesn't take the package, the installer registers FileKey for the older menu instead: right-click with the Shift key down, or Show more options. FileKey's welcome window says so.
+The installer does without the Store, and is there for trying a build. It isn't signed, so Windows warns whoever opens it. It needs no administrator: FileKey goes into `%LOCALAPPDATA%\Programs\FileKey`. A newer one updates it, also while it runs, and Windows' Settings removes it. Windows 11's own right-click menu takes only packages, so FileKey is in the older one then: right-click with the Shift key down, or Show more options. FileKey's welcome window says so.
 
 **On Linux** the packages are built on Ubuntu 22.04, so they run there and on anything newer. The `.deb` and the `.rpm` also bring FileKey into the menus of the file managers of GNOME, KDE, Cinnamon, MATE and LXQt, and under Send To in Xfce's. GNOME's and MATE's show it once the person has logged out and in. The `.tar.gz` has a script that installs FileKey for one person, or with `sudo` for everyone.
 
-### Signing for Windows
-
-Nothing is signed for real yet. Without a signature Windows warns people when they open the installer, and FileKey is in the older menu only. It takes a certificate for signing code from someone that Windows trusts, and then, in this order:
-
-1. Sign `filekey.exe` and `filekey_explorer.dll`.
-2. Make the package with `windows/make-package.ps1 FOLDER PUBLISHER`, where `PUBLISHER` is the very subject of the certificate (`CN=…`), and sign it.
-3. Make the installer with `windows/make-installer.sh`, and sign that.
-
-For the tests, `tests/sign.ps1` signs the package with a certificate that's made on the spot, which only the machine that runs the test trusts.
-
 ### Releasing
 
-The version is in `Cargo.toml`. The build number is when the source was last changed, so it only goes up. Check for Updates asks filekey.app for `windows/latest.json` or `linux/latest.json`, which look like the Mac app's:
+The version is in `Cargo.toml`. The build number is when the source was last changed, so it only goes up.
+
+**In the Microsoft Store:** upload `FileKey.msixbundle` from `desktop.yml`'s `FileKey-for-Microsoft-Store` to a new submission in [Partner Center](https://partner.microsoft.com/dashboard). Its version is made of the build number, and has to be higher than the last one's. Microsoft looks at every release before people get it. The names at the top of `windows/AppxManifest.xml` have to be those under "View app identity details" there. Without FileKey's page in the Store there are none yet, so they're made up for now.
+
+**On filekey.app:** Check for Updates asks for `windows/latest.json` or `linux/latest.json`, unless FileKey came from the Store. They look like the Mac app's:
 
 ```json
 {"version": "1.1", "build": "20270115.0900", "url": "https://filekey.app/windows/", "whatsNew": [{"version": "1.1", "changes": ["…"]}]}
@@ -103,3 +96,4 @@ Nobody is there to answer a passkey prompt on GitHub's machines. With a passkey 
 2. Do that with each kind of passkey: Windows Hello, a phone by QR code (iPhone and Android), and a security key, with its PIN and with a fingerprint.
 3. In a new account, encrypt a file and choose Create Passkey. Then decrypt it, and show its recovery code.
 4. Cancel a prompt, let one run out after a minute, and lock the screen while one is open.
+5. Do 1 and 3 with FileKey from the Microsoft Store as well. Before everyone gets it there, a submission can be for a private audience only.

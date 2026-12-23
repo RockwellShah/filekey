@@ -222,6 +222,8 @@ pub struct Stand {
     pub refuses_login: Cell<bool>,
     pub in_a_temporary_place: Cell<bool>,
     pub needs_shift: Cell<bool>,
+    /// The page that it's updated from, if it came from a store.
+    pub store_page: RefCell<Option<String>>,
     /// Someone waits for what's the newest version.
     pub update_check: RefCell<Option<oneshot::Sender<Found>>>,
 }
@@ -351,6 +353,10 @@ impl Computer for Stand {
         }
         self.at_login.set(on);
         Ok(())
+    }
+
+    fn store_page(&self) -> Option<String> {
+        self.store_page.borrow().clone()
     }
 
     fn find_newest(&self) -> Later<Found> {

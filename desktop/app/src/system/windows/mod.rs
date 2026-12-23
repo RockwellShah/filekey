@@ -10,7 +10,6 @@ mod window;
 
 pub use copy::{NAME, Name, OnlyCopy, claim, errand};
 pub use desktop::Desktop;
-pub use package::for_installer;
 pub use window::Said;
 
 use slint::winit_030::WinitWindowAccessor;
@@ -29,7 +28,10 @@ use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, GetSystemMetricsForDpi, MDT_EFFECTIVE_DPI};
-use windows::Win32::UI::Shell::{FOLDERID_Documents, FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+use windows::Win32::UI::Shell::{
+    FOLDERID_Documents, FOLDERID_LocalAppData, KF_FLAG_DEFAULT, KF_FLAG_RETURN_FILTER_REDIRECTION_TARGET, KNOWN_FOLDER_FLAG,
+    SHGetKnownFolderPath,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetWindowRect, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, SM_CXICON, SM_CXSMICON,
     SPI_GETSCREENREADER, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowPos, SystemParametersInfoW, WM_SETICON,
@@ -100,14 +102,14 @@ unsafe fn taken(text: PWSTR) -> OsString {
 }
 
 /// A folder that Windows knows by what it's for.
-fn known_folder(what: &GUID) -> Option<PathBuf> {
+fn known_folder(what: &GUID, how: KNOWN_FOLDER_FLAG) -> Option<PathBuf> {
     // SAFETY: Windows makes the string for whoever asks.
-    unsafe { SHGetKnownFolderPath(what, KF_FLAG_DEFAULT, None).ok().map(|path| taken(path).into()) }
+    unsafe { SHGetKnownFolderPath(what, how, None).ok().map(|path| taken(path).into()) }
 }
 
-/// Where FileKey's settings go.
+/// Where FileKey's settings go. A package has a place of its own for them, which goes with it when it's removed.
 pub fn settings_folder() -> Option<PathBuf> {
-    Some(known_folder(&FOLDERID_LocalAppData)?.join("FileKey"))
+    Some(known_folder(&FOLDERID_LocalAppData, KF_FLAG_RETURN_FILTER_REDIRECTION_TARGET)?.join("FileKey"))
 }
 
 /// Where FileKey keeps the record of what it's writing.
@@ -117,7 +119,7 @@ pub fn records_folder() -> Option<PathBuf> {
 
 /// The person's Documents folder.
 pub fn documents() -> Option<PathBuf> {
-    known_folder(&FOLDERID_Documents).filter(|folder| folder.is_dir())
+    known_folder(&FOLDERID_Documents, KF_FLAG_DEFAULT).filter(|folder| folder.is_dir())
 }
 
 /// The font for text in columns.

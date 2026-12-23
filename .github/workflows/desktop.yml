@@ -145,20 +145,29 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: cargo build --release --locked -p filekey -p filekey-explorer
-      # Nobody trusts this signature but the computers of install-on-windows.
-      - run: |
-          ./windows/make-package.ps1 target/release "CN=FileKey for a test"
-          ./tests/sign.ps1 target/release/FileKey.msix "CN=FileKey for a test" target/release/test.cer
-        shell: powershell
       - uses: actions/upload-artifact@v6
         with:
           name: windows-${{ matrix.processor }}
           path: |
             desktop/target/release/filekey.exe
             desktop/target/release/filekey_explorer.dll
-            desktop/target/release/FileKey.msix
-            desktop/target/release/test.cer
           retention-days: 7
+
+  windows-package:
+    needs: [build-windows, licenses]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: "{windows-*,licenses}"
+          path: desktop/built
+      - run: ./windows/make-package.ps1 built/FileKey.msixbundle built/licenses/licenses.txt built/windows-x64 built/windows-arm64
+      - uses: actions/upload-artifact@v6
+        with:
+          name: FileKey-for-Microsoft-Store
+          path: desktop/built/FileKey.msixbundle
 
   windows-installer:
     needs: [build-windows, licenses]
@@ -178,27 +187,29 @@ jobs:
           path: desktop/built/FileKey-Setup.exe
 
   install-on-windows:
-    needs: windows-installer
+    needs: [windows-package, windows-installer]
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: windows-latest, processor: x64 }
-          - { os: windows-11-arm, processor: arm64 }
+        os: [windows-latest, windows-11-arm]
+        test: [package, installer]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
         with:
-          pattern: "{FileKey-for-Windows,windows-${{ matrix.processor }}}"
+          pattern: "{FileKey-for-Microsoft-Store,FileKey-for-Windows}"
           merge-multiple: true
           path: desktop/built
-      - run: ./tests/photos.ps1 photos { ./tests/installer.ps1 built/FileKey-Setup.exe built/test.cer }
+      - if: matrix.test == 'package'
+        run: ./tests/photos.ps1 photos { ./tests/package.ps1 built/FileKey.msixbundle }
+      - if: matrix.test == 'installer'
+        run: ./tests/photos.ps1 photos { ./tests/installer.ps1 built/FileKey-Setup.exe }
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
         with:
-          name: installer-${{ matrix.os }}
+          name: ${{ matrix.test }}-${{ matrix.os }}
           path: desktop/photos
           retention-days: 7
 

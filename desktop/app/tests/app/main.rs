@@ -198,6 +198,7 @@ scenarios! {
         the_log_keeps_what_happened,
         a_check_for_updates_can_be_cancelled,
         a_check_for_updates_says_what_it_found,
+        a_copy_from_a_store_is_updated_there,
         links_go_to_the_browser_and_the_mail_app,
         it_opens_at_login_unless_told_not_to,
         a_login_item_that_cant_be_changed_is_explained,

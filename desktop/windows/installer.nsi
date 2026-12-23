@@ -1,5 +1,6 @@
-; FileKey's installer for Windows. Whoever runs it installs FileKey for themselves, so it never asks for an administrator. A newer one
-; updates FileKey. make-installer.sh makes it, and gives VERSION, NUMBERS, LICENSES, X64, ARM64 and OUT.
+; FileKey's installer for Windows, for whoever gets FileKey some other way than from the Microsoft Store. It installs FileKey for the
+; person who runs it, so it never asks for an administrator. A newer one updates FileKey. make-installer.sh makes it, and gives VERSION,
+; NUMBERS, LICENSES, X64, ARM64 and OUT.
 
 Unicode true
 SetCompressor /SOLID lzma
@@ -51,13 +52,10 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 Var WasRunning
 
-; What's in the folder that FileKey was built in, for one kind of processor. The package is there only if it was made, and signed.
+; What's in the folder that FileKey was built in, for one kind of processor.
 !macro PROGRAM FROM
     File "/oname=FileKey.exe" "${FROM}\filekey.exe"
     File "${FROM}\filekey_explorer.dll"
-!if /FileExists "${FROM}\FileKey.msix"
-    File "${FROM}\FileKey.msix"
-!endif
 !macroend
 
 ; Files and folders have the item if they're what WHEN says. Explorer asks that only of the one that was right-clicked, and then hands the
@@ -186,19 +184,9 @@ Section
   WriteRegStr HKCU "${CLASSES}\.filekey\OpenWithProgids" "${KIND}" ""
   WriteRegStr HKCU "${APP_PATH}" "" "$INSTDIR\FileKey.exe"
 
-  ; Windows 11's own right-click menu has room only for apps that come as packages, and Windows takes a package only if it trusts who
-  ; signed it. An item from there is in the older menu too, which "Show more options" opens. Without it, FileKey is only in that one.
-  StrCpy $0 1
-  ${If} ${FileExists} "$INSTDIR\FileKey.msix"
-    ExecWait '"$INSTDIR\FileKey.exe" --add-package' $0
-  ${EndIf}
-  ${If} $0 = 0
-    !insertmacro REMOVE_ITEM "Encrypt" "${ENCRYPT}"
-    !insertmacro REMOVE_ITEM "Decrypt" "${DECRYPT}"
-  ${Else}
-    !insertmacro ADD_ITEM "Encrypt" "${ENCRYPT}" 'NOT System.FileName:"*.filekey"'
-    !insertmacro ADD_ITEM "Decrypt" "${DECRYPT}" 'System.FileName:"*.filekey"'
-  ${EndIf}
+  ; These are in the older menu, which "Show more options" opens. Windows 11's own menu has room only for apps that come as packages.
+  !insertmacro ADD_ITEM "Encrypt" "${ENCRYPT}" 'NOT System.FileName:"*.filekey"'
+  !insertmacro ADD_ITEM "Decrypt" "${DECRYPT}" 'System.FileName:"*.filekey"'
 
   WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "FileKey"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "${VERSION}"
@@ -233,11 +221,7 @@ SectionEnd
 
 Section "Uninstall"
   Call un.Quit
-  ${If} ${FileExists} "$INSTDIR\FileKey.msix"
-    ExecWait '"$INSTDIR\FileKey.exe" --remove-package'
-  ${EndIf}
   Call un.RemoveLibrary
-  Delete "$INSTDIR\FileKey.msix"
   Delete "$INSTDIR\FileKey.exe"
   Delete "$INSTDIR\License.txt"
   Delete "$INSTDIR\Third-party licenses.txt"

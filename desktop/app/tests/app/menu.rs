@@ -191,6 +191,20 @@ pub async fn a_check_for_updates_says_what_it_found() {
     assert!(!t.app.updates.is_open());
 }
 
+pub async fn a_copy_from_a_store_is_updated_there() {
+    let t = Test::new();
+    let page = "ms-windows-store://pdp/?PFN=FileKey_1";
+    *t.computer.store_page.borrow_mut() = Some(page.into());
+    t.app.pick(Pick::Updates);
+    until("the store", || *t.computer.opened.borrow() == [page]).await;
+    a_moment().await;
+    assert!(!t.app.updates.is_open() && t.computer.update_check.borrow().is_none() && !t.app.logs.is_open());
+    t.computer.opens_nothing.set(true);
+    t.app.pick(Pick::Updates);
+    until("the log", || t.app.logs.is_open()).await;
+    t.logged("The Microsoft Store didn't open. That's where FileKey is updated.");
+}
+
 pub async fn links_go_to_the_browser_and_the_mail_app() {
     let t = Test::new();
     t.app.pick(Pick::Website);

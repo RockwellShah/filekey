@@ -98,6 +98,11 @@ pub trait Computer {
 
     fn set_open_at_login(&self, on: bool) -> Result<()>;
 
+    /// FileKey's page in the store that this copy came from, if any did. That's where it's updated, then.
+    fn store_page(&self) -> Option<String> {
+        None
+    }
+
     fn find_newest(&self) -> Later<Found>;
 
     /// The system's name and version, for an email to FileKey.
