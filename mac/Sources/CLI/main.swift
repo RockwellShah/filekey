@@ -50,7 +50,9 @@
 // (hidden ones aside).
 // FK_PLACEHOLDER=write|replace plays another program on a disk without an exclusive rename (exFAT): right after
 // FileKey's first placeholder takes the name, it writes "other" into it (into other.txt in it, for a folder), or
-// puts its own file or folder with that in it there instead.
+// puts its own file or folder with that in it there instead; write-all writes into every placeholder.
+// FK_KEEPS_FOLDERS=1 plays a server that won't put a folder in an empty one's place, on such a disk.
+// FK_REFUSE_MODES=1 plays a disk that refuses to change permissions, as a server that keeps to rules of its own may.
 import CryptoKit
 import Foundation
 
@@ -66,6 +68,8 @@ let env = ProcessInfo.processInfo.environment
 if let ledger = env["FK_SCRATCH_LEDGER"] { FileOps.scratchLedger = URL(fileURLWithPath: ledger) }
 if env["FK_FORCE_TEMP_SCRATCH"] == "1" { FileOps.forceTempScratch = true }
 if env["FK_NO_CLONE"] == "1" { FileOps.testNoClone = true }
+if env["FK_KEEPS_FOLDERS"] == "1" { FileOps.testKeepsFolders = true }
+if env["FK_REFUSE_MODES"] == "1" { FileOps.testRefuseModes = true }
 if env["FK_KEEP_ZIPPED"] == "1" { FileOps.keepBundlesZipped = true }
 if let n = Int(env["FK_MAX_ZIP_ENTRIES"] ?? "") { FileOps.maxZipEntries = n }
 if let what = env["FK_FAIL_QUARANTINE"] { FileOps.testFailQuarantine = what }
@@ -110,7 +114,7 @@ if env["FK_CANCEL_AT"] != nil || env["FK_PROBE"] == "1" || env["FK_PLACEHOLDER"]
         if point == "placeholder" {
             if point == env["FK_CANCEL_AT"] { lockNow.cancel() }
             var isFolder: ObjCBool = false
-            guard let what = env["FK_PLACEHOLDER"], !placeholderPlayed,
+            guard let what = env["FK_PLACEHOLDER"], !placeholderPlayed || what == "write-all",
                   FileManager.default.fileExists(atPath: file.path, isDirectory: &isFolder) else { return }
             placeholderPlayed = true
             if what == "replace" {
@@ -689,12 +693,22 @@ func runSelfTest() throws {
     // Temp folders: never used unrecorded, and never with access rules inherited from where they're made.
     let place = dir.appendingPathComponent("place")
     try FileManager.default.createDirectory(at: place, withIntermediateDirectories: false)
-    FileOps.scratchLedger = dir.appendingPathComponent("no-such-folder")
+    let notAFolder = dir.appendingPathComponent("not-a-folder")
+    try Data().write(to: notAFolder)
+    FileOps.scratchLedger = notAFolder
     let unrecorded = code { _ = try FileOps.privateDirectory(in: place, hidden: true) }
-    FileOps.scratchLedger = ledgerDir
     let placeEmpty = (try FileManager.default.contentsOfDirectory(atPath: place.path)).isEmpty
     check(unrecorded == "ledger_failed" && placeEmpty,
           "a temp folder that can't be recorded in the ledger is removed and the work refused")
+    let cleared = dir.appendingPathComponent("cleared/Scratch")
+    FileOps.scratchLedger = cleared
+    let again = try FileOps.privateDirectory(in: place, hidden: true)
+    let entriesThen = try FileManager.default.contentsOfDirectory(atPath: cleared.path).count
+    FileOps.removeScratch(again)
+    let entriesAfter = try FileManager.default.contentsOfDirectory(atPath: cleared.path).count
+    FileOps.scratchLedger = ledgerDir
+    check(entriesThen == 1 && entriesAfter == 0 && !FileManager.default.fileExists(atPath: again.path),
+          "a ledger folder that was cleared away since FileKey opened is made again, and the work goes on, recorded")
     let chmodACL = Process()
     chmodACL.executableURL = URL(fileURLWithPath: "/bin/chmod")
     chmodACL.arguments = ["+a", "everyone allow list,search,read,file_inherit,directory_inherit", place.path]

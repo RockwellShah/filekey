@@ -63,6 +63,8 @@ public enum FileOps {
     static var forceTempScratch = false
     /// Test only (fkcli): stage in a scratch folder even on a disk that clones files.
     static var testNoClone = false
+    /// Test only (fkcli): a disk without an exclusive rename won't put a folder in an empty one's place either.
+    static var testKeepsFolders = false
     /// Test only (fkcli, and the test app): called with "destination" just before the folder a result goes into is
     /// opened, "publish" just before a finished file or folder is renamed or cloned into place, "cloned" once a file
     /// with no name is cloned into its private folder, before it's renamed into place from there, "published" just
@@ -78,8 +80,12 @@ public enum FileOps {
     /// Test only (fkcli): a pause at each name while a folder being locked is listed, as on a slow disk.
     static var testSlowListMs: UInt32 = 0
     /// Test only (unit): disks are taken for network disks, where the disk itself decides who may read a fork, and which
-    /// may say one is 0 bytes long when they couldn't look (as they say here, whatever's there).
+    /// may say one is 0 bytes long when they couldn't look (as they say here, whatever's there), and whose server keeps
+    /// the times.
     static var testRemoteDisk = false
+    /// Test only (fkcli, unit): changing permissions, or taking inherited access rules away, is refused, as by a server
+    /// that keeps to rules of its own.
+    static var testRefuseModes = false
 
     // MARK: Lock
 
@@ -238,11 +244,21 @@ public enum FileOps {
 
     /// The kind of disk (as `diskKind` names it) the file or folder open as `fd` is on, when it's attached to this Mac:
     /// there macOS itself decides who may read a fork, so a length it gives for one is sure (on APFS, HFS+, exFAT and
-    /// FAT, even when FileKey isn't allowed to read it). nil for a network disk, where the disk decides.
-    private static func localDiskKind(_ fd: Int32) -> String? {
+    /// FAT, even when FileKey isn't allowed to read it). nil for a network disk, where the disk decides (and where a
+    /// file's times are the server's, see `FileSource.init(fd:)`).
+    static func localDiskKind(_ fd: Int32) -> String? {
         var s = statfs()
         guard !testRemoteDisk, fstatfs(fd, &s) == 0, s.f_flags & UInt32(MNT_LOCAL) != 0 else { return nil }
         return withUnsafeBytes(of: s.f_fstypename) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+    }
+
+    /// Give the file or folder open as `fd` the permissions `mode`. Returns 0, or the errno. On a network disk a refusal
+    /// counts as done: a server may keep to access rules of its own and let nobody change permissions (a NAS or a Windows
+    /// share can be set up so), and then those rules say who can read what's there, whatever FileKey asks for. `strict`:
+    /// a refusal is an error there too.
+    static func setMode(_ fd: Int32, _ mode: mode_t, strict: Bool = false) -> Int32 {
+        let e = testRefuseModes ? EACCES : fchmod(fd, mode) == 0 ? 0 : errno
+        return e != 0 && !strict && localDiskKind(fd) == nil ? 0 : e
     }
 
     /// The refusal for a file whose resource fork holds more than a custom icon.
@@ -303,7 +319,7 @@ public enum FileOps {
         if let staged {
             zipFD = staged.fd
         } else {
-            let w = try scratchDirectory(near: dir)
+            let w = try scratchDirectory(near: dir, open: dest)
             work = w
             zipFD = openat(try heldFD(w), "folder.zip", O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
             guard zipFD >= 0 else { throw zipWriteError(errno) }
@@ -452,7 +468,7 @@ public enum FileOps {
             // is marked when it isn't.
             return .file(Unlocked(output: output, file: opened, quarantined: marked && isQuarantined(in: dest.fd, output.lastPathComponent), zipReason: reason))
         }
-        let work = try scratchDirectory(near: dest.url)
+        let work = try scratchDirectory(near: dest.url, open: dest)
         defer { removeScratch(work) }
         let workFD = try heldFD(work)
         let marked = try writeNewFile(in: workFD, "pending", mode: 0o600, quarantine: quarantine, cancel: cancel, what: dest.path, payload)
@@ -527,12 +543,13 @@ public enum FileOps {
     /// The stored name must pass SPEC 5.4.1 rule 2 (no controls or separators, no edge spaces, not . or ..).
     /// Stored in NFC: macOS file APIs hand names over decomposed, and other systems expect composed.
     static func metadataSafeName(_ name: String) -> String {
-        let mapped = name.precomposedStringWithCanonicalMapping.unicodeScalars.map { s -> Unicode.Scalar in
+        var kept = String.UnicodeScalarView(name.precomposedStringWithCanonicalMapping.unicodeScalars.map { s -> Unicode.Scalar in
             (s.value <= 0x1f || s.value == 0x7f || s == "/" || s == "\\") ? "_" : s
-        }
-        var s = String(String.UnicodeScalarView(mapped))
-        while s.hasPrefix(" ") { s.removeFirst() }
-        while s.hasSuffix(" ") { s.removeLast() }
+        })
+        // By scalar, as the rule goes by bytes: to String, a space with an accent on it is one character, and no space.
+        while kept.first == " " { kept.removeFirst() }
+        while kept.last == " " { kept.removeLast() }
+        let s = String(kept)
         return (s.isEmpty || s == "." || s == "..") ? "file" : s
     }
 
@@ -541,12 +558,11 @@ public enum FileOps {
     /// too, never start with a dot (no hidden or dotfiles like .zshrc), and fit in a 255-byte filename with
     /// room for " (999)", keeping the extension when a long name is shortened.
     public static func outputName(_ name: String) -> String {
+        // By scalar all through: to String, a slash or a dot with an accent on it is one character, and neither.
         let kept = name.unicodeScalars.filter { s in !isBidiControl(s) && s.value > 0x1f && s.value != 0x7f }
-        var s = String(String.UnicodeScalarView(kept))
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "\\", with: "_")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        if s.hasPrefix(".") { s = "_" + s.drop(while: { $0 == "." }) }
+            .map { s -> Unicode.Scalar in s == "/" || s == "\\" ? "_" : s }
+        var s = String(String.UnicodeScalarView(kept)).trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.unicodeScalars.first == "." { s = "_" + String(s.unicodeScalars.drop(while: { $0 == "." })) }
         if s.isEmpty || s == "_" { s = "filekey-output" }
         return fitting(s, maxBytes: 230)
     }
@@ -725,7 +741,8 @@ public enum FileOps {
         /// appears complete or not at all. `cancel` is checked right up to the rename. `exclusiveOnly`: only the exclusive
         /// rename, with no fallback for a disk without one (see `renameExclusive`), so nothing can ever be replaced.
         func publish(mode: mode_t, cancel: CancelFlag?, name: (Int) -> String, exclusiveOnly: Bool = false) throws -> URL {
-            guard fchmod(fd, mode) == 0 else { throw FileKeyError("write_failed", "can't set permissions: \(FileOps.posixMessage(errno))") }
+            let e = FileOps.setMode(fd, mode)
+            guard e == 0 else { throw FileKeyError("write_failed", "can't set permissions: \(FileOps.posixMessage(e))") }
             let folder = try FileOps.privateDirectory(in: dest)
             defer { FileOps.removeScratch(folder) }
             let dirFD = try FileOps.heldFD(folder)
@@ -768,7 +785,7 @@ public enum FileOps {
             try fill(staged.fd, cancel: cancel, what: dest.path, body)
             return try staged.publish(mode: mode, cancel: cancel, name: name)
         }
-        let work = try scratchDirectory(near: dest.url)
+        let work = try scratchDirectory(near: dest.url, open: dest)
         defer { removeScratch(work) }
         try writeNewFile(in: try heldFD(work), "pending", mode: mode, cancel: cancel, what: dest.path, body)
         return try publish("pending", from: work, in: dest, mode: mode, cancel: cancel, name: name, progress: progress)
@@ -787,7 +804,7 @@ public enum FileOps {
         var fromURL = work.appendingPathComponent(leaf)
         var staging: URL?
         defer { if let staging { removeScratch(staging) } }
-        var n = 1
+        var n = 1, lost = 0
         while n <= 999 {
             let to = name(n)
             try testCheckpoint?("publish", fromURL, nil)
@@ -801,6 +818,9 @@ public enum FileOps {
             }
             switch err {
             case EEXIST:
+                n += 1
+            case EBUSY where lost < mostLostNames:
+                lost += 1
                 n += 1
             case EXDEV where staging == nil:
                 // The scratch folder ended up on another volume. Copy into a private folder in the destination
@@ -821,18 +841,24 @@ public enum FileOps {
         throw FileKeyError("write_failed", "no unused file name in \(dest.path)")
     }
 
+    /// How many names FileKey's placeholders may lose (EBUSY from `renameExclusive`) before the work fails. Another program
+    /// may well take one, but on a disk where FileKey can never tell a placeholder is its own, it would leave an empty
+    /// file at every name there is.
+    static let mostLostNames = 3
+
     /// Rename `from` in the folder open as `fromFD` to `to` in the folder open as `toFD`, unless something has that name
     /// already (then EEXIST): never replacing anything. On a disk without an exclusive rename (ENOTSUP), a file gets a hard
     /// link at `to`, which also fails if the name is taken, and then loses its scratch name, but only on a disk that keeps
     /// extended attributes itself: on one that keeps them in a "._" file beside each item (an NFS share), a new link
-    /// doesn't get that file, so the quarantine flag would stay behind with the scratch name. A disk without both (exFAT)
-    /// gets it in two steps: an empty file or folder of FileKey's own takes the name first (O_EXCL, mkdir), and the rename
-    /// replaces that placeholder once it's checked to be still FileKey's and still empty. If it isn't, whoever changed it
-    /// has the name. Such a disk can't keep another program from writing into a file placeholder, or putting its own in
-    /// its place, between that check and the rename (a folder can't be renamed over one that isn't empty), and a crash
-    /// right then leaves it there, empty. A stop (`cancel`) that comes while the placeholder is made still stops it:
-    /// the placeholder goes again, and that's ECANCELED. `toPath` is `to`'s path, for the tests. `exclusiveOnly`: the
-    /// exclusive rename alone, ENOTSUP on a disk without it. Returns 0, or the errno.
+    /// doesn't get that file, so the quarantine flag would stay behind with the scratch name. A disk without both (exFAT,
+    /// a network share) gets it in two steps: an empty file or folder of FileKey's own takes the name first (O_EXCL,
+    /// mkdir), and the rename replaces that placeholder once it's checked to be still FileKey's and still empty. If it
+    /// isn't, whoever changed it has the name, and that's EBUSY (see `mostLostNames`). Such a disk can't keep another
+    /// program from writing into a file placeholder, or putting its own in its place, between that check and the rename
+    /// (a folder can't be renamed over one that isn't empty), and a crash right then leaves it there, empty. A stop
+    /// (`cancel`) that comes while the placeholder is made still stops it: the placeholder goes again, and that's
+    /// ECANCELED. `toPath` is `to`'s path, for the tests. `exclusiveOnly`: the exclusive rename alone, ENOTSUP on a disk
+    /// without it. Returns 0, or the errno.
     static func renameExclusive(_ fromFD: Int32, _ from: String, _ toFD: Int32, _ to: String, folder: Bool, toPath: String,
                                 cancel: CancelFlag? = nil, exclusiveOnly: Bool = false) -> Int32 {
         if renameatx_np(fromFD, from, toFD, to, UInt32(RENAME_EXCL)) == 0 { return 0 }
@@ -864,25 +890,33 @@ public enum FileOps {
                 return e
             }
         }
+        // A disk of the Mac's own kinds attached to it can say whether what's there is the very item FileKey made. A
+        // network disk can't be asked that: what its server says of a file just made may change once the file is closed (a
+        // WebDAV share then gives it another creation time), so there an empty item of the same kind is taken for it.
+        let tellsApart = ["apfs", "hfs", "exfat", "msdos"].contains(localDiskKind(toFD) ?? "")
         func stillOurs() -> Bool {
             var now = stat()
-            return fstatat(toFD, to, &now, AT_SYMLINK_NOFOLLOW) == 0 && now.st_dev == placeholder.st_dev && now.st_ino == placeholder.st_ino
-                && now.st_mode & S_IFMT == placeholder.st_mode & S_IFMT && (folder || now.st_size == 0)
+            guard fstatat(toFD, to, &now, AT_SYMLINK_NOFOLLOW) == 0, now.st_mode & S_IFMT == placeholder.st_mode & S_IFMT,
+                  folder || now.st_size == 0 else { return false }
+            return !tellsApart || (now.st_dev == placeholder.st_dev && now.st_ino == placeholder.st_ino
                 && now.st_birthtimespec.tv_sec == placeholder.st_birthtimespec.tv_sec
-                && now.st_birthtimespec.tv_nsec == placeholder.st_birthtimespec.tv_nsec
+                && now.st_birthtimespec.tv_nsec == placeholder.st_birthtimespec.tv_nsec)
         }
         try? testCheckpoint?("placeholder", URL(fileURLWithPath: toPath), nil)
         if cancel?.isCancelled == true {
             if stillOurs() { _ = removeEntry(toFD, to, folder: folder) }
             return ECANCELED
         }
-        guard stillOurs() else { return EEXIST }
-        if renameat(fromFD, from, toFD, to) == 0 { return 0 }
+        guard stillOurs() else { return EBUSY }
+        errno = EACCES // what `testKeepsFolders` plays
+        if !(folder && testKeepsFolders), renameat(fromFD, from, toFD, to) == 0 { return 0 }
         let e = errno
         // Take the placeholder away again while it's still FileKey's (a folder only goes while it's empty).
-        if stillOurs() { _ = removeEntry(toFD, to, folder: folder) }
+        let free = stillOurs() && removeEntry(toFD, to, folder: folder)
+        // A server that won't put a folder in an empty one's place (Windows won't) takes it once the name is free.
+        if folder, free, renameat(fromFD, from, toFD, to) == 0 { return 0 }
         // Something put in the folder meanwhile, or in its place, has the name now.
-        return [ENOTEMPTY, EEXIST, EISDIR, ENOTDIR].contains(e) ? EEXIST : e
+        return [ENOTEMPTY, EEXIST, EISDIR, ENOTDIR].contains(e) ? EBUSY : e
     }
 
     /// Fill the file open as `fd` through `body`, then sync it to disk.
@@ -904,7 +938,8 @@ public enum FileOps {
         defer { if isOpen { close(fd) } }
         try fill(fd, cancel: cancel, what: what, body)
         let marked = quarantine.map { mark(fd, $0) } ?? false
-        guard fchmod(fd, mode) == 0 else { throw FileKeyError("write_failed", "can't set permissions: \(posixMessage(errno))") }
+        let e = setMode(fd, mode)
+        guard e == 0 else { throw FileKeyError("write_failed", "can't set permissions: \(posixMessage(e))") }
         isOpen = false
         guard close(fd) == 0 else { throw FileKeyError("write_failed", "\(what): \(posixMessage(errno))") }
         return marked
@@ -1105,12 +1140,19 @@ public enum FileOps {
 
     // MARK: Scratch folders
 
-    /// A private scratch folder on the same volume as `dir` when possible, so publishing is one atomic
-    /// rename. It stays in the ledger until removed.
-    static func scratchDirectory(near dir: URL) throws -> URL {
+    /// A private scratch folder on the same volume as `dir` (held open as `dest`, when it's where the output goes) when
+    /// possible, so publishing is one atomic rename. It stays in the ledger until removed.
+    static func scratchDirectory(near dir: URL, open dest: Destination? = nil) throws -> URL {
         if !forceTempScratch,
            let d = try? FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: dir, create: true) {
-            return try adopt(d)
+            // One that can't be made private isn't used: it's at the top of the disk, where a server may let in people who
+            // can't open `dir`.
+            if isScratchPath(d.path), let made = try? adopt(d) { return made }
+            // Where macOS doesn't keep its temp folders out of sight at the top of the disk (a WebDAV share, or a disk with
+            // something else in their place), it makes one in plain sight ("(A Document Being Saved By FileKey)"), which
+            // the launch sweep wouldn't take for FileKey's. A hidden one of FileKey's own, in `dir`, is used instead.
+            rmdir(d.path) // nothing's in it yet
+            if let own = try? dest.map({ try privateDirectory(in: $0) }) ?? privateDirectory(in: dir, hidden: true) { return own }
         }
         return try privateDirectory(in: FileManager.default.temporaryDirectory, hidden: false)
     }
@@ -1121,7 +1163,7 @@ public enum FileOps {
         guard mkdir(d.path, 0o700) == 0 else {
             throw FileKeyError("write_failed", "can't make a folder in \(parent.path): \(posixMessage(errno))")
         }
-        return try adopt(d)
+        return try adopt(d, besideResult: hidden)
     }
 
     /// A private folder in `dest` (.filekey-scratch-<UUID>, hidden), made and opened through its descriptor.
@@ -1136,7 +1178,7 @@ public enum FileOps {
             unlinkat(dest.fd, name, AT_REMOVEDIR) // nothing's in it yet
             throw FileKeyError("write_failed", "can't save in \(dest.path): \(posixMessage(e))")
         }
-        return try adopt(URL(fileURLWithPath: dest.path(name), isDirectory: true), fd: fd)
+        return try adopt(URL(fileURLWithPath: dest.path(name), isDirectory: true), fd: fd, besideResult: true)
     }
 
     /// The scratch folders this run made and hasn't removed yet, each held open from the moment it's made, so that
@@ -1152,9 +1194,9 @@ public enum FileOps {
         return fd
     }
 
-    /// Record a new scratch folder (open as `fd`, or else at `d`), then make it private, before anything is written in
-    /// it. If either step fails, the folder is removed and the work refused.
-    private static func adopt(_ d: URL, fd given: Int32? = nil) throws -> URL {
+    /// Record a new scratch folder (open as `fd`, or else at `d`), then make it private (see `makePrivate`), before
+    /// anything is written in it. If either step fails, the folder is removed and the work refused.
+    private static func adopt(_ d: URL, fd given: Int32? = nil, besideResult: Bool = false) throws -> URL {
         let fd = given ?? open(d.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else {
             let e = errno
@@ -1166,7 +1208,7 @@ public enum FileOps {
         madeLock.unlock()
         do {
             try record(d, fd)
-            try makePrivate(fd)
+            try makePrivate(fd, besideResult: besideResult)
         } catch {
             removeScratch(d)
             throw error
@@ -1175,20 +1217,21 @@ public enum FileOps {
     }
 
     /// 0700 and no access-control entries, for the folder open as `fd`. A folder made inside one with inheritable ACL
-    /// entries gets them too, and they could let other users in despite 0700.
-    static func makePrivate(_ fd: Int32) throws {
+    /// entries gets them too, and they could let other users in despite 0700. `besideResult`: it's in the folder the
+    /// result goes into, and there a server that refuses either doesn't stop the work: who can open it is then up to the
+    /// server's own rules, as it will be for the result.
+    static func makePrivate(_ fd: Int32, besideResult: Bool = false) throws {
         var st = stat()
         guard fstat(fd, &st) == 0, st.st_mode & S_IFMT == S_IFDIR else {
             throw FileKeyError("write_failed", "can't make a private folder: \(posixMessage(errno))")
         }
-        if st.st_mode & 0o777 != 0o700, fchmod(fd, 0o700) != 0 {
-            throw FileKeyError("write_failed", "can't make a private folder: \(posixMessage(errno))")
-        }
-        if let empty = acl_init(0) {
+        let e = st.st_mode & 0o777 == 0o700 ? 0 : setMode(fd, 0o700, strict: !besideResult)
+        guard e == 0 else { throw FileKeyError("write_failed", "can't make a private folder: \(posixMessage(e))") }
+        if !testRefuseModes, let empty = acl_init(0) {
             _ = acl_set_fd_np(fd, empty, ACL_TYPE_EXTENDED) // fails harmlessly on disks without ACLs
             acl_free(UnsafeMutableRawPointer(empty))
         }
-        guard !hasACLEntries(fd: fd) else {
+        guard !hasACLEntries(fd: fd) || besideResult && localDiskKind(fd) == nil else {
             throw FileKeyError("write_failed", "can't make a private folder because it inherited access rules that couldn't be removed")
         }
     }
@@ -1217,28 +1260,37 @@ public enum FileOps {
         madeLock.unlock()
         guard let fd else { return }
         defer { close(fd) }
-        if removeFolder(fd, at: d.path) { unrecord(d) }
+        if case .removed = removeFolder(fd, at: d.path) { unrecord(d) }
     }
 
-    /// Remove the folder open as `fd`: everything in it, then the folder itself, by the name it has now (`path`,
-    /// or wherever it was moved) as long as that name still leads to it. True when it's gone, or empty with no
-    /// name leading to it; false when that can't be told (a disk that went away meanwhile).
-    static func removeFolder(_ fd: Int32, at path: String) -> Bool {
-        guard emptyFolder(fd) else { return false }
+    /// Remove the temp folder open as `fd`: everything in it, then the folder itself, by the name it has now (`path`,
+    /// or wherever it was moved) as long as that name still leads to it. Removed when it's gone, or empty with no name
+    /// leading to it; out of reach when that can't be told (a disk that went away meanwhile).
+    /// On a network disk only what FileKey makes in a temp folder goes (`isScratchItem`), and if there's anything else,
+    /// that stays, and the folder with it. Others can put things in it there, and a link made on the server in its place
+    /// looks like an ordinary folder from here, whatever folder it leads to.
+    static func removeFolder(_ fd: Int32, at path: String) -> Removal {
+        let onNetwork = localDiskKind(fd) == nil
+        guard let all = names(in: fd) else { return .outOfReach(errno) }
+        let own = onNetwork ? all.filter(isScratchItem) : all
+        guard remove(own, in: fd) else { return .outOfReach(errno) }
+        guard own.count == all.count else { return .notOurs }
         var st = stat(), named = stat()
-        guard fstat(fd, &st) == 0 else { return false }
+        guard fstat(fd, &st) == 0 else { return .outOfReach(errno) }
         let name = currentPath(fd) ?? path
-        guard lstat(name, &named) == 0 else { return errno == ENOENT || errno == ENOTDIR } // empty, and no name leads to it
-        guard named.st_dev == st.st_dev, named.st_ino == st.st_ino else { return true } // empty, and moved
-        return rmdir(name) == 0
+        guard lstat(name, &named) == 0 else {
+            return errno == ENOENT || errno == ENOTDIR ? .removed : .outOfReach(errno) // empty, and no name leads to it
+        }
+        guard named.st_dev == st.st_dev, named.st_ino == st.st_ino else { return .removed } // empty, and moved
+        return rmdir(name) == 0 ? .removed : .outOfReach(errno)
     }
 
-    /// Remove the folder at `url` and everything in it, never through a link (what a stop or a refused zip leaves).
-    static func removeTree(_ url: URL) {
-        let fd = open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { return }
-        defer { close(fd) }
-        _ = removeFolder(fd, at: url.path)
+    /// Whether `name` is one FileKey gives what it makes in a temp folder: the file being written, the finished one, a
+    /// folder's zip and the folder being unpacked, or the "._" file beside one, where macOS keeps its extended attributes
+    /// on a disk that can't. (An update has others, but never on a network disk.)
+    static func isScratchItem(_ name: [UInt8]) -> Bool {
+        let own = isSidecarName(name) ? name.dropFirst(2) : name[...]
+        return ["pending", "done", "folder.zip", "folder"].contains { own.elementsEqual($0.utf8) }
     }
 
     /// Remove the folder `name` in the folder open as `dirFD`, and everything in it, never through a link, and only
@@ -1254,14 +1306,19 @@ public enum FileOps {
         _ = unlinkat(dirFD, name, AT_REMOVEDIR)
     }
 
-    /// Remove everything in the folder open as `fd`, each item by its name in the folder holding it and never
-    /// through a link, so nothing outside it goes. True when it's empty.
+    /// Remove everything in the folder open as `fd`. True when it's empty.
     private static func emptyFolder(_ fd: Int32) -> Bool {
+        guard let all = names(in: fd) else { return false }
+        return remove(all, in: fd)
+    }
+
+    /// The names in the folder open as `fd`, "." and ".." left out, or nil when it can't be listed to the end.
+    private static func names(in fd: Int32) -> [[UInt8]]? {
         let copy = dup(fd)
-        guard copy >= 0 else { return false }
+        guard copy >= 0 else { return nil }
         guard let listing = fdopendir(copy) else {
             close(copy)
-            return false
+            return nil
         }
         rewinddir(listing)
         var names: [[UInt8]] = []
@@ -1272,34 +1329,46 @@ public enum FileOps {
                 listed = errno == 0 // the end, or a disk that stopped answering partway
                 break
             }
-            let name = withUnsafeBytes(of: entry.pointee.d_name) { Array($0.prefix(Int(entry.pointee.d_namlen))) }
+            let name = entryName(entry)
             if name != [0x2E], name != [0x2E, 0x2E] { names.append(name) }
         }
         closedir(listing)
-        guard listed else { return false }
-        var empty = true
+        return listed ? names : nil
+    }
+
+    /// Remove the items with these names in the folder open as `fd`, folders with everything in them, each by its name
+    /// in the folder holding it and never through a link, so nothing outside it goes. True when they're all gone.
+    private static func remove(_ names: [[UInt8]], in fd: Int32) -> Bool {
+        var gone = true
         for name in names {
             withCName(name) { c in
                 var st = stat()
                 guard fstatat(fd, c, &st, AT_SYMLINK_NOFOLLOW) == 0 else {
-                    if errno != ENOENT { empty = false } // gone meanwhile: on exFAT, a "._" file goes with its item
+                    if errno != ENOENT { gone = false } // gone meanwhile: on exFAT, a "._" file goes with its item
                     return
                 }
                 if st.st_mode & S_IFMT == S_IFDIR {
                     let sub = openat(fd, c, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
                     guard sub >= 0 else {
-                        empty = false
+                        gone = false
                         return
                     }
                     let emptied = emptyFolder(sub)
                     close(sub)
-                    if !emptied || !removeEntry(fd, c, folder: true) { empty = false }
+                    if !emptied || !removeEntry(fd, c, folder: true) { gone = false }
                 } else if !removeEntry(fd, c, folder: false) {
-                    empty = false
+                    gone = false
                 }
             }
         }
-        return empty
+        return gone
+    }
+
+    /// The name in an entry `readdir` gave. An entry is only as long as its name, and the last one ends where the listing's
+    /// memory does, so just the name is read, never the whole of `d_name`, which is declared with room for the longest.
+    static func entryName(_ entry: UnsafeMutablePointer<dirent>) -> [UInt8] {
+        let start = UnsafeRawPointer(entry) + MemoryLayout<dirent>.offset(of: \.d_name)!
+        return Array(UnsafeRawBufferPointer(start: start, count: Int(entry.pointee.d_namlen)))
     }
 
     /// Remove the item named `name` in the folder open as `fd`, which was just there. exFAT lists a name stored with
@@ -1346,6 +1415,10 @@ public enum FileOps {
         let volume = volumeIdentity(fd: fd).map { Data($0.utf8).hex } ?? "-"
         let line = "\(getpid()) \(ownStart) \(UInt32(bitPattern: st.st_dev)) \(st.st_ino) \(volume)\n\(d.path)"
         do {
+            // The ledger's own folder, made again if it's gone: it's empty most of the time, so something that tidies up
+            // may have cleared it away since FileKey opened.
+            try FileManager.default.createDirectory(at: entry.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
             try Data(line.utf8).write(to: entry, options: .atomic)
         } catch {
             throw FileKeyError("ledger_failed", "FileKey can't write to its Application Support folder. \(error.localizedDescription)")
@@ -1444,11 +1517,15 @@ public enum FileOps {
         }
     }
 
-    /// What became of the folder a ledger entry records.
+    /// What became of a temp folder, or of the one a ledger entry records.
     enum Removal { case removed, gone, notOurs, outOfReach(Int32) }
 
     /// Remove the folder a ledger entry records, if it's still that folder: on the disk it was made on (by volume,
-    /// not device number, which a disk can get anew when it comes back), the same inode, a folder of this user's.
+    /// not device number, which a disk can get anew when it comes back), the same inode, a folder of this user's. A
+    /// network disk may give its folders other inodes when it comes back (a WebDAV share does), or say they're someone
+    /// else's (an NFS server can take everyone for one user of its own), so there its path says it: the last part is a
+    /// random name of FileKey's or macOS's for it (`isScratchPath`). Only FileKey's own items in it go there, though, as
+    /// even that can be another folder (`removeFolder`).
     /// Gone only when its disk is there and it isn't, at its path or anywhere else on that disk (one moved with the
     /// folder it was in is found by its inode): one whose disk isn't connected, or is another disk mounted in its
     /// place, is out of reach.
@@ -1469,12 +1546,12 @@ public enum FileOps {
         var st = stat()
         guard fstat(fd, &st) == 0 else { return .outOfReach(errno) }
         guard r.isOnItsDisk(r.path) else { return r.volume == nil ? .notOurs : .outOfReach(EXDEV) }
-        guard st.st_mode & S_IFMT == S_IFDIR, st.st_ino == r.inode, st.st_uid == getuid() else {
+        guard st.st_mode & S_IFMT == S_IFDIR, localDiskKind(fd) == nil || st.st_ino == r.inode && st.st_uid == getuid() else {
             // Another item has its path now: the recorded folder may have moved with the folder it was in, and
             // something been put in its place since (a copy of the folder it was in, say). That one is left alone.
             return removeMoved(r, device: st.st_dev) ?? .notOurs
         }
-        return removeFolder(fd, at: r.path) ? .removed : .outOfReach(errno)
+        return removeFolder(fd, at: r.path)
     }
 
     /// The recorded folder, found by its inode on its disk (open as `device` now) after it moved with the folder it
@@ -1489,7 +1566,7 @@ public enum FileOps {
         guard fstat(fd, &st) == 0, st.st_dev == device, st.st_ino == r.inode, st.st_mode & S_IFMT == S_IFDIR,
               st.st_uid == getuid(), let now = currentPath(fd), now != r.path, isScratchPath(now),
               (now as NSString).lastPathComponent == (r.path as NSString).lastPathComponent else { return nil }
-        return removeFolder(fd, at: now) ? .removed : .outOfReach(errno)
+        return removeFolder(fd, at: now)
     }
 
     /// What a sweep did, for the app's log. `kept` entries stay in the ledger for a later launch: their

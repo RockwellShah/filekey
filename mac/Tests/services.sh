@@ -131,6 +131,8 @@ TESTKEY=$(printf '11%.0s' {1..32})
 new_key() { printf '%s%s' "$TESTKEY" "$1" | xxd -r -p | shasum -a 256 | cut -c1-64; }
 # The menu's items as last read back (menu option=0 or 1), joined by |.
 menu_line() { grep -o "event menu option=$1 items=.*" "$W/events.log" | tail -n 1 | sed 's/^event menu option=. items=//'; }
+# Why the test app keeps an idle Mac from going to sleep, as macOS lists it (nothing when it doesn't).
+awake() { /usr/bin/pmset -g assertions | grep "(FileKeyTest)" | sed -n 's/.*PreventUserIdleSystemSleep named: "\([^"]*\)".*/\1/p' | tr '\n' '|'; }
 # The progress window as it is now, read back from its views (test build only, file names left out), such as
 # "open=yes | title=Encrypt “*” | parts=request,footer | buttons=Stop | report=0".
 progress_line() { post_and_wait progress-window "progress-window open=" && grep -o "event progress-window open=.*" "$W/events.log" | tail -n 1 | sed 's/^event progress-window //'; }
@@ -214,6 +216,12 @@ screen_locked() { ioreg -n Root -d1 | grep '"CGSSessionScreenIsLocked"=Yes' > /d
 if screen_locked; then
   rm -rf "$W"
   echo "services: the screen is locked; unlock it and run again"
+  exit 2
+fi
+# Nor while another account has the screen (fast user switching): nothing of this one's comes to the front then.
+if [ "$(stat -f %u /dev/console)" != "$(id -u)" ]; then
+  rm -rf "$W"
+  echo "services: another account is on the screen; switch to this one and run again"
   exit 2
 fi
 # Nobody touches the Mac during a run, so the screen saver can come on partway and lock the screen, which fails the
@@ -985,14 +993,23 @@ check '[ $seen = 0 ] && [ $quiet = 0 ] && [ $bl = 0 ] && [ "$(events "progress-w
   "seen=$seen asking=$asking bl=$bl again=$again rc=$rc"
 # While a request works (the test build pauses after every chunk): Show Progress in the menu, and the window's
 # Stop stops the work. Whoever pressed Stop knows, so there's nothing to report and the window closes.
+# With another app in front once the work has taken a second (typing or a click there, with the Mac in use), the
+# window stays down, and Show Progress brings it up, as it would for the person.
 mkdir -p "$W/m2" && head -c 20000000 /dev/urandom > "$W/m2/$P.bin"
 defaults write "$BID" FKTestSlowMs -int 15
 WORKING="open=yes | title=FileKey | parts=progress,footer | buttons=Stop | report=0"
 before=$(events "request mode=lock"); stops=$(events "stop by=stop jobs=1 waiting=0"); stopped=$(events "stopped mode=lock")
+held=$(events "progress-window held by=background")
 "$PS" "$LOCK_SVC" "$W/m2/$P.bin" --wait 2 > /dev/null &
 P1=$!
 wait_for 'started lock $before' 10; going=$?
-wait_for '[ "$(progress_line)" = "$WORKING" ]' 4; seen=$?
+via=itself
+wait_for '[ "$(events "progress-window held by=background")" -gt $held ] || [ "$(progress_line)" = "$WORKING" ]' 4
+if [ "$(events "progress-window held by=background")" -gt $held ]; then
+  via=menu
+  post_with menu-pick "Show Progress" "test-menu-pick found="
+fi
+wait_for '[ "$(progress_line)" = "$WORKING" ]' 2; seen=$?
 post_and_wait menu "menu option=1"
 work_menu=$(menu_line 0)
 work_forward=$(forward_line 0)
@@ -1006,7 +1023,8 @@ wait "$P1"
 defaults delete "$BID" FKTestSlowMs
 check '[ $going = 0 ] && [ $seen = 0 ] && [ "$work_menu" = "Working…|Show Progress|Stop|-|$IDLE" ] && [ "$work_forward" = "Show Progress,$FORWARD" ] && [ "$pressed" = yes ] && [ "$(events "stop by=stop jobs=1 waiting=0")" = $((stops + 1)) ] && [ "$(events "stopped mode=lock")" = $((stopped + 1)) ] && [ ! -e "$W/m2/$P.bin.filekey" ] && only_in "$W/m2" "$P.bin" && [ $shut = 0 ] && all_freed' \
   "while a request works, the menu has Show Progress (which brings FileKey to the front) and Stop, the progress window shows how far it has got with Stop, and that Stop stops it: no output, nothing to report, and the window closes" \
-  "going=$going seen=$seen menu=$work_menu forward=$work_forward pressed=$pressed stops=$(( $(events "stop by=stop jobs=1 waiting=0") - stops )) stopped=$(( $(events "stopped mode=lock") - stopped )) output=$([ -e "$W/m2/$P.bin.filekey" ] && echo yes || echo no) shut=$shut freed=$(all_freed && echo yes || echo no)"
+  "going=$going seen=$seen via=$via menu=$work_menu forward=$work_forward pressed=$pressed stops=$(( $(events "stop by=stop jobs=1 waiting=0") - stops )) stopped=$(( $(events "stopped mode=lock") - stopped )) output=$([ -e "$W/m2/$P.bin.filekey" ] && echo yes || echo no) shut=$shut freed=$(all_freed && echo yes || echo no)"
+if [ $via = menu ]; then echo "      (another app was in front after the first second, so the window rightly stayed down until Show Progress)"; fi
 idle_icon=$(status_icon)
 check '[ "$busy_icon" = "symbol=touchid label=FileKey, waiting for your passkey" ] && [ "$work_icon" = "symbol=lock.fill label=FileKey, working" ] && [ "$idle_icon" = "symbol=lock.fill label=FileKey" ]' \
   "the menu bar icon is a fingerprint while a request has its turn at the sheet (for Accessibility, “FileKey, waiting for your passkey”), and the lock otherwise: “FileKey, working” while work goes on, “FileKey” once nothing is" \
@@ -1958,6 +1976,50 @@ wait_for 'holds_report' 3; told=$?
 ok_report
 check '[ $rc = 0 ] && [ "$(latest "setup-window closed by=")" = test-screen ] && [ "${after%% | title=*}" = "visible=no" ] && [ "$(events "stop by=test-screen jobs=0 waiting=1")" = $((locks + 1)) ] && [ $told = 0 ] && ! ready_set' \
   "a screen lock closes the setup window and ends its request: nothing is written, and the progress window says what the lock stopped"
+# A screen lock once the passkey is made and the lock itself is under way: that goes on, but the window goes all the same,
+# so the progress window says what its last screen would have about losing the passkey.
+LOSE="If you lose your new passkey, you'll need a backup key or its recovery code to open your files. Both are under Recovery in the FileKey menu."
+defaults write "$BID" FKPasskeyReady -bool false
+mkdir -p "$W/set11" && head -c 8000000 /dev/urandom > "$W/set11/$NAME.bin"
+defaults write "$BID" FKTestSlowMs -int 40
+before=$(events "request mode=lock"); chooses=$(shows choose); lockings=$(shows locking); readies=$(shows ready)
+goes=$(events "stop by=test-screen jobs=0 waiting=0 going-on=1")
+"$PS" "$LOCK_SVC" "$W/set11/$NAME.bin" --expect "$W/set11/$NAME.bin.filekey" --wait 30 > /dev/null &
+P1=$!
+wait_for '[ "$(shows choose)" -gt $chooses ]' 5
+spress "Create Passkey"
+wait_for 'started lock $before' 10; going=$?
+post_and_wait screen-locked "cleared by=test-screen"
+wait_for '[[ "$(swin)" == "visible=no"* ]]' 3; gone=$?
+wait "$P1"; rc=$?
+wait_for 'all_freed' 5; freed=$?
+defaults delete "$BID" FKTestSlowMs
+wait_for 'holds_report' 3; told=$?
+said=$(both_have "$LOSE"); named="$(report_has "$NAME") $(logs_have "$NAME")"
+ok_report
+check '[ $going = 0 ] && [ "$(shows locking)" = $((lockings + 1)) ] && [ "$(latest "setup-window closed by=")" = test-screen ] && [ $gone = 0 ] && [ "$(events "stop by=test-screen jobs=0 waiting=0 going-on=1")" = $((goes + 1)) ] && [ $rc = 0 ] && [ $freed = 0 ] && [ "$(shows ready)" = $readies ] && [ $told = 0 ] && [ "$said" = yes ] && [ "$named" = "no no" ]' \
+  "...and a screen lock during the first lock itself closes the window while the lock goes on, and the progress window says what losing the new passkey means and where the backup key and the recovery code are, naming no file" \
+  "going=$going gone=$gone rc=$rc freed=$freed told=$told said=$said named=$named"
+# The same for sleep with the last screen up, nothing pressed there yet. FileKey keeps the keyboard, with that to say.
+defaults write "$BID" FKPasskeyReady -bool false
+mkdir -p "$W/set12" && cp "$W/$NAME" "$W/set12/"
+chooses=$(shows choose); readies=$(shows ready); sleeps=$(events "stop by=test-sleep jobs=0 waiting=0")
+"$PS" "$LOCK_SVC" "$W/set12/$NAME" --expect "$W/set12/$NAME.filekey" --wait 10 > /dev/null &
+P1=$!
+wait_for '[ "$(shows choose)" -gt $chooses ]' 5
+spress "Create Passkey"
+wait_for '[ "$(shows ready)" -gt $readies ]' 10; up=$?
+wait "$P1"; rc=$?
+backs=$(events "front handed-back")
+post_and_wait sleep "stop by=test-sleep"
+wait_for '[[ "$(swin)" == "visible=no"* ]]' 3; gone=$?
+wait_for 'holds_report' 3; told=$?
+gave=$(( $(events "front handed-back") - backs ))
+said=$(both_have "$LOSE")
+ok_report
+check '[ $up = 0 ] && [ $rc = 0 ] && [ "$(latest "setup-window closed by=")" = test-sleep ] && [ $gone = 0 ] && [ "$(events "stop by=test-sleep jobs=0 waiting=0")" = $((sleeps + 1)) ] && [ $told = 0 ] && [ $gave = 0 ] && [ "$said" = yes ]' \
+  "...and so does sleep with the window's last screen up, FileKey keeping the keyboard until that's been seen" \
+  "up=$up rc=$rc gone=$gone told=$told gave=$gave said=$said"
 # An unlock on a Mac with no passkey set up yet goes straight to the usual sheet, never the setup window: only the
 # passkey that locked a file opens it. That passkey answering counts as one set up, so the first lock after it
 # doesn't open the setup window either.
@@ -2594,11 +2656,15 @@ PSPID=$!
 if wait_for 'started lock $before' 10; then
   paths="$(ledger_paths)"
   background; inactive=$?
+  told="$(awake)"
   "$PS" --post "$BID.stop" > /dev/null
   wait_for '[ "$(ledger_count)" = 0 ]' 10
   wait_for 'all_freed' 3
+  wait_for '[ -z "$(awake)" ]' 3; untold=$?
   check '[ $inactive = 0 ] && [ "$(events "stop by=test jobs=1")" = $((stops + 1)) ] && [ "$(events "stopped mode=lock")" = $((stopped + 1)) ] && [ ! -e "$W/big/big.bin.filekey" ] && all_gone "$paths" && only_in "$W/big" big.bin && all_freed' \
     "Stop in the background during a lock stops it at the next chunk: no output, nothing left beside the file, key freed"
+  check '[ "$told" = "Encrypting files|" ] && [ $untold = 0 ]' \
+    "...and until then macOS was told not to put the Mac to sleep when it's left alone, in words that name no file" "told=$told untold=$untold"
 else
   fail "Stop during a lock: the lock never started"
 fi
@@ -2650,28 +2716,45 @@ logs=$(logs_line)
 wait_for '[ "$(apptype)" = UIElement ]' 6; left=$?
 check '[ $rc = 0 ] && [ $noted = 0 ] && [ "$b1" = "!" ] && [ "$(events "cleared by=test-screen kept=0")" = $((cleared + 1)) ] && [ $unbadged = 0 ] && [ $shut = 0 ] && [ "${logs#*| days=}" = "0 lines=0" ] && [ $left = 0 ]' \
   "a screen lock clears what nobody has seen yet: the report naming the file goes, and its badge and Dock icon with it, and the Logs window is empty"
-mkdir -p "$W/sl" && head -c 20000000 /dev/urandom > "$W/sl/$P.bin"
+# Work that has its key goes on after a screen lock, naming nothing from then on. A request that still needs the person
+# (here at its sheet, which FKTestKeyHold holds) stops, and that's what the window reports.
+mkdir -p "$W/sl" "$W/slo" "$W/slk" && head -c 20000000 /dev/urandom > "$W/sl/$P.bin" && cp "$W/$NAME.filekey" "$W/slk/"
 defaults write "$BID" FKTestSlowMs -int 15
 NOTED="open=yes | title=FileKey | parts=report,footer | buttons=OK | report=1"
-cleared=$(events "cleared by=test-screen kept=0"); stops=$(events "stop by=test-screen jobs=1 waiting=0"); before=$(events "request mode=lock")
-"$PS" "$LOCK_SVC" "$W/sl/$P.bin" --wait 2 > /dev/null &
+cleared=$(events "cleared by=test-screen kept=0"); stops=$(events "stop by=test-screen jobs=0 waiting=1 going-on=1")
+before=$(events "request mode=lock"); dones=$(events "done mode=lock")
+"$PS" "$LOCK_SVC" "$W/sl/$P.bin" --expect "$W/sl/$P.bin.filekey" --wait 30 > /dev/null &
 PSPID=$!
 if wait_for 'started lock $before' 10; then
-  paths="$(ledger_paths)"
+  sheets=$(events "test-sheet up") # the lock's own sheet has been and gone
+  defaults write "$BID" FKTestKeyHold -bool true
+  "$PS" "$UNLOCK_SVC" "$W/slk/$NAME.filekey" --expect-none "$W/slk/$NAME" --wait 4 > /dev/null &
+  P2=$!
+  wait_for '[ "$(events "test-sheet up")" -gt $sheets ]' 5; up=$?
   post_and_wait screen-locked "cleared by=test-screen"
-  wait_for '[ "$(ledger_count)" = 0 ]' 10
-  wait_for 'all_freed' 3
+  wait_for 'shown_lines | tail -n 1 | grep -q "^rows=1 | Encrypting a file: "' 3; nameless=$?
+  defaults delete "$BID" FKTestKeyHold
+  wait "$PSPID"; rc=$?
+  wait "$P2"; rc2=$?
+  wait_for 'all_freed' 5; freed=$?
   wait_for '[ "$(progress_line)" = "$NOTED" ]' 3; told=$?
   logs=$(logs_line)
-  said=$(both_have "The screen locked, so FileKey stopped 1 job in progress."); named="$(report_has "$P.bin") $(logs_have "$P.bin")"
-  check '[ "$(events "cleared by=test-screen kept=0")" = $((cleared + 1)) ] && [ "$(events "stop by=test-screen jobs=1 waiting=0")" = $((stops + 1)) ] && [ ! -e "$W/sl/$P.bin.filekey" ] && all_gone "$paths" && only_in "$W/sl" "$P.bin" && all_freed && [ $told = 0 ] && [ "${logs#*| days=}" = "1 lines=1" ] && [ "$said" = yes ] && [ "$named" = "no no" ]' \
-    "a screen lock during a lock stops it (no output, nothing left beside the file, key freed) and clears the Logs window down to the note about what it stopped, which the progress window shows with OK" \
-    "said=$said named=$named"
+  said=$(both_have "The screen locked, so FileKey stopped 1 job waiting for your passkey."); logged=$(logs_have "Encrypted a file (")
+  named="$(report_has "$P") $(logs_have "$P")"
+  mv "$W/sl/$P.bin.filekey" "$W/slo/" && "$MAC/build-test/fkcli" unlock "$TESTKEY" "$W/slo/$P.bin.filekey" > /dev/null 2>&1
+  cmp -s "$W/slo/$P.bin" "$W/sl/$P.bin"; whole=$?
+  check '[ $rc = 0 ] && [ "$(events "cleared by=test-screen kept=0")" = $((cleared + 1)) ] && [ "$(events "done mode=lock")" = $((dones + 1)) ] && [ $whole = 0 ] && [ $freed = 0 ]' \
+    "a screen lock during a lock leaves it going: the locked copy appears, whole, and the key is freed" "rc=$rc whole=$whole freed=$freed"
+  check '[ $nameless = 0 ] && [ "$logged" = yes ] && [ "${logs#*| days=}" = "1 lines=2" ] && [ "$named" = "no no" ]' \
+    "...and names nothing from then on: its row says only that a file is being encrypted, and the Logs window, cleared, that one was" \
+    "nameless=$nameless logged=$logged logs=$logs named=$named"
+  check '[ $up = 0 ] && [ $rc2 = 0 ] && [ "$(events "stop by=test-screen jobs=0 waiting=1 going-on=1")" = $((stops + 1)) ] && [ $told = 0 ] && [ "$said" = yes ]' \
+    "...while a request at its passkey sheet then is stopped, and the progress window and the Logs window say so" "up=$up rc=$rc2 told=$told said=$said"
   press_ok
 else
   fail "a screen lock during a lock: the lock never started"
+  wait "$PSPID"
 fi
-wait "$PSPID"
 # A lid closed in the middle of a job: sleep stops it first, then the screen locks.
 sleeps=$(events "stop by=test-sleep jobs=1 waiting=0"); kept=$(events "cleared by=test-screen kept=1"); before=$(events "request mode=lock")
 "$PS" "$LOCK_SVC" "$W/sl/$P.bin" --wait 2 > /dev/null &
@@ -2693,7 +2776,8 @@ else
   fail "sleep, then a screen lock: the lock never started"
 fi
 wait "$PSPID"
-# The same for a file's unlock: Stop, a screen lock and sleep each stop it at its next chunk, and nothing is written.
+# The same for a file's unlock: Stop and sleep each stop it at its next chunk, and nothing is written, and a screen lock
+# leaves it going.
 mkdir -p "$W/su0" && cp "$W/sl/$P.bin" "$W/su0/" && "$MAC/build-test/fkcli" lock "$TESTKEY" "$W/su0/$P.bin" > /dev/null 2>&1
 ustop() { # ustop <dir> <notice> <event it ends with> <stop's by=>: a slowed Finder unlock there, stopped once it's writing
   local d="$W/$1" before stops stopped pid paths=""
@@ -2717,13 +2801,6 @@ ustop su1 stop "stop by=test " test
 check '[ $ustarted = 0 ] && [ $ustops = 1 ] && [ $ustopped = 1 ] && [ $uleft = 0 ]' \
   "Stop during a file's unlock stops it at the next chunk: no output, nothing left beside the .filekey, key freed" \
   "started=$ustarted stops=$ustops stopped=$ustopped left=$uleft"
-ustop su2 screen-locked "cleared by=test-screen" test-screen
-wait_for '[ "$(progress_line)" = "$NOTED" ]' 3; told=$?
-said=$(both_have "The screen locked, so FileKey stopped 1 job in progress.")
-press_ok
-check '[ $ustarted = 0 ] && [ $ustops = 1 ] && [ $ustopped = 1 ] && [ $uleft = 0 ] && [ $told = 0 ] && [ "$said" = yes ]' \
-  "...and a screen lock during a file's unlock: the same, and the progress window and the Logs window say it stopped a job in progress" \
-  "started=$ustarted stops=$ustops stopped=$ustopped left=$uleft told=$told said=$said"
 ustop su3 sleep "stop by=test-sleep" test-sleep
 wait_for '[ "$(progress_line)" = "$NOTED" ]' 3; told=$?
 said=$(both_have "The Mac went to sleep, so FileKey stopped 1 job in progress.")
@@ -2731,6 +2808,20 @@ press_ok
 check '[ $ustarted = 0 ] && [ $ustops = 1 ] && [ $ustopped = 1 ] && [ $uleft = 0 ] && [ $told = 0 ] && [ "$said" = yes ]' \
   "...and sleep during a file's unlock: the same, saying the Mac went to sleep" \
   "started=$ustarted stops=$ustops stopped=$ustopped left=$uleft told=$told said=$said"
+mkdir -p "$W/su2" && cp "$W/su0/$P.bin.filekey" "$W/su2/"
+before=$(events "request mode=unlock"); stops=$(events "stop by=test-screen jobs=0 waiting=0 going-on=1"); dones=$(events "done mode=unlock")
+"$PS" "$UNLOCK_SVC" "$W/su2/$P.bin.filekey" --expect "$W/su2/$P.bin" --wait 30 > /dev/null &
+PSPID=$!
+wait_for 'started unlock $before' 10; going=$?
+post_and_wait screen-locked "cleared by=test-screen"
+wait_for 'shown_lines | tail -n 1 | grep -q "^rows=1 | Decrypting a file: "' 3; nameless=$?
+wait "$PSPID"; rc=$?
+wait_for 'all_freed' 5; freed=$?
+closed_soon; quiet=$?
+logged=$(logs_have "Decrypted a file ("); named=$(logs_have "$P")
+check '[ $going = 0 ] && [ $rc = 0 ] && [ "$(events "stop by=test-screen jobs=0 waiting=0 going-on=1")" = $((stops + 1)) ] && [ "$(events "done mode=unlock")" = $((dones + 1)) ] && cmp -s "$W/su2/$P.bin" "$W/su0/$P.bin" && only_in "$W/su2" "$P.bin" "$P.bin.filekey" && [ $freed = 0 ] && [ $nameless = 0 ] && [ $quiet = 0 ] && [ "$logged" = yes ] && [ "$named" = no ]' \
+  "...while a screen lock during a file's unlock leaves it going: it comes out whole, nothing names it from then on, and there's nothing to report" \
+  "going=$going rc=$rc freed=$freed nameless=$nameless quiet=$quiet logged=$logged named=$named"
 rm -rf "$W/su0"
 # A screen lock or sleep while the passkey sheet is up: sheet_stop <notice> <event it ends with> <stop's by=> runs a
 # Finder unlock held at the stand-in sheet (FKTestKeyHold), then the notice, and notes what came of it.
@@ -2817,18 +2908,19 @@ check '[ $up = 0 ] && [ $ended = 0 ] && [ "$(events "recovery-window shown")" = 
 
 echo "== a stop just after a file is in place"
 # FileKey checks for a stop right up to the rename that puts a finished file in place; one that comes the moment
-# after can't undo it. FKTestHoldAt=published holds the work just after the rename, so a Stop or a screen lock comes
-# then: the file stays, whole, the next one never starts, and the progress window says the first finished anyway
-# (with no name, after a screen lock, which clears every name FileKey has shown).
+# after can't undo it. FKTestHoldAt=published holds the work just after the rename, so a Stop comes then: the file
+# stays, whole, the next one never starts, and the progress window says the first finished anyway (with no name, once
+# the screen has locked, which clears every name FileKey has shown).
 for d in late late2; do mkdir -p "$W/$d/o" && printf 'one\n' > "$W/$d/a.txt" && printf 'two\n' > "$W/$d/b.txt"; done
-late_lock() { # late_lock <dir> <notice> <event it ends with>: lock a.txt and b.txt there, stopping just after a.txt's rename
+late_lock() { # late_lock <dir> [locked]: lock a.txt and b.txt there, with a Stop just after a.txt's rename (locked: a screen lock first)
   holds=$(events "test-hold held at=published"); dones=$(events "done mode=lock")
   defaults write "$BID" FKTestHoldAt published
   "$PS" "$LOCK_SVC" "$W/$1/a.txt" "$W/$1/b.txt" --expect "$W/$1/a.txt.filekey" --wait 20 > /dev/null &
   local p=$!
   wait_for '[ "$(events "test-hold held at=published")" -gt $holds ]' 10; held=$?
   defaults delete "$BID" FKTestHoldAt
-  post_and_wait "$2" "$3"
+  if [ "${2:-}" = locked ]; then post_and_wait screen-locked "cleared by=test-screen"; fi
+  post_and_wait stop "stop by=test "
   post_and_wait hold-release "test-hold-released"
   wait "$p"; rc=$?
   wait_for 'all_freed' 5; freed=$?
@@ -2839,35 +2931,36 @@ late_lock() { # late_lock <dir> <notice> <event it ends with>: lock a.txt and b.
      && [ "$(events "done mode=lock")" = $((dones + 1)) ] && [ $orc = 0 ] && cmp -s "$W/$1/o/a.txt" "$W/$1/a.txt" \
      && [ ! -e "$W/$1/b.txt.filekey" ]; then whole=0; fi
 }
-late_lock late stop "stop by=test "
+late_lock late
 said=$(report_has "Encrypted a.txt anyway, since it was almost done.")
 logged=$(logs_have "(finished anyway, since it was almost done)")
 lines=$(report_count)
 press_ok
 check '[ $whole = 0 ] && [ "$said" = yes ] && [ "$logged" = yes ] && [ "$lines" = 1 ]' \
   "a Stop just after a file is renamed into place: it stays, whole, the next file never starts, and the progress window says it finished anyway"
-late_lock late2 screen-locked "cleared by=test-screen"
-said=$(report_has "Encrypted a file anyway, since it was almost done when the screen locked.")
+late_lock late2 locked
+said=$(report_has "Encrypted a file anyway, since it was almost done.")
 named=$(report_has "a.txt"); lnamed=$(logs_have "a.txt")
-logged=$(logs_have "Encrypted a file anyway, since it was almost done when the screen locked.")
+logged=$(logs_have "Encrypted a file anyway, since it was almost done.")
 lines=$(report_count)
 press_ok
-check '[ $whole = 0 ] && [ "$said" = yes ] && [ "$named" = no ] && [ "$lnamed" = no ] && [ "$logged" = yes ] && [ "$lines" = 2 ]' \
-  "...and a screen lock then: the same, said without the file's name (in the report, after the note about what the lock stopped, and in the Logs window)"
+check '[ $whole = 0 ] && [ "$said" = yes ] && [ "$named" = no ] && [ "$lnamed" = no ] && [ "$logged" = yes ] && [ "$lines" = 1 ]' \
+  "...and once the screen has locked: the same, said without the file's name in the progress window and the Logs window"
 # The same for an unlock of a.txt.filekey and b.txt.filekey, stopped just after a.txt is renamed into place.
 for d in ulate ulate2; do
   mkdir -p "$W/$d/u" && printf 'one\n' > "$W/$d/a.txt" && printf 'two\n' > "$W/$d/b.txt"
   "$MAC/build-test/fkcli" lock "$TESTKEY" "$W/$d/a.txt" > /dev/null 2>&1 && "$MAC/build-test/fkcli" lock "$TESTKEY" "$W/$d/b.txt" > /dev/null 2>&1
   mv "$W/$d/a.txt.filekey" "$W/$d/b.txt.filekey" "$W/$d/u/"
 done
-late_unlock() { # late_unlock <dir> <notice> <event it ends with>: unlock both there, stopping just after a.txt's rename
+late_unlock() { # late_unlock <dir> [locked]: unlock both there, with a Stop just after a.txt's rename (locked: a screen lock first)
   holds=$(events "test-hold held at=published"); dones=$(events "done mode=unlock")
   defaults write "$BID" FKTestHoldAt published
   "$PS" "$UNLOCK_SVC" "$W/$1/u/a.txt.filekey" "$W/$1/u/b.txt.filekey" --expect "$W/$1/u/a.txt" --wait 20 > /dev/null &
   local p=$!
   wait_for '[ "$(events "test-hold held at=published")" -gt $holds ]' 10; held=$?
   defaults delete "$BID" FKTestHoldAt
-  post_and_wait "$2" "$3"
+  if [ "${2:-}" = locked ]; then post_and_wait screen-locked "cleared by=test-screen"; fi
+  post_and_wait stop "stop by=test "
   post_and_wait hold-release "test-hold-released"
   wait "$p"; rc=$?
   wait_for 'all_freed' 5; freed=$?
@@ -2877,25 +2970,25 @@ late_unlock() { # late_unlock <dir> <notice> <event it ends with>: unlock both t
      && [ "$(events "done mode=unlock")" = $((dones + 1)) ] && cmp -s "$W/$1/u/a.txt" "$W/$1/a.txt" \
      && [ ! -e "$W/$1/u/b.txt" ] && [ "$(ls "$W/$1/u" | tr '\n' '|')" = "a.txt|a.txt.filekey|b.txt.filekey|" ]; then whole=0; fi
 }
-late_unlock ulate stop "stop by=test "
+late_unlock ulate
 said=$(report_has "Decrypted a.txt.filekey anyway, since it was almost done.")
 logged=$(logs_have "(finished anyway, since it was almost done)")
 lines=$(report_count)
 press_ok
 check '[ $whole = 0 ] && [ "$said" = yes ] && [ "$logged" = yes ] && [ "$lines" = 1 ]' \
   "a Stop just after an unlocked file is renamed into place: it stays, whole, the next file never starts, and the progress window says it finished anyway"
-late_unlock ulate2 screen-locked "cleared by=test-screen"
-said=$(report_has "Decrypted a file anyway, since it was almost done when the screen locked.")
+late_unlock ulate2 locked
+said=$(report_has "Decrypted a file anyway, since it was almost done.")
 named=$(report_has "a.txt"); lnamed=$(logs_have "a.txt")
-logged=$(logs_have "Decrypted a file anyway, since it was almost done when the screen locked.")
+logged=$(logs_have "Decrypted a file anyway, since it was almost done.")
 lines=$(report_count)
 press_ok
-check '[ $whole = 0 ] && [ "$said" = yes ] && [ "$named" = no ] && [ "$lnamed" = no ] && [ "$logged" = yes ] && [ "$lines" = 2 ]' \
-  "...and an unlock the same, after a Stop or a screen lock (then said without the file's name)"
+check '[ $whole = 0 ] && [ "$said" = yes ] && [ "$named" = no ] && [ "$lnamed" = no ] && [ "$logged" = yes ] && [ "$lines" = 1 ]' \
+  "...and an unlock the same, once the screen has locked too (then said without the file's name)"
 
 echo "== a screen lock while stopped work is still finishing"
 # A stop takes hold at the work's next chunk, but a slow disk can keep a read or write going for a while first. A
-# screen lock clears every name FileKey has shown, so a row still up while the work finishes says only that it's
+# screen lock clears every name FileKey has shown, so a row still up while stopped work finishes says only that it's
 # stopping. FKTestHoldAt=publish holds the work just before its rename, as such a disk would.
 mkdir -p "$W/held" && printf 'one\n' > "$W/held/a.txt"
 holds=$(events "test-hold held at=publish")
@@ -2905,6 +2998,7 @@ PSPID=$!
 wait_for '[ "$(events "test-hold held at=publish")" -gt $holds ]' 10; held=$?
 defaults delete "$BID" FKTestHoldAt
 wait_for 'shown_lines | tail -n 1 | grep -qF "“*”"' 5; named=$?
+post_and_wait stop "stop by=test "
 post_and_wait screen-locked "cleared by=test-screen"
 wait_for '[ "$(shown_lines | tail -n 1)" = "rows=1 | Stopping… bar=busy" ]' 3; nameless=$?
 post_and_wait hold-release "test-hold-released"

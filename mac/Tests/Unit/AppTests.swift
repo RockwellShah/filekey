@@ -5,6 +5,7 @@ import AppKit
 import AuthenticationServices
 import CryptoKit
 import Foundation
+import IOKit.pwr_mgt
 
 @MainActor
 func appTests() {
@@ -14,6 +15,7 @@ func appTests() {
     progressRowTests()
     keyFailureTests()
     stopLineTests()
+    keepAwakeTests()
     updateTests()
     updatePageTests()
     whatsNewTests()
@@ -110,6 +112,15 @@ private func progressRowTests() {
                && row(.unpacking, 7, 7).text == "Saving “Video.mov”…" && row(.copying, 3, 3).fraction == 1)
     expect("AP-19 LK-61 UL-42", "a copy to another disk, and a folder being unpacked, each say so",
            row(.copying, 1, 4).text.hasPrefix("Copying “Video.mov” to its folder: ") && row(.unpacking, 1, 4, mode: .unlock, name: "Photos").text.hasPrefix("Unpacking “Photos”: "))
+    func nameless(_ stage: FileOps.Progress.Stage?, _ done: UInt64, _ total: UInt64, mode: Mode = .lock, index: Int = 1, count: Int = 1) -> ProgressWindow.Row {
+        Wording.progressRow(WorkProgress.Snapshot(name: "Video.mov", index: index, count: count, stage: stage, done: done, total: total), mode: mode, named: false)
+    }
+    let half = nameless(.working, 1, 2, index: 2, count: 3)
+    expect("AP-59 LK-49 UL-59", "once the screen has locked, a row says how far the work has got without the file's name",
+           half.text.hasPrefix("Encrypting a file (2 of 3): ") && half.fraction == 0.5
+               && nameless(.working, 1, 2, mode: .unlock).text.hasPrefix("Decrypting a file: ") && nameless(nil, 0, 0, mode: .unlock).text == "Decrypting a file…"
+               && nameless(.zipping, 0, 0).text == "Preparing a folder to encrypt…" && nameless(.unpacking, 1, 4, mode: .unlock).text.hasPrefix("Unpacking a folder: ")
+               && nameless(.copying, 1, 4).text.hasPrefix("Copying a file to its folder: ") && nameless(.working, 10, 10).text == "Saving a file…")
 }
 
 @MainActor
@@ -152,6 +163,37 @@ private func stopLineTests() {
                && Wording.stopLine(.sleep, inProgress: 0, waiting: 1, waitingForCode: 0) == "The Mac went to sleep, so FileKey stopped 1 job waiting for your passkey.")
     expect("PK-21 AP-53", "...three kinds read as a list",
            Wording.stopLine(.stop, inProgress: 2, waiting: 1, waitingForCode: 1) == "Stopped 2 jobs in progress, 1 waiting for your passkey and 1 waiting for a recovery code.")
+}
+
+// MARK: Keeping the Mac awake
+
+/// Why this process keeps an idle Mac from going to sleep, as macOS has it (what `pmset -g assertions` lists).
+private func reasonsAwake() -> [String] {
+    var all: Unmanaged<CFDictionary>?
+    guard IOPMCopyAssertionsByProcess(&all) == kIOReturnSuccess,
+          let byProcess = all?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else { return [] }
+    return (byProcess[NSNumber(value: getpid())] ?? [])
+        .filter { $0[kIOPMAssertionTypeKey] as? String == kIOPMAssertionTypePreventUserIdleSystemSleep }
+        .compactMap { $0[kIOPMAssertionNameKey] as? String }.sorted()
+}
+
+@MainActor
+private func keepAwakeTests() {
+    /// Whether macOS has just these reasons, or does within 2 seconds.
+    func settles(on reasons: [String]) -> Bool {
+        let limit = Date(timeIntervalSinceNow: 2)
+        while reasonsAwake() != reasons, Date() < limit { usleep(20_000) }
+        return reasonsAwake() == reasons
+    }
+    let before = reasonsAwake()
+    let lock = Job(mode: .lock, keySource: .passkey).keepAwake(), unlock = Job(mode: .unlock, keySource: .recoveryCode).keepAwake()
+    let both = settles(on: ["Decrypting files", "Encrypting files"])
+    ProcessInfo.processInfo.endActivity(lock)
+    let one = settles(on: ["Decrypting files"])
+    ProcessInfo.processInfo.endActivity(unlock)
+    let none = settles(on: [])
+    expect("AP-57", "while a request's work goes on, macOS is told not to put the Mac to sleep when it's left alone, in words that name no file, and each request takes its own back when its work ends",
+           before.isEmpty && both && one && none)
 }
 
 // MARK: Check for Updates
