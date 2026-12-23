@@ -1,158 +1,138 @@
-param([Parameter(Mandatory)] [string] $Built)
-$ErrorActionPreference = "Continue"
-$look = "C:\look"
-New-Item -ItemType Directory $look -Force | Out-Null
-icacls $look /grant "Everyone:(OI)(CI)F" | Out-Null
-function Say([string] $What) { Write-Host "`n=== $(Get-Date -Format HH:mm:ss) $What" }
-function Told([string] $What, [int] $Seconds = 6) {
-    Start-Sleep $Seconds
-    Write-Host "--- $What"
-    if (Test-Path "$look\told.txt") { Get-Content "$look\told.txt" | ForEach-Object { Write-Host "  $_" }; Remove-Item "$look\told.txt" } else { Write-Host "  (nothing)" }
+# Pictures for the Store, of the real thing.
+using namespace System.Windows.Automation
+param([Parameter(Mandatory)] [string] $Bundle, [int] $Steps = 2)
+Add-Type -Path "$PSScriptRoot/display.cs"
+$program = "$env:LOCALAPPDATA\Microsoft\WindowsApps\filekey.exe"
+$tests = "$PSScriptRoot/../../desktop/tests"
+. "$tests/windows.ps1"
+. "$PSScriptRoot/../../desktop/windows/sdk.ps1"
+Add-Type -AssemblyName System.Drawing
+function Say([string] $What) { Write-Host "=== $(Get-Date -Format HH:mm:ss) $What" }
+function Photo([string] $Name) {
+    [Display]::RealPixels()
+    $picture = [Drawing.Bitmap]::new(1920, 1080)
+    [Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+    $kept = [IO.MemoryStream]::new()
+    $picture.Save($kept, [Drawing.Imaging.ImageFormat]::Png)
+    $text = [Convert]::ToBase64String($kept.ToArray())
+    for ($at = 0; $at -lt $text.Length; $at += 60000) { Write-Host "PHOTO $Name $($text.Substring($at, [Math]::Min(60000, $text.Length - $at)))" }
+    Say "photo $Name, $($kept.Length) bytes"
 }
-$processor = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x64" }
-$kits = "${env:ProgramFiles(x86)}\Windows Kits\10"
-$tools = (Get-Item "$kits\bin\10.*\$processor\makeappx.exe" | Sort-Object { [version] $_.Directory.Parent.Name } | Select-Object -Last 1).DirectoryName
+function Press([string] $Name) {
+    $is_it = [PropertyCondition]::new([AutomationElement]::NameProperty, $Name)
+    $it = Until "$Name in FileKey's window" { Get-WindowOf FileKey | ForEach-Object { $_.FindFirst("Descendants", $is_it) } | Select-Object -First 1 }
+    $it.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+}
+function Place([string] $Of, [int] $X, [int] $Y) {
+    $window = Until "a window of $Of" { Get-WindowOf $Of | Select-Object -First 1 }
+    [Display]::RealPixels()
+    [void] [Display]::SetWindowPos([IntPtr] $window.Current.NativeWindowHandle, [IntPtr]::Zero, $X, $Y, 0, 0, 1 + 4)
+    $at = $window.Current.BoundingRectangle
+    Say "$Of is at $at"
+}
 
 Say "the screen"
-Add-Type -TypeDefinition @'
-using System;
-using System.Collections.Generic;
-using System.Runtime.InteropServices;
-public static class Display {
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    public struct Mode {
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string device;
-        public short specVersion, driverVersion, size, driverExtra; public int fields, x, y, orientation, fixedOutput;
-        public short color, duplex, yResolution, ttOption, collate;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string form;
-        public short logPixels; public int bits, width, height, flags, frequency, icm, icmIntent, media, dither, r1, r2, panX, panY;
-    }
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsW(string device, int which, ref Mode mode);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsW(ref Mode mode, int flags);
-    static Mode Empty() { var mode = new Mode(); mode.size = (short)Marshal.SizeOf(mode); return mode; }
-    public static string Now() { var mode = Empty(); EnumDisplaySettingsW(null, -1, ref mode); return mode.width + "x" + mode.height + "x" + mode.bits; }
-    public static List<string> All() {
-        var found = new List<string>();
-        var mode = Empty();
-        for (int n = 0; EnumDisplaySettingsW(null, n, ref mode); n++) { var name = mode.width + "x" + mode.height; if (!found.Contains(name)) found.Add(name); }
-        return found;
-    }
-    public static int Set(int width, int height) {
-        var mode = Empty(); EnumDisplaySettingsW(null, -1, ref mode);
-        mode.width = width; mode.height = height; mode.fields = 0x80000 | 0x100000;
-        return ChangeDisplaySettingsW(ref mode, 0);
-    }
+[Display]::RealPixels()
+Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { Say "open: $($_.Name) $($_.MainWindowTitle)" }
+Get-Process WWAHost, CloudExperienceHost, UserOOBEBroker, SystemSettings -ErrorAction Ignore | Stop-Process -Force -ErrorAction Continue
+Say "size: $([Display]::Set(1920, 1080)), scale: $([Display]::Scale($Steps)), icons: $([Display]::ToggleIcons())"
+$paper = [Drawing.Bitmap]::new(1920, 1080)
+$brush = [Drawing.Drawing2D.LinearGradientBrush]::new([Drawing.Rectangle]::new(0, 0, 1920, 1080), [Drawing.Color]::FromArgb(224, 235, 248), [Drawing.Color]::FromArgb(158, 187, 224), 90)
+[Drawing.Graphics]::FromImage($paper).FillRectangle($brush, 0, 0, 1920, 1080)
+$paper.Save("$notes\paper.png")
+Say "wallpaper: $([Display]::Wallpaper("$notes\paper.png"))"
+$mine = "HKCU:\Software\Microsoft\Windows\CurrentVersion"
+foreach ($what in @("Search", "SearchboxTaskbarMode", 0), @("Explorer\Advanced", "ShowTaskViewButton", 0), @("Explorer\Advanced", "TaskbarDa", 0), @("Explorer\Advanced", "ShowCopilotButton", 0), @("Explorer\Advanced", "HideFileExt", 0)) {
+    try { New-ItemProperty "$mine\$($what[0])" $what[1] -Value $what[2] -PropertyType DWord -Force -ErrorAction Stop | Out-Null } catch { Say "$($what[1]): $_" }
 }
-'@
-Write-Host "  now $([Display]::Now()), can be $([Display]::All() -join " ")"
-Write-Host "  1920x1080: $([Display]::Set(1920, 1080)), now $([Display]::Now())"
-quser | Write-Host
+Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Name -notin "explorer", "TextInputHost" } | ForEach-Object { [void] [Display]::ShowWindow($_.MainWindowHandle, 0) }
 
-Say "a package"
-$winmd = "$kits\UnionMetadata\$(Split-Path (Split-Path $tools) -Leaf)\Windows.winmd"
-$facade = Get-ChildItem "${env:ProgramFiles(x86)}\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.*\Facades\System.Runtime.dll" | Select-Object -Last 1
-Write-Host "  $winmd $(Test-Path $winmd), $($facade.FullName)"
-$compiler = "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-if (-not (Test-Path $compiler)) { $compiler = "$env:SystemRoot\Microsoft.NET\FrameworkArm64\v4.0.30319\csc.exe" }
-& $compiler /nologo /target:winexe "/out:$look\standin.exe" "/r:$winmd" "/r:$($facade.FullName)" "$PSScriptRoot\standin.cs" | Write-Host
-Copy-Item "$PSScriptRoot\task.ps1", "$PSScriptRoot\first.ps1" $look
-$folder = "$look\standin1"
-$assets = (New-Item -ItemType Directory "$folder\Assets" -Force).FullName
-$icons = (Resolve-Path "$PSScriptRoot\..\..\desktop\icons").Path
-foreach ($name in "Square44x44Logo", "Square150x150Logo", "StoreLogo", "Document") { Copy-Item "$icons\app\256.png" "$assets\$name.png" }
-Copy-Item "$look\standin.exe" "$folder\FileKey.exe"
-Copy-Item "$Built\filekey_explorer.dll" $folder
-$manifest = (Get-Content -Raw "$PSScriptRoot\AppxManifest.xml").Replace('"VERSION"', '"1.0.0.0"').Replace('"PROCESSOR"', "`"$processor`"")
-[IO.File]::WriteAllText("$folder\AppxManifest.xml", $manifest)
-& "$tools\makeappx.exe" pack /d $folder /p "$look\standin1.msix" /o | Select-Object -Last 3 | Write-Host
-$made = New-SelfSignedCertificate -Type Custom -Subject "CN=FileKey for a test" -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My `
+Say "the package"
+$work = (New-Item -ItemType Directory "$notes\packages").FullName
+Copy-Item $Bundle "$work\FileKey.msixbundle"
+Use makeappx unbundle /p "$work\FileKey.msixbundle" /d "$work\bundle"
+Use makeappx unpack /p "$work\bundle\FileKey-$this_processor.msix" /d "$work\new"
+$identity = ([xml] (Get-Content -Raw "$work\new\AppxManifest.xml")).Package.Identity
+$made = New-SelfSignedCertificate -Type Custom -Subject $identity.Publisher -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My `
     -NotAfter (Get-Date).AddDays(30) -TextExtension "2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}"
-Export-Certificate -Cert $made -FilePath "$look\test.cer" | Out-Null
-Import-Certificate "$look\test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
-& "$tools\signtool.exe" sign /q /fd SHA256 /sha1 $made.Thumbprint "$look\standin1.msix" | Write-Host
-Add-AppxPackage "$look\standin1.msix"
-$family = (Get-AppxPackage app.filekey.FileKey).PackageFamilyName
-explorer.exe "shell:AppsFolder\$family!FileKey"
-Told "from the Start menu"
-Set-Content "$look\a.filekey" "x"
-Invoke-Item "$look\a.filekey"
-Told "a file is opened"
-& filekey.exe --encrypt "$look\a.filekey"
-Told "by its alias"
-Invoke-CommandInDesktopPackage -PackageFamilyName $family -AppId FileKey -Command powershell.exe -Args "-NoProfile -ExecutionPolicy Bypass -File C:\look\task.ps1 enable" -PreventBreakaway
-Start-Sleep 8
-Get-Content "$look\task.txt" | ForEach-Object { Write-Host "  $_" }
+$trusted = [Security.Cryptography.X509Certificates.X509Store]::new("TrustedPeople", "LocalMachine")
+$trusted.Open("ReadWrite")
+$trusted.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new((Get-Item "Cert:\CurrentUser\My\$($made.Thumbprint)").RawData))
+Use signtool sign /q /fd SHA256 /sha1 $made.Thumbprint "$work\FileKey.msixbundle"
+Add-AppxPackage "$work\FileKey.msixbundle"
+$family = (Get-AppxPackage $identity.Name).PackageFamilyName
+$start = "shell:AppsFolder\$family!FileKey"
+$settings = "$env:LOCALAPPDATA\Packages\$family\LocalCache\Local\FileKey"
 
-Say "Explorer starts again"
-$run = "HKCU:\Software\Microsoft\Windows\CurrentVersion"
-New-Item "$run\Run" -ErrorAction Ignore | Out-Null
-New-ItemProperty "$run\Run" "Look" -Value 'cmd /c echo an ordinary entry ran >> C:\look\told.txt' -Force | Out-Null
-New-Item "$run\Explorer\Serialize" -Force | New-ItemProperty -Name StartupDelayInMSec -Value 0 -PropertyType DWord -Force | Out-Null
-foreach ($key in Get-ChildItem "$run\Explorer\SessionInfo" -Recurse -ErrorAction Ignore | Where-Object PSChildName -in "StartupHasBeenRun", "RunStuffHasBeenRun", "UserInitHasBeenRun") {
-    Remove-Item $key.PSPath -Recurse
-    Write-Host "  removed $($key.Name)"
-}
-Stop-Process -Name explorer -Force
-Start-Sleep 5
-if (-not (Get-Process explorer -ErrorAction Ignore)) { Write-Host "  no explorer by itself"; Start-Process explorer.exe }
-Told "after Explorer started again" 75
+Say "files"
+$folder = (New-Item -ItemType Directory "$env:USERPROFILE\Documents\Paperwork").FullName
+foreach ($name in "Contracts", "Photos") { [void] (New-Item -ItemType Directory "$folder\$name") }
+$random = [Random]::new(7)
+function Fill([string] $Name, [int] $Bytes) { $some = [byte[]]::new($Bytes); $random.NextBytes($some); [IO.File]::WriteAllBytes("$folder\$Name", $some) }
+Fill "Bank statement.pdf" 412873
+Fill "Insurance policy.pdf" 1834211
+Fill "Passport scan.jpg" 2914377
+Fill "Tax return 2026.pdf" 1287340
+Fill "Tax return 2025.pdf" 1194822
+[void] (New-Item -ItemType Directory "$folder\Medical records")
+Fill "Medical records\a.pdf" 3482113
+$video = [IO.File]::Create("$folder\Wedding video.mp4"); $video.SetLength(6GB); $video.Close()
+$lock = "$PSScriptRoot\..\..\desktop\target\release\examples\fk.exe"
+foreach ($name in "Tax return 2025.pdf", "Medical records", "Wedding video.mp4") { & $lock lock ("11" * 32) "$folder\$name" | Write-Host; Remove-Item -Recurse "$folder\$name" }
+$code = (Get-Content -Raw "$PSScriptRoot/../../reference/test/vectors.json" | ConvertFrom-Json).identity.sender.recovery_bech32m
 
-if ($processor -ne "x64") { return }
-Say "another person logs in"
-$password = "Look 1 " + [guid]::NewGuid()
-New-LocalUser looker -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
-Add-LocalGroupMember Administrators looker
-$server = "HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server"
-Set-ItemProperty $server fDenyTSConnections 0
-Get-Service TermService | Out-String | Write-Host
-Start-Service TermService
-Enable-NetFirewallRule -DisplayGroup "Remote Desktop" -ErrorAction Continue
-New-Item "HKCU:\Software\Microsoft\Terminal Server Client" -Force | New-ItemProperty -Name AuthenticationLevelOverride -Value 0 -PropertyType DWord -Force | Out-Null
-cmdkey /generic:TERMSRV/127.0.0.2 "/user:$env:COMPUTERNAME\looker" "/pass:$password" | Out-Null
-function Photo([string] $Name) {
-    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-    $area = [Windows.Forms.SystemInformation]::VirtualScreen
-    $picture = New-Object Drawing.Bitmap $area.Width, $area.Height
-    [Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
-    $small = New-Object Drawing.Bitmap $picture, 960, ([int] (960 * $area.Height / $area.Width))
-    $kept = New-Object IO.MemoryStream
-    $small.Save($kept, [Drawing.Imaging.ImageFormat]::Jpeg)
-    Write-Host "PHOTO $Name $([Convert]::ToBase64String($kept.ToArray()))"
-}
-function Connect {
-    Start-Process mstsc "/v:127.0.0.2 /w:1280 /h:800"
-    foreach ($n in 1..60) {
-        Start-Sleep 2
-        $session = (Get-Process explorer -IncludeUserName -ErrorAction Ignore | Where-Object UserName -like "*\looker").SessionId | Select-Object -First 1
-        if ($session) { Write-Host "  $(Get-Date -Format HH:mm:ss) in, session $session"; return $session }
-    }
-    Write-Host "  never got in"
-    quser | Write-Host
-    Photo "stuck"
-}
-$session = Connect
-if (-not $session) { return }
-Start-Sleep 20
-Photo "in"
-$action = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File C:\look\first.ps1"
-Register-ScheduledTask look -Action $action -Principal (New-ScheduledTaskPrincipal -UserId looker -LogonType Interactive) | Out-Null
-Start-ScheduledTask look
-foreach ($n in 1..45) { Start-Sleep 2; if (Test-Path "$look\first.done") { break } }
-Get-Content "$look\first.txt" -ErrorAction Ignore | ForEach-Object { Write-Host "  $_" }
-Get-Content "$look\task.txt" -ErrorAction Ignore | ForEach-Object { Write-Host "  $_" }
-Told "in their first session"
-Say "they log out"
-logoff $session
-Start-Sleep 10
-quser | Write-Host
-Get-Process mstsc -ErrorAction Ignore | Stop-Process
-Told "until then" 1
-Say "they log in again"
-$session = Connect
-Told "at login" 60
-Photo "at-login"
-Told "a while later" 60
-Get-WinEvent -LogName "Microsoft-Windows-Shell-Core/Operational" -MaxEvents 200 -ErrorAction Ignore | Where-Object { $_.TimeCreated -gt (Get-Date).AddMinutes(-3) -and $_.Message -match "startup|Run|FileKey|logon" } |
-    ForEach-Object { Write-Host "  $($_.TimeCreated.ToString("HH:mm:ss")) $($_.Id) $(($_.Message -split "`n")[0])" }
-if ($session) { logoff $session }
+Say "welcome"
+explorer.exe $start
+Place "FileKey" 600 180
+Start-Sleep 2
+Photo "welcome"
+Quit
+Set-Used $settings
+Open-Folder
+$explorer.Document.CurrentViewMode = 4
+$explorer.Left = 90; $explorer.Top = 60; $explorer.Width = 1130; $explorer.Height = 620
+Start-Sleep 2
+Photo "explorer"
+
+Say "menu"
+Open-Menu "Tax return 2026.pdf"
+$item = Until "FileKey in the menu" { Get-MenuItem "Encrypt with FileKey" | Select-Object -First 1 }
+$at = $item.Current.BoundingRectangle
+[void] [Display]::SetCursorPos($at.X + $at.Width / 2, $at.Y + $at.Height / 2)
+Start-Sleep 1
+Photo "menu"
+Press-MenuItem $item
+[void] (Until "Windows' passkey window" { "$(Get-TextOf CredentialUIBroker)" -match "Passkey for filekey\.app" })
+Start-Sleep 2
+Photo "passkey"
+Quit
+
+Say "home"
+explorer.exe $start
+Place "FileKey" 1230 90
+Start-Sleep 2
+[void] [Display]::SetCursorPos(1900, 500)
+Start-Sleep 1
+Photo "home"
+Press "Recovery"
+Start-Sleep 1
+Photo "recovery"
+Press "Decrypt with Recovery Code…"
+[void] (Until "the file chooser" { "$(Get-TextOf FileKey)" -match "File name:" })
+Start-Sleep 1
+[System.Windows.Forms.SendKeys]::SendWait("$folder{ENTER}")
+Start-Sleep 2
+[System.Windows.Forms.SendKeys]::SendWait('"Medical records.zip.filekey" "Tax return 2025.pdf.filekey" "Wedding video.mp4.filekey"{ENTER}')
+[void] (Until "the window for the code" { "$(Get-TextOf FileKey)" -match "Enter your recovery code" })
+Start-Sleep 1
+Photo "code"
+[System.Windows.Forms.SendKeys]::SendWait($code)
+Start-Sleep 1
+[System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+foreach ($n in 1..6) { Start-Sleep -Milliseconds 1500; Photo "progress$n" }
+foreach ($n in 1..60) { Start-Sleep 1; if (Test-Path "$folder\Wedding video.mp4") { break } }
+Start-Sleep 3
+Get-ChildItem $folder | Out-String | Write-Host
+Photo "decrypted"
+Quit
 exit 0
