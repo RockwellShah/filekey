@@ -142,7 +142,8 @@ foreach ($case in $cases) {
 $windows = "HKCU:\Software\Microsoft\Windows\CurrentVersion"
 New-Item "$windows\Run" -ErrorAction Ignore | Out-Null
 New-ItemProperty "$windows\Run" "FileKey test" -Value "`"$notes\stand-in.exe`" --something-else" | Out-Null
-Get-ChildItem "$windows\Explorer\SessionInfo" -Recurse | Where-Object PSChildName -in "StartupHasBeenRun", "RunStuffHasBeenRun" | Remove-Item -Recurse
+$noted = Get-ChildItem "$windows\Explorer\SessionInfo" -Recurse | Where-Object PSChildName -in "StartupHasBeenRun", "RunStuffHasBeenRun"
+$noted | Remove-Item -Recurse
 Stop-Process -Name explorer -Force
 $told = try { Until "what opens at login" { Get-Told } 60 } catch { $null }
 Start-Sleep 20
