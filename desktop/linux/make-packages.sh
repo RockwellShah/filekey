@@ -20,10 +20,10 @@ put "$program" bin/filekey 755
 put app.filekey.FileKey.desktop share/applications/app.filekey.FileKey.desktop
 put app.filekey.FileKey.metainfo.xml share/metainfo/app.filekey.FileKey.metainfo.xml
 put app.filekey.FileKey.mime.xml share/mime/packages/app.filekey.FileKey.xml
-for icon in ../icons/app/*.png; do
+for icon in ../icons/document/*.png; do # The app's icon has more sizes, for Windows.
     size="$(basename "$icon" .png)"
-    put "$icon" "share/icons/hicolor/${size}x$size/apps/app.filekey.FileKey.png"
-    put "../icons/document/$size.png" "share/icons/hicolor/${size}x$size/mimetypes/application-x-filekey.png"
+    put "../icons/app/$size.png" "share/icons/hicolor/${size}x$size/apps/app.filekey.FileKey.png"
+    put "$icon" "share/icons/hicolor/${size}x$size/mimetypes/application-x-filekey.png"
 done
 put file-managers/filekey.py share/nautilus-python/extensions/filekey.py
 put file-managers/filekey.py share/caja-python/extensions/filekey.py
