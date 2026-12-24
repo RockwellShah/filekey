@@ -83,7 +83,7 @@ The installer does without the Store, and is there for trying a build. It isn't 
 
 The version is in `Cargo.toml`. The build number is when the source was last changed, so it only goes up.
 
-**In the Microsoft Store:** upload `FileKey.msixbundle` from `desktop.yml`'s `FileKey-for-Microsoft-Store` to a new submission in [Partner Center](https://partner.microsoft.com/dashboard). Its version is made of the build number, and has to be higher than the last one's. Microsoft looks at every release before people get it. The names at the top of `windows/AppxManifest.xml` have to be those under "View app identity details" there. Without FileKey's page in the Store there are none yet, so they're made up for now.
+**In the Microsoft Store:** upload `FileKey.msixbundle` from `desktop.yml`'s `FileKey-for-Microsoft-Store` to a new submission in [Partner Center](https://partner.microsoft.com/dashboard). Its version is made of the build number, and has to be higher than the last one's. Microsoft looks at every release before people get it. The names at the top of `windows/AppxManifest.xml` are the ones on FileKey's **Product identity** page there, and the Store turns away a package with any others.
 
 **On filekey.app:** Check for Updates asks for `windows/latest.json` or `linux/latest.json`, unless FileKey came from the Store. They look like the Mac app's:
 
