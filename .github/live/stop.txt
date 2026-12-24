@@ -15,6 +15,7 @@ Note "rights: $groups"
 $form = [System.Windows.Forms.Form]::new()
 $form.Text = "Probe"
 $form.StartPosition = "CenterScreen"
+$form.WindowState = "Normal"
 $form.Show()
 [System.Windows.Forms.Application]::DoEvents()
 Note "stoppable: $([Hello]::MakeStoppable())"
@@ -25,7 +26,8 @@ function Wait-For([int] $Milliseconds, [scriptblock] $Meanwhile = {}) {
     -not $asking.IsAlive
 }
 function See { $window = [Native.Windows]::FindWindowW("Credential Dialog Xaml Host", $null); "window $window, visible $([Native.Windows]::IsWindowVisible($window))" }
-$end = (Get-Date).AddSeconds(40)
+$form.Activate()
+$end = (Get-Date).AddSeconds(90)
 while (-not (Test-Path "$Told.stop") -and (Get-Date) -lt $end -and $asking.IsAlive) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
 Note "stops it now. $(See)"
 Note "the first stop says $([Hello]::Stop())"
