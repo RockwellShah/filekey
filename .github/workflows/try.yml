@@ -1,0 +1,45 @@
+# A trial: the website in browsers on Windows 11, as it is live and as it is going to be, with Windows Hello.
+name: try
+
+on:
+  push:
+    paths: [".github/try/**", ".github/workflows/try.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: reference
+    steps:
+      - uses: actions/checkout@v6
+      - run: npm install --global bun
+      - run: |
+          bun install --frozen-lockfile
+          bun run build:web
+          ../.github/try/certificates.sh ../built/trial
+          cp -r web vercel.json ../built/
+      - uses: actions/upload-artifact@v6
+        with:
+          name: site
+          path: built
+          retention-days: 1
+          include-hidden-files: true
+
+  vm:
+    needs: site
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: site
+          path: /tmp/site
+      - run: python3 .github/try/vm/vm.py /tmp/site
+        env:
+          GH_TOKEN: ${{ github.token }}
