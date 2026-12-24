@@ -74,6 +74,26 @@ pub async fn a_passkey_that_gives_no_key_is_reported() {
     assert_eq!(t.listing(), ["notes.txt.filekey", "report.txt"]);
 }
 
+pub async fn what_happened_behind_a_prompt_is_logged_if_it_came_to_nothing() {
+    let t = Test::new();
+    let file = t.file("report.txt", "Hello");
+    t.lock(&[&file]);
+    let prompt = t.prompt().await;
+    prompt.log("touched");
+    prompt.answer(&key(1));
+    t.idle().await;
+    assert!(!t.log().iter().any(|line| line.contains("touched")));
+    t.unlock(&[&t.path("report.txt.filekey")]);
+    let prompt = t.prompt().await;
+    (0..40).for_each(|n| prompt.log(&format!("step {n}")));
+    prompt.log("key \"\u{202E}Someone's\"");
+    prompt.fail("security_key_failed", "The security key couldn't do that (error 51)");
+    t.report_is(&["Didn't decrypt “report.txt.filekey”. The security key couldn't do that (error 51)."]).await;
+    let log = t.log();
+    let details = log.iter().find(|line| line.starts_with("Details: ")).unwrap();
+    assert!(details.contains(" s step 39; ") && details.ends_with(" s key \"Someone's\".") && !details.contains("step 10;"), "{details}");
+}
+
 pub async fn a_prompt_with_no_answer_closes_when_its_time_is_up() {
     let mut setup = Setup::default();
     setup.times.prompt = Duration::from_millis(150);

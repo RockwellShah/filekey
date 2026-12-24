@@ -101,6 +101,7 @@ scenarios! {
         a_lock_and_an_unlock_each_ask_for_the_passkey,
         saying_no_writes_nothing_and_shows_nothing,
         a_passkey_that_gives_no_key_is_reported,
+        what_happened_behind_a_prompt_is_logged_if_it_came_to_nothing,
         a_prompt_with_no_answer_closes_when_its_time_is_up,
         requests_take_turns,
         a_stop_ends_every_request_that_waits,

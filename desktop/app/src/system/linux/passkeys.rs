@@ -36,6 +36,7 @@ enum Event<T> {
     Using(Via),
     AskPin(PinAsk, Reply<Zeroizing<String>>),
     Pick(Vec<String>, Reply<usize>),
+    Log(String),
     Pressed(Choice),
     Closed,
     Done(Result<T>),
@@ -65,6 +66,7 @@ impl<T: Send> Prompter for Courier<T> {
 
     fn log(&self, line: &str) {
         note(&format!("passkey: {line}"));
+        self.send(Event::Log(line.to_owned()));
     }
 }
 
@@ -189,6 +191,10 @@ impl Passkeys {
                         Some(Question::Pick(reply)) => drop(reply.send(up.panel.chosen())),
                         None => continue,
                     },
+                    Event::Log(line) => {
+                        (prompt.log)(&line);
+                        continue;
+                    }
                     Event::Pressed(_) | Event::Closed => break Error::new("declined", "Cancelled"),
                     Event::Done(result) => return result,
                 }
@@ -259,7 +265,7 @@ impl Asked {
                 keys != keys_before || misses > misses_before
             }),
             Event::Using(_) | Event::AskPin(..) | Event::Pick(..) | Event::Pressed(_) => true,
-            Event::Closed | Event::Done(_) => false,
+            Event::Log(_) | Event::Closed | Event::Done(_) => false,
         }
     }
 

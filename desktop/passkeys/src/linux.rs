@@ -74,6 +74,7 @@ impl Asking<'_> {
                 show: &|step| self.window.show_phone(step),
                 cancel: &stop_phone,
                 chosen: &|| choose(Via::Phone, &stop_key),
+                log: &|line| self.window.log(line),
             };
             let mut said = false;
             loop {

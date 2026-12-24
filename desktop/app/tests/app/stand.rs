@@ -104,6 +104,7 @@ pub struct Open {
     pub title: String,
     pub asks: Asks,
     moved: Rc<dyn Fn()>,
+    log: Rc<dyn Fn(&str)>,
     stop: Rc<Ending>,
     answer: RefCell<Option<oneshot::Sender<Result<Reply>>>>,
 }
@@ -156,6 +157,11 @@ impl Open {
     /// The person got on with it: a touch, say.
     pub fn move_on(&self) {
         (self.moved)();
+    }
+
+    /// Something happens behind it.
+    pub fn log(&self, line: &str) {
+        (self.log)(line);
     }
 }
 
@@ -262,8 +268,8 @@ impl Stand {
 
     fn ask(&self, prompt: Prompt, asks: Asks) -> Later<Result<Reply>> {
         let (answer, answered) = oneshot::channel();
-        let Prompt { title, moved, stop, .. } = prompt;
-        let open = open(&self.prompt, Open { title, asks, moved, stop: stop.clone(), answer: RefCell::new(Some(answer)) });
+        let Prompt { title, moved, log, stop, .. } = prompt;
+        let open = open(&self.prompt, Open { title, asks, moved, log, stop: stop.clone(), answer: RefCell::new(Some(answer)) });
         self.prompts.set(self.prompts.get() + 1);
         let saves_late = self.saves_late.get();
         Box::pin(async move {

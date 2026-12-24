@@ -35,6 +35,8 @@ struct Desk {
     passkeys: Rc<Passkeys>,
     /// How often the person got on with it.
     moved: Rc<Cell<u32>>,
+    /// What happened behind it.
+    log: Rc<RefCell<Vec<String>>>,
     /// Closes the prompt.
     stop: RefCell<Rc<Ending>>,
 }
@@ -61,7 +63,7 @@ impl<T: 'static> Asked<T> {
 impl Desk {
     fn new() -> Self {
         let port: &'static Port = Box::leak(Box::default());
-        Self { port, passkeys: Rc::new(Passkeys::new(port)), moved: Rc::default(), stop: RefCell::default() }
+        Self { port, passkeys: Rc::new(Passkeys::new(port)), moved: Rc::default(), log: Rc::default(), stop: RefCell::default() }
     }
 
     fn plug_in(&self, settings: Settings) -> SoftKey {
@@ -71,9 +73,15 @@ impl Desk {
     }
 
     fn prompt(&self) -> Prompt {
-        let (moved, stop) = (self.moved.clone(), Rc::new(Ending::default()));
+        let (moved, log, stop) = (self.moved.clone(), self.log.clone(), Rc::new(Ending::default()));
         *self.stop.borrow_mut() = stop.clone();
-        Prompt { title: "Encrypt “a.txt”".into(), over: None, moved: Rc::new(move || moved.set(moved.get() + 1)), stop }
+        Prompt {
+            title: "Encrypt “a.txt”".into(),
+            over: None,
+            moved: Rc::new(move || moved.set(moved.get() + 1)),
+            log: Rc::new(move |line| log.borrow_mut().push(line.to_owned())),
+            stop,
+        }
     }
 
     fn stop(&self) {
@@ -218,6 +226,8 @@ pub async fn a_key_that_cant_be_used_says_why() {
     let (panel, window) = (desk.passkeys.panel(), desk.passkeys.window());
     until("the passkey window", || matches!(panel.state(), "scan" | "unusable")).await;
     says(window, "This security key can't make FileKey's key. It needs one that supports hmac-secret, such as a YubiKey 5 or Bio.");
+    let logged = |start: &str| desk.log.borrow().iter().any(|line| line.starts_with(start));
+    assert!(logged("key \"") && logged("not used: security_key_no_prf"), "{:?}", desk.log.borrow());
     // Another one can still be plugged in, and then it's as if the first never was.
     *desk.port.0.lock().unwrap() = None;
     until("the key to be gone", || !crate::texts(window).iter().any(|text| text.contains("hmac-secret"))).await;

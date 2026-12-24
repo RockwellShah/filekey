@@ -14,7 +14,7 @@ use pxp::{PxpUpdate, TunnelHandle, UpdateSink};
 use std::time::Duration;
 use tokio::runtime::{Builder, Runtime};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 use zeroize::Zeroizing;
 
 /// What FileKey's window says about the phone.
@@ -67,6 +67,8 @@ pub struct Session<'a> {
     pub cancel: &'a CancelFlag,
     /// Called once a phone has scanned the code. It says whether that came before anything else.
     pub chosen: &'a dyn Fn() -> bool,
+    /// What happens, for FileKey's log. There are no keys, IDs or names in it.
+    pub log: &'a dyn Fn(&str),
 }
 
 /// How `pxp` says what happens.
@@ -106,7 +108,7 @@ impl Session<'_> {
         let saves = command == MAKE_CREDENTIAL;
         let answer = runtime.block_on(self.exchange(&mut phone, &mut heard, code, message, saves));
         say_goodbye(runtime, phone);
-        understand(&answer?, read)
+        understand(&answer?, self.log, read)
     }
 
     /// Show the code, wait for a phone, send it the request, and give its answer. When the request `saves` a passkey, one that's on
@@ -125,6 +127,7 @@ impl Session<'_> {
             let update = tokio::select! {
                 update = heard.recv() => update,
                 () = sleep(Duration::from_millis(300)), if !shown => {
+                    (self.log)("phone: code shown");
                     (self.show)(Step::Scan(code.clone()));
                     shown = true;
                     continue;
@@ -132,8 +135,10 @@ impl Session<'_> {
                 e = self.cancelled() => return Err(e),
             };
             match update {
-                Some(PxpUpdate::ProximityCheck | PxpUpdate::Authenticating) => {}
+                Some(PxpUpdate::ProximityCheck) => {}
+                Some(PxpUpdate::Authenticating) => (self.log)("phone: tunnel open"),
                 Some(PxpUpdate::Connecting) => {
+                    (self.log)("phone: near, connecting");
                     if !(self.chosen)() {
                         return Err(cancelled());
                     }
@@ -142,12 +147,22 @@ impl Session<'_> {
                 }
                 Some(PxpUpdate::Connected) => break,
                 Some(PxpUpdate::Error(PxpError::TransportUnavailable)) => return Err(no_bluetooth()),
-                Some(PxpUpdate::Error(_)) | None => return Err(not_connected()),
+                Some(PxpUpdate::Error(why)) => return Err(self.lost(Some(&why))),
+                None => return Err(self.lost(None)),
             }
         }
+        (self.log)("phone: connected");
         (self.show)(Step::Waiting);
-        phone.ctap_sender.send(message).await.map_err(|_| not_connected())?;
-        let answer = async { phone.ctap_receiver.recv().await.map(Zeroizing::new).ok_or_else(not_connected) };
+        let answer = async {
+            if phone.ctap_sender.send(message).await.is_ok()
+                && let Some(answer) = phone.ctap_receiver.recv().await
+            {
+                return Ok(Zeroizing::new(answer));
+            }
+            // Why comes right after.
+            let why = timeout(Duration::from_millis(200), heard.recv()).await;
+            Err(self.lost(if let Ok(Some(PxpUpdate::Error(why))) = &why { Some(why) } else { None }))
+        };
         let stopped = async {
             let stopped = self.cancelled().await;
             if saves {
@@ -159,6 +174,12 @@ impl Session<'_> {
             answer = answer => answer,
             e = stopped => Err(e),
         }
+    }
+
+    /// There's no connection, or no longer. Only the log says what the library knows of it.
+    fn lost(&self, why: Option<&PxpError>) -> Error {
+        (self.log)(&why.map_or("phone: gone".into(), |why| format!("phone: {why}")));
+        not_connected()
     }
 
     /// Ends once something stops the session.
@@ -183,12 +204,15 @@ fn say_goodbye(runtime: Runtime, mut phone: TunnelHandle) {
 }
 
 /// The phone's answer: a status, and then what `read` makes of the rest.
-fn understand<T>(answer: &[u8], read: impl FnOnce(&Cbor) -> Result<T>) -> Result<T> {
+fn understand<T>(answer: &[u8], log: &dyn Fn(&str), read: impl FnOnce(&Cbor) -> Result<T>) -> Result<T> {
     let (status, body) = answer.split_first().ok_or_else(unreadable)?;
+    log(&format!("phone: status 0x{status:02X}"));
     if *status != 0 {
         return Err(refused(*status));
     }
     let mut body = Cbor::decode(body).map_err(|_| unreadable())?;
+    let auth = body.get(2).and_then(Cbor::as_bytes).and_then(|auth| AuthData::new(auth).ok());
+    log(&format!("phone: {}, {}", body.outline(), auth.map_or("no authenticator data".into(), |auth| auth.outline())));
     let result = read(&body);
     body.wipe();
     // What isn't as it should be is said to come from a security key, as most of it does.
@@ -246,6 +270,7 @@ fn signed_in(answer: &Cbor, rp_id: &str, allow: &[&[u8]]) -> Result<Answer> {
 mod tests {
     use super::*;
     use filekey_core::sha256;
+    use std::cell::RefCell;
 
     const SITE: &str = "filekey.app";
 
@@ -339,16 +364,24 @@ mod tests {
     #[test]
     fn what_a_phone_sends_is_said_to_come_from_it() {
         let ok = answer(&auth_data(SITE, 0x05, &[]), results(&[5; 32])).encode();
+        let log = RefCell::new(Vec::new());
         let understood = |status: u8, body: &[u8], allow: &[&[u8]]| {
             let sent = [&[status], body].concat();
-            understand(&sent, |answer| signed_in(answer, SITE, allow)).err().map_or("ok".into(), |e| e.message)
+            log.borrow_mut().clear();
+            let log = |line: &str| log.borrow_mut().push(line.to_owned());
+            understand(&sent, &log, |answer| signed_in(answer, SITE, allow)).err().map_or("ok".into(), |e| e.message)
         };
         assert_eq!(understood(0, &ok, &[]), "ok");
+        // What it's made of is all that the log gets.
+        let made_of = "{1: {id: 3 bytes, type: text of 10}, 2: 37 bytes, 3: 70 bytes, 4: {id: 1 bytes, name: text of 7}, \
+                       8: {prf: {results: {first: 32 bytes}}}}, flags 0x05, extensions none";
+        assert_eq!(*log.borrow(), ["phone: status 0x00".to_owned(), format!("phone: {made_of}")]);
         assert_eq!(understood(0x2E, &[], &[]), "There's no FileKey passkey on your phone");
+        assert_eq!(*log.borrow(), ["phone: status 0x2E"]);
         for (body, allow) in [(&ok[..], &[&[4, 4][..]][..]), (&ok[1..], &[]), (&[], &[]), (&map! {}.encode(), &[])] {
             assert_eq!(understood(0, body, allow), "Your phone sent an answer FileKey can't read");
         }
-        assert_eq!(code(understand(&[], |_| Ok(()))), "phone_reply");
+        assert_eq!(code(understand(&[], &|_| {}, |_| Ok(()))), "phone_reply");
     }
 
     #[test]
