@@ -47,8 +47,12 @@ impl Passkeys {
         self.ask(prompt, false, move |asking| asking.sign_in(&prf_input(), &allow.iter().map(|id| &id[..]).collect::<Vec<_>>()))
     }
 
-    pub fn create(&self, prompt: Prompt, name: String) -> Later<Result<Created>> {
-        self.ask(prompt, true, move |asking| asking.create(&name, &prf_input()))
+    /// Windows is asked for the new passkey's key in any case, or it may say that this has none. Without `with_key` it goes at once.
+    pub fn create(&self, prompt: Prompt, name: String, with_key: bool) -> Later<Result<Created>> {
+        self.ask(prompt, true, move |asking| {
+            let made = asking.create(&name, &prf_input())?;
+            Ok(Created { key: made.key.filter(|_| with_key), ..made })
+        })
     }
 
     fn ask<T: Send + 'static>(
