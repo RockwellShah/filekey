@@ -1,0 +1,26 @@
+# A trial: a real passkey on Windows 11, whose PIN a script types. It goes again.
+name: try
+
+on:
+  push:
+    paths: [".github/try/**", ".github/workflows/try.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hello:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - run: ./.github/try/hello.ps1
