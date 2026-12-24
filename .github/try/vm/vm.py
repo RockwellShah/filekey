@@ -113,6 +113,13 @@ def photo(monitor, name, always=False):
     say(f"photo {called}, {picture.size[0]}x{picture.size[1]}, {round(time.time() - started)} s after the start")
 
 
+def show():
+    """The log can be read from outside only in parts of 2 MB while the job runs."""
+    for _ in range(36):
+        print("." * 60000)
+    sys.stdout.flush()
+
+
 def prepare():
     run("sudo", "chmod", "666", "/dev/kvm")
     run("sudo", "apt-get", "update", "-qq")
@@ -178,6 +185,8 @@ def boot():
     monitor = Monitor(AT / "qmp.sock")
     # No updates while it's setting itself up.
     monitor.do("set_link", name="nic", up=False)
+    global booted
+    booted = time.time()
     # "Press any key to boot from CD or DVD"
     for _ in range(40):
         monitor.human("sendkey ret")
@@ -188,7 +197,11 @@ def boot():
 def install(qemu, monitor):
     """Until it says over its serial port that somebody's signed in."""
     serial = AT / "serial.txt"
+    shown = [2, 5, 10, 15, 20, 30, 45]
     while not (serial.exists() and b"here" in serial.read_bytes()):
+        if shown and time.time() - booted > shown[0] * 60:
+            photo(monitor, f"after-{shown.pop(0)}-minutes", always=True)
+            show()
         if qemu.poll() is not None:
             raise SystemExit(f"the virtual machine ended: {qemu.returncode}")
         if time.time() - started > 60 * 60:
@@ -226,10 +239,7 @@ def go_on(qemu, monitor):
                 time.sleep(1)
             say(f"######## {path} took {round(time.time() - begun)} s")
             photo(monitor, "after", always=True)
-            # The log can be read from outside only in parts of 2 MB while the job runs.
-            for _ in range(36):
-                print("." * 60000)
-            sys.stdout.flush()
+            show()
             last = time.time()
         if time.time() - last > 40 * 60:
             return say("nothing more came")

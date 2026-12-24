@@ -1,4 +1,4 @@
-# A trial: passkeys on Windows 11 that nobody sits at. It goes again.
+# A trial: passkeys on Windows that nobody sits at. It goes again.
 name: try
 
 on:
@@ -10,30 +10,14 @@ permissions:
   actions: read
 
 jobs:
-  filekey:
+  first-use:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
-      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v6
       - run: |
-          git apply ../.github/try/desktop.patch
-          cargo build --release --locked -p filekey
-          cargo build --release --locked -p filekey-passkeys --features soft-key --example usb_key
-          mkdir built
-          copy target/release/filekey.exe, target/release/examples/usb_key.exe built
-        working-directory: desktop
-      - uses: actions/upload-artifact@v6
-        with:
-          name: filekey-x64
-          path: desktop/built
-          retention-days: 3
-
-  vm:
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v6
-      - run: python3 .github/try/vm/vm.py
+          gh run download 51499466773 -n windows-x64 -D built
+          gh run download 51499466773 -n security-key-x64 -D built
+          ./.github/try/first-use.ps1
         env:
           GH_TOKEN: ${{ github.token }}
