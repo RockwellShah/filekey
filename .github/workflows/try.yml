@@ -1,4 +1,4 @@
-# A trial: Windows' passkey window when the program that asked gives up. It goes again.
+# A trial: someone who takes longer than a minute over Windows' "Save your passkey" window. It goes again.
 name: try
 
 on:
@@ -10,10 +10,14 @@ permissions:
   actions: read
 
 jobs:
-  stop:
+  patient:
     runs-on: windows-11-arm
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v6
-      - run: ./.github/try/stop.ps1
+      - run: |
+          foreach ($i in 1..60) { gh run download 51505671394 -n windows-arm64 -D built 2>$null; if (Test-Path built/filekey.exe) { break }; Start-Sleep 10 }
+          ./.github/try/patient.ps1
+        env:
+          GH_TOKEN: ${{ github.token }}
