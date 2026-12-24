@@ -289,8 +289,13 @@ impl Asked {
 
     fn phone_screen(&self, step: &phone::Step) -> Screen {
         match step {
+            // It's about a passkey that the phone has just saved or used, so this isn't the first code. It may look like the same one.
+            phone::Step::Scan(text) if self.via == Some(Via::Phone) => Screen {
+                code: Some(picture(text)),
+                ..self.saying("scan", "Scan one more code", "Open your phone's camera again, and use the same passkey.")
+            },
             phone::Step::Scan(text) => Screen {
-                note: if self.via.is_none() { self.key_note() } else { String::new() },
+                note: self.key_note(),
                 code: Some(picture(text)),
                 ..self.saying(
                     "scan",
