@@ -1,4 +1,4 @@
-# A trial: the website in browsers on Windows 11, as it is live and as it is going to be, with a security key in software.
+# A trial: the website in browsers on Windows 11, as it is live and as it is going to be, with Windows Hello.
 name: try
 
 on:
@@ -31,22 +31,16 @@ jobs:
           retention-days: 1
           include-hidden-files: true
 
-  browsers:
+  vm:
     needs: site
-    runs-on: windows-11-arm
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [firefox, chrome]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
         with:
           name: site
-          path: built
-      - run: |
-          cd desktop
-          cargo build --locked -p filekey-passkeys --features soft-key --example usb_key
-          if ($LASTEXITCODE) { exit 1 }
-      - run: ./.github/try/site.ps1 "$PWD/desktop/target/debug/examples/usb_key.exe" ${{ matrix.browser }} "$PWD\built"
+          path: /tmp/site
+      - run: python3 .github/try/vm/vm.py /tmp/site
+        env:
+          GH_TOKEN: ${{ github.token }}

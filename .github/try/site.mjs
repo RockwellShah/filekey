@@ -21,6 +21,7 @@ async function chromium() {
   page.on("console", (m) => log("the page's console:", m.text().slice(0, 400)));
   await page.goto(SITE);
   return {
+    open: () => page.goto(SITE),
     read: (js) => page.evaluate(`(async () => { ${js} })()`),
     press: (xpath) => page.locator("xpath=" + xpath).first().click(),
     photo: async () => (await page.screenshot()).toString("base64"),
@@ -41,6 +42,7 @@ async function firefox() {
   const at = "/session/" + sessionId;
   await ask("POST", at + "/url", { url: SITE });
   return {
+    open: () => ask("POST", at + "/url", { url: SITE }),
     read: (js) => ask("POST", at + "/execute/async", { script: `const done = arguments[arguments.length - 1]; (async () => { ${js} })().then(done, (e) => done("" + e));`, args: [] }),
     press: async (xpath) => {
       const found = await ask("POST", at + "/elements", { using: "xpath", value: xpath });
@@ -68,16 +70,27 @@ try {
   await says("opens", /Create/, 40);
   log("SITE", await page.read(`const v = await (await fetch("/version.json", { cache: "no-store" })).json(); return v.current + " by " + (await fetch("/version.json", { cache: "no-store" })).headers.get("server");`));
   await page.press("//button[contains(normalize-space(.), 'Create')]");
-  const after = await says("after Create", /Failed to create|doesn't support PRF|Now tap to unlock/);
-  let code = "none";
-  if (after && !/Failed|doesn't/.test(after)) {
-    await pause(1500);
-    await page.press("//span[contains(@class, 'msg_clickable')][contains(., 'tap to unlock')]");
+  const after = await says("after Create", /Failed to create|doesn't support PRF|needs a passkey with PRF|Now tap to unlock/);
+  const unlocked = async () => {
     for (let i = 0; i < 120 && !(await page.read(`return document.body.classList.contains("fk-authed");`)); i++) await pause(500);
-    code = (await page.read(`return document.body.classList.contains("fk-authed") ? document.querySelector("#acct_identity")?.textContent ?? "no code" : "not unlocked";`)).replace(/\s+/g, " ").trim();
     log("PAGE after Unlock:", (await text()).slice(0, 1500));
+    return (await page.read(`return document.body.classList.contains("fk-authed") ? document.querySelector("#acct_identity")?.textContent ?? "no code" : "not unlocked";`)).replace(/\s+/g, " ").trim();
+  };
+  let code = "none", again = "none";
+  // A passkey that was turned down is tried with Unlock too.
+  if (after && !/Failed/.test(after)) {
+    await pause(1500);
+    if (!/doesn't/.test(after)) {
+      await page.press("//span[contains(@class, 'msg_clickable')][contains(., 'tap to unlock')]");
+      code = await unlocked();
+    }
+    await page.open();
+    await says("opens again", /Create/, 40);
+    await pause(3000);
+    await page.press("//button[contains(normalize-space(.), 'Unlock')]");
+    again = await unlocked();
   }
-  log("RESULT", which, JSON.stringify({ afterCreate: after ?? "nothing", unlocked: code }));
+  log("RESULT", which, JSON.stringify({ afterCreate: after ?? "nothing", unlocked: code, again }));
   await pause(1000);
   const photo = await page.photo();
   for (let at = 0; at < photo.length; at += 60000) console.log(`PHOTO ${process.env.PHOTO_NAME} ${photo.slice(at, at + 60000)}`);
