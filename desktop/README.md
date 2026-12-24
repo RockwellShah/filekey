@@ -85,7 +85,7 @@ The version is in `Cargo.toml`. The build number is when the source was last cha
 
 **In the Microsoft Store:** upload `FileKey.msixbundle` from `desktop.yml`'s `FileKey-for-Microsoft-Store` to a new submission in [Partner Center](https://partner.microsoft.com/dashboard). Its version is made of the build number, and has to be higher than the last one's. Microsoft looks at every release before people get it. The names at the top of `windows/AppxManifest.xml` are the ones on FileKey's **Product identity** page there, and the Store turns away a package with any others.
 
-**On Linux:** when the last commit of a push has a message that starts with `release(linux)`, and everything passes, `desktop.yml` drafts a [release](https://github.com/RockwellShah/filekey/releases) with the packages, for a tag like `linux-0.9`. Nobody else sees a draft. To put it out:
+**On Linux:** write what's new into `linux/release.md`. When the last commit of a push has a message that starts with `release(linux)`, and everything passes, `desktop.yml` drafts a [release](https://github.com/RockwellShah/filekey/releases) with that text, the packages and their checksums, for a tag like `linux-0.9`. Nobody else sees a draft. To put it out:
 
 1. Give [filekey.app/linux/](https://filekey.app/linux/) (`reference/web/linux/`) the new version, build, sizes and checksums, in its page and in its `latest.json`. The page links to the release's packages.
 2. Publish the draft, which makes the tag.
