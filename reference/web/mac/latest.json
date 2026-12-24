@@ -1,9 +1,17 @@
 {
-  "version": "1.2.1",
-  "build": "20261218.1448",
+  "version": "1.2.2",
+  "build": "20261224.0756",
   "url": "https://filekey.app/mac/",
-  "sha256": "2303e92cc3cf317c989d842a45c4accba521465fffa3f4eb6ca8abb742f6ab6d",
+  "sha256": "198c3f800303a88588c981dc851e63567e74371a4eafb110959074ba03bbe4f5",
   "whatsNew": [
+    {
+      "version": "1.2.2",
+      "changes": [
+        "Big files now keep encrypting and decrypting when your screen locks, and your Mac won't go to sleep on its own until they're done.",
+        "Fixed encrypting and decrypting on some network drives.",
+        "More security keys work, including older YubiKey 5s with a PIN."
+      ]
+    },
     {
       "version": "1.2.1",
       "changes": [

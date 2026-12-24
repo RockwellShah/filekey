@@ -256,7 +256,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 		<a class="btn btn-ghost" href="/web/"><svg aria-hidden="true"><use href="#i-globe"/></svg>Use in Browser</a>
 	</div>
 	<!-- release: version -->
-	<p class="meta rise" style="--i:4">Free <span class="dot" aria-hidden="true">&middot;</span> Version 1.2.1 <span class="dot" aria-hidden="true">&middot;</span> macOS 15 or later</p>
+	<p class="meta rise" style="--i:4">Free <span class="dot" aria-hidden="true">&middot;</span> Version 1.2.2 <span class="dot" aria-hidden="true">&middot;</span> macOS 15 or later</p>
 </section>
 
 <div class="film wrap rise" style="--i:5">
@@ -306,6 +306,11 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 	<div>
 		<!-- release: a new version's changes go at the top -->
 		<dl class="facts">
+			<div><dt>1.2.2</dt><dd><ul class="changes">
+				<li>Big files now keep encrypting and decrypting when your screen locks, and your Mac won't go to sleep on its own until they're done.</li>
+				<li>Fixed encrypting and decrypting on some network drives.</li>
+				<li>More security keys work, including older YubiKey 5s with a PIN.</li>
+			</ul></dd></div>
 			<div><dt>1.2.1</dt><dd><ul class="changes">
 				<li>Check for Updates now shows what's new before you install.</li>
 			</ul></dd></div>
@@ -330,10 +335,10 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 	<div>
 		<!-- release: version and build, size, SHA-256 -->
 		<dl class="facts">
-			<div><dt>Version</dt><dd>1.2.1 (20261218.1448)</dd></div>
+			<div><dt>Version</dt><dd>1.2.2 (20261224.0756)</dd></div>
 			<div><dt>Requires</dt><dd>macOS 15 or later, on Apple silicon or Intel</dd></div>
-			<div><dt>File</dt><dd>FileKey.dmg, 2.6 MB</dd></div>
-			<div><dt>SHA-256</dt><dd><code class="sha">2303e92cc3cf317c989d842a45c4accba521465fffa3f4eb6ca8abb742f6ab6d</code></dd></div>
+			<div><dt>File</dt><dd>FileKey.dmg, 2.7 MB</dd></div>
+			<div><dt>SHA-256</dt><dd><code class="sha">198c3f800303a88588c981dc851e63567e74371a4eafb110959074ba03bbe4f5</code></dd></div>
 		</dl>
 		<p class="note">To check your copy, run this in Terminal and compare the result with the SHA-256 above. FileKey is notarized by Apple.</p>
 		<pre class="cmd"><code>shasum -a 256 ~/Downloads/FileKey.dmg</code></pre>
