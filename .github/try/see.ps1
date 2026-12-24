@@ -3,7 +3,7 @@ using namespace System.Windows.Automation
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type -Path "$PSScriptRoot/../../desktop/tests/windows.cs"
 function Say([string] $What) { Write-Host "=== $(Get-Date -Format HH:mm:ss) $What" }
-$script:photos = 0
+$script:photos = [int] "$env:PHOTO_FROM"
 function Photo([string] $Name) {
     $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
     $picture = [Drawing.Bitmap]::new($area.Width, $area.Height)
@@ -11,7 +11,7 @@ function Photo([string] $Name) {
     $kept = [IO.MemoryStream]::new()
     $picture.Save($kept, [Drawing.Imaging.ImageFormat]::Jpeg)
     $text = [Convert]::ToBase64String($kept.ToArray())
-    $name = "{0:d2}-{1}" -f ($script:photos++), $Name
+    $name = "{0:d3}-{1}" -f ($script:photos++), $Name
     for ($at = 0; $at -lt $text.Length; $at += 60000) { Write-Host "PHOTO $name $($text.Substring($at, [Math]::Min(60000, $text.Length - $at)))" }
     Say "photo $name, $($area.Width)x$($area.Height), $($kept.Length) bytes"
 }
