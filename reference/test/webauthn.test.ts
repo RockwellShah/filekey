@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { PRF_INPUT_SALT } from "../src/index.js";
-import { enrollPasskey } from "../web/webauthn.js";
+import { enrollPasskey, PasskeyWithoutPrf } from "../web/webauthn.js";
 
 // What the page asks the browser for when it saves a passkey, and what it makes of the answer.
 describe("enrollPasskey", () => {
@@ -44,10 +44,17 @@ describe("enrollPasskey", () => {
     expect([...first]).toEqual(new Array(32).fill(0));
   });
 
+  test("takes a passkey that gives the secret but doesn't say that it can", async () => {
+    const first = new Uint8Array(32).fill(7);
+    prf = { results: { first: first.buffer } };
+    await enrollPasskey("FileKey");
+    expect([...first]).toEqual(new Array(32).fill(0));
+  });
+
   test("turns down a passkey that can't do PRF", async () => {
     for (const answer of [{ enabled: false }, {}, undefined]) {
       prf = answer;
-      await expect(enrollPasskey("FileKey")).rejects.toThrow(/PRF/);
+      await expect(enrollPasskey("FileKey")).rejects.toBeInstanceOf(PasskeyWithoutPrf);
     }
   });
 });

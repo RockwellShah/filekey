@@ -19,7 +19,7 @@ import {
   parseHeader, FileKeyError, HEADER_LEN,
   type Identity, type Metadata, type ByteSource,
 } from "../src/index.js";
-import { checkSupport, enrollPasskey, getPrfSecret, prfBrowserSupport, deploymentRpId } from "./webauthn.js";
+import { checkSupport, enrollPasskey, getPrfSecret, prfBrowserSupport, deploymentRpId, PasskeyWithoutPrf } from "./webauthn.js";
 import * as Contacts from "./contacts.js";
 import { sameIdentity } from "./identity-match.js";
 import { collectFromInput, collectFromDrop, zipBundleToBlob, bundleName, type BundleItem } from "./bundle.js";
@@ -396,12 +396,13 @@ const fmtKeyDate = (ts: number): string => {
 };
 
 // Shown when WebAuthn PRF isn't available — either the browser-level pre-check failed, or the
-// authenticator failed the post-create check. junkPasskey=true means a passkey was just created
-// that can't do PRF, so we also point the user at removing it.
-async function showPrfUnsupported(junkPasskey: boolean) {
+// authenticator failed the post-create check. junkPasskey is then the name of the passkey that was just
+// created and can't do PRF, so we also point the user at removing it — and not at another one, which may
+// be the one that opens their files.
+async function showPrfUnsupported(junkPasskey: string | false) {
   await appMsg([
     junkPasskey
-      ? `This passkey doesn't support PRF, which FileKey needs. You can remove the new "FileKey" passkey in your device's passkey settings. `
+      ? `This passkey doesn't support PRF, which FileKey needs. You can remove the new "${junkPasskey}" passkey in your device's passkey settings. `
       : `FileKey needs a passkey that supports PRF, which this browser or device doesn't support yet. `,
     { link: "See what works.", onClick: () => void displayRequirements() },
   ], ERR);
@@ -435,7 +436,7 @@ async function doEnroll(additional: boolean) {
     if ((e as Error).name === "NotAllowedError") return;
     // Browser allowed PRF but the authenticator didn't (e.g. older Windows Hello): a passkey got
     // created that can't do PRF — tell them, and that they can remove it.
-    if (/PRF/i.test((e as Error).message)) { await showPrfUnsupported(true); return; }
+    if (e instanceof PasskeyWithoutPrf) { await showPrfUnsupported(name); return; }
     await appMsg(["Failed to create your passkey. Please try again."], ERR);
     return;
   }
