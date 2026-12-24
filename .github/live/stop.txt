@@ -1,6 +1,6 @@
 # A request in a program with a person's usual rights, as FileKey has them. It's stopped once $Told.stop is there, then tries to close
 # Windows' window, and writes down what came of each.
-param([string] $Told, [string] $Do, [string] $Id = "")
+param([string] $Told, [string] $Do, [string] $Id = "", [uint] $Timeout = 120000)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Path "$PSScriptRoot/webauthn.cs"
 Add-Type -Namespace Native -Name Windows -MemberDefinition @"
@@ -21,6 +21,7 @@ $form.WindowState = "Normal"
 $form.Show()
 [System.Windows.Forms.Application]::DoEvents()
 Note "stoppable: $([Hello]::MakeStoppable())"
+[Hello]::Timeout = $Timeout
 $asking = if ($Do -eq "create") { [Hello]::StartCreate($form.Handle, "stopped", 8, $true, $true, $true, @(-7, -257), $text) } else { [Hello]::StartSignIn($form.Handle, $Id, 6, $true, $text) }
 function Wait-For([int] $Milliseconds, [scriptblock] $Meanwhile = {}) {
     $end = (Get-Date).AddMilliseconds($Milliseconds)
@@ -32,6 +33,7 @@ function See { $window = Get-Theirs; "window $window, visible $([Native.Windows]
 $form.Activate()
 $end = (Get-Date).AddSeconds(90)
 while (-not (Test-Path "$Told.stop") -and (Get-Date) -lt $end -and $asking.IsAlive) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
+if (-not $asking.IsAlive) { Note "it ended by itself. $(See). $text"; Note "END"; [Environment]::Exit(0) }
 Note "stops it now. $(See)"
 Note "the first stop says $([Hello]::Stop())"
 $over = Wait-For 6000 { $script:said = [Hello]::Stop() }
