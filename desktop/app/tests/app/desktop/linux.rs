@@ -144,7 +144,9 @@ impl Program {
         self.0.emit_signal(None::<&str>, path, interface, signal, body).await.unwrap();
     }
 
+    /// What it was asked last is answered by then: its thread, which does one thing after another, asks the bus something first.
     async fn ends(self) {
+        zbus::fdo::DBusProxy::new(&self.0).await.unwrap().get_id().await.unwrap();
         self.0.close().await.unwrap();
     }
 }
