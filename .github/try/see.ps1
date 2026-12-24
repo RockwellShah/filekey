@@ -104,8 +104,12 @@ function Answer([string] $What, [string] $Pin, [scriptblock] $Until, [int] $Seco
                 if ($typed -ge 4) { Say "${What}: the PIN doesn't get there"; return }
                 $box.SetFocus()
                 Say "${What}: types the PIN"
+                if ($typed) { Send "^a" }
                 Send $Pin
                 $typed++
+                # A security key's PIN can have any length, so there Windows waits for its button. Its own PIN is taken at the last digit.
+                $ok = $window.FindFirst("Descendants", [PropertyCondition]::new([AutomationElement]::AutomationIdProperty, "OkButton"))
+                if ($ok) { Press $ok }
                 Start-Sleep 3
                 # The same window again may be the next one: the second try at saving, or the sign-in after it.
                 if ((Get-Dialog) -and $typed -ge 2) { $last = "" }

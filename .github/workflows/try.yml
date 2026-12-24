@@ -14,13 +14,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [probe, key]
+        include:
+          - { what: probe, os: windows-11-arm, run: ./.github/try/probe.ps1 }
+          - { what: key, os: windows-11-arm, run: ./.github/try/key.ps1 }
+          - { what: vm, os: ubuntu-latest, run: bash ./.github/try/vm.sh }
     name: ${{ matrix.what }}
-    runs-on: windows-11-arm
-    timeout-minutes: 20
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v6
-      - run: ./.github/try/${{ matrix.what }}.ps1
+      - run: ${{ matrix.run }}
         env:
           GH_TOKEN: ${{ github.token }}
