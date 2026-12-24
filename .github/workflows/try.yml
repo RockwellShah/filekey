@@ -1,4 +1,4 @@
-# A trial: passkeys on Windows that nobody sits at. It goes again.
+# A trial: Windows' passkey window when the program that asked gives up. It goes again.
 name: try
 
 on:
@@ -10,13 +10,10 @@ permissions:
   actions: read
 
 jobs:
-  older:
-    runs-on: windows-latest
+  stop:
+    runs-on: windows-11-arm
     timeout-minutes: 20
     steps:
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v6
-      - run: |
-          gh run download 51499466773 -n security-key-x64 -D built
-          ./.github/try/older.ps1
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - run: ./.github/try/stop.ps1
