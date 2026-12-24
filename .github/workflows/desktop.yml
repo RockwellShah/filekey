@@ -152,6 +152,13 @@ jobs:
             desktop/target/release/filekey.exe
             desktop/target/release/filekey_explorer.dll
           retention-days: 7
+      # For the tests: a security key in software.
+      - run: cargo build --locked -p filekey-passkeys --features soft-key --example usb_key
+      - uses: actions/upload-artifact@v6
+        with:
+          name: security-key-${{ matrix.processor }}
+          path: desktop/target/debug/examples/usb_key.exe
+          retention-days: 7
 
   windows-package:
     needs: [build-windows, licenses]
@@ -187,7 +194,7 @@ jobs:
           path: desktop/built/FileKey-Setup.exe
 
   install-on-windows:
-    needs: [windows-package, windows-installer]
+    needs: [build-windows, windows-package, windows-installer]
     strategy:
       fail-fast: false
       matrix:
@@ -199,13 +206,13 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
         with:
-          pattern: "{FileKey-for-Microsoft-Store,FileKey-for-Windows}"
+          pattern: "{FileKey-for-Microsoft-Store,FileKey-for-Windows,security-key-${{ matrix.os == 'windows-11-arm' && 'arm64' || 'x64' }}}"
           merge-multiple: true
           path: desktop/built
       - if: matrix.test == 'package'
-        run: ./tests/photos.ps1 photos { ./tests/package.ps1 built/FileKey.msixbundle }
+        run: ./tests/photos.ps1 photos { ./tests/package.ps1 built/FileKey.msixbundle built/usb_key.exe }
       - if: matrix.test == 'installer'
-        run: ./tests/photos.ps1 photos { ./tests/installer.ps1 built/FileKey-Setup.exe }
+        run: ./tests/photos.ps1 photos { ./tests/installer.ps1 built/FileKey-Setup.exe built/usb_key.exe }
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
         with:

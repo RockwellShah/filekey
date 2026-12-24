@@ -43,7 +43,7 @@ That includes FileKey from end to end: `app/tests/app/` presses the buttons in i
 | The same file handling on FAT, exFAT, NTFS, ReFS and network disks | `tests/disks.sh`, `tests/disks.ps1` |
 | A security key in software that Linux takes for a USB one, and what Windows makes of FileKey's requests | `passkeys/tests/uhid.rs`, `passkeys/src/windows/tests.rs` |
 | Files that go between this app, the Mac app and filekey.app | `tests/exchange.sh` |
-| Installing, updating and removing it on Windows, and its items in Explorer's menus | `tests/package.ps1`, `tests/installer.ps1` |
+| Installing, updating and removing it on Windows, its items in Explorer's menus, and a person's first use, with that key plugged into Windows and its PIN typed into Windows' own passkey window | `tests/package.ps1`, `tests/installer.ps1`, `passkeys/examples/usb_key.rs` |
 | Installing and removing it on six Linux systems | `tests/packages.sh` |
 
 What only a person can check is [at the end](#checks-by-hand).

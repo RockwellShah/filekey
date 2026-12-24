@@ -47,6 +47,11 @@ pub mod status {
     pub const UV_INVALID: u8 = 0x3F;
 }
 
+/// The hmac-secret salt for a WebAuthn PRF input (WebAuthn, section 10.1.4), as every browser makes it.
+pub fn hmac_salt(prf_input: &[u8; 32]) -> [u8; 32] {
+    sha256(&[b"WebAuthn PRF\0", &prf_input[..]].concat())
+}
+
 /// Why a request didn't work out.
 #[derive(Clone, Debug)]
 pub enum Fault {

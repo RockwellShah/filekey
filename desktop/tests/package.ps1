@@ -1,22 +1,15 @@
 # Installs FileKey's package for the Microsoft Store, uses it from both of Explorer's right-click menus, decrypts a file with it, updates it
 # and removes it again:
-#   ./tests/package.ps1 FileKey.msixbundle
+#   ./tests/package.ps1 FileKey.msixbundle usb_key.exe
 # The Store signs what it has. Here that's done with a certificate that's made on the spot, which this computer trusts meanwhile. So it
 # takes an administrator and the Windows SDK, and it's for a computer that nobody uses.
 using namespace System.Windows.Automation
 using namespace System.Security.Cryptography.X509Certificates
-param([Parameter(Mandatory)] [string] $Bundle)
+param([Parameter(Mandatory)] [string] $Bundle, [Parameter(Mandatory)] [string] $Key)
 $program = "$env:LOCALAPPDATA\Microsoft\WindowsApps\filekey.exe"
 . "$PSScriptRoot/windows.ps1"
 . "$PSScriptRoot/../windows/sdk.ps1"
-
-# Presses what's called $Name in FileKey's windows.
-function Press([string] $Name) {
-    $is_it = [PropertyCondition]::new([AutomationElement]::NameProperty, $Name)
-    $it = Until "$Name in FileKey's window" { Get-WindowOf FileKey | ForEach-Object { $_.FindFirst("Descendants", $is_it) } | Select-Object -First 1 }
-    $how = $null
-    if ($it.TryGetCurrentPattern([TogglePattern]::Pattern, [ref] $how)) { $how.Toggle() } else { $it.GetCurrentPattern([InvokePattern]::Pattern).Invoke() }
-}
+$Key = (Resolve-Path $Key).Path
 
 # Typed letters get lost where Windows suggests how a path goes on.
 function Paste([string] $Text) {
@@ -71,6 +64,7 @@ Check "it opens at login from now on" (Until "that" $is_on)
 Test-Rest "with a window open"
 Quit
 Check "its settings are where they go when it's removed" ((Test-Path "$settings\settings.json") -and -not (Test-Path "$env:LOCALAPPDATA\FileKey"))
+Test-FirstUse
 Set-Used $settings
 explorer.exe $start
 Press "Open at Login"

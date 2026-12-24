@@ -5,12 +5,22 @@
 //!
 //! Every way gives the same key for the same passkey, and it's the one filekey.app and the Mac app get.
 
-#[cfg(target_os = "linux")]
+// How security keys talk. On Windows only the software key for tests does, with some of each of these.
+#[cfg(any(target_os = "linux", feature = "soft-key"))]
+#[cfg_attr(windows, allow(dead_code))]
 mod cbor;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", feature = "soft-key"))]
+#[cfg_attr(windows, allow(dead_code))]
 mod ctap2;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", feature = "soft-key"))]
+#[cfg_attr(windows, allow(dead_code))]
 mod ctaphid;
+#[cfg(any(target_os = "linux", feature = "soft-key"))]
+#[cfg_attr(windows, allow(dead_code))]
+mod pin_uv;
+#[cfg(any(all(target_os = "linux", test), feature = "soft-key"))]
+pub mod soft_key;
+
 #[cfg(target_os = "linux")]
 mod hidraw;
 #[cfg(target_os = "linux")]
@@ -18,11 +28,7 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub mod phone;
 #[cfg(target_os = "linux")]
-mod pin_uv;
-#[cfg(target_os = "linux")]
 pub mod security_key;
-#[cfg(all(target_os = "linux", any(test, feature = "soft-key")))]
-pub mod soft_key;
 #[cfg(windows)]
 mod windows;
 

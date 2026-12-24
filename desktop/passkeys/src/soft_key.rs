@@ -5,10 +5,10 @@
 //! misbehave on purpose.
 
 use crate::cbor::{Cbor, map};
-use crate::ctap2::{self, status};
-use crate::ctaphid::{self, BROADCAST, CHANNEL_BUSY, ChannelId, REPORT_SIZE, Report, ReportLink, TOUCH_NEEDED, packets};
+use crate::ctap2::{self, hmac_salt, status};
+use crate::ctaphid::{self, BROADCAST, CHANNEL_BUSY, ChannelId, REPORT_SIZE, TOUCH_NEEDED, packets};
+pub use crate::ctaphid::{Report, ReportLink};
 use crate::pin_uv::{self, Shared, Version};
-use crate::security_key::hmac_salt;
 use filekey_core::{Result, sha256};
 use p256::SecretKey;
 use p256::elliptic_curve::Generate;
@@ -198,6 +198,16 @@ fn new_key() -> SecretKey {
     SecretKey::try_generate_from_rng(&mut getrandom::SysRng).expect("the system has random bytes")
 }
 
+/// A new passkey's public key, for ES256. Nobody here checks a signature, so its private key isn't kept.
+fn public_key() -> Cbor {
+    let mut key = pin_uv::cose(&new_key().public_key());
+    if let Cbor::Map(entries) = &mut key {
+        entries.retain(|(name, _)| *name != Cbor::Int(3));
+    }
+    key.insert(3, -7);
+    key
+}
+
 fn hmac(key: &[u8], message: &[u8]) -> Vec<u8> {
     pin_uv::authenticate(Version::Two, key, message)
 }
@@ -372,7 +382,10 @@ impl State {
     // CTAP2
 
     fn handle(&mut self, command: u8, data: &[u8]) {
-        let (Some((&request, parameters)), ctaphid::CBOR) = (data.split_first(), command) else { return };
+        let (Some((&request, parameters)), ctaphid::CBOR) = (data.split_first(), command) else {
+            self.log.push(format!("command {command:#04x}"));
+            return self.outbox.extend(packets(CHANNEL, ctaphid::ERROR, &[INVALID_COMMAND]));
+        };
         let p = Cbor::decode(parameters).unwrap_or(Cbor::Null);
         match request {
             ctap2::GET_INFO => {
@@ -388,7 +401,14 @@ impl State {
                 self.make_credential(&p);
             }
             ctap2::GET_ASSERTION => {
-                self.log.push(format!("getAssertion allow={}", p.get(3).and_then(Cbor::as_array).map_or(0, <[_]>::len)));
+                let salted = p.get(4).is_some_and(|e| e.get("hmac-secret").is_some());
+                let untouched = p.get(5).and_then(|o| o.get("up")).and_then(Cbor::as_bool) == Some(false);
+                self.log.push(format!(
+                    "getAssertion allow={}{}{}",
+                    p.get(3).and_then(Cbor::as_array).map_or(0, <[_]>::len),
+                    if salted { " hmac-secret" } else { "" },
+                    if untouched { " up=false" } else { "" }
+                ));
                 self.get_assertion(&p);
             }
             ctap2::GET_NEXT_ASSERTION => {
@@ -643,7 +663,7 @@ impl State {
         auth.extend_from_slice(&[0; 16]); // the key's model
         auth.extend_from_slice(&(passkey.id.len() as u16).to_be_bytes());
         auth.extend_from_slice(&passkey.id);
-        auth.extend(pin_uv::cose(&new_key().public_key()).encode()); // in a public key's form
+        auth.extend(public_key().encode());
         if !extensions.as_map().unwrap_or_default().is_empty() {
             auth.extend(extensions.encode());
         }

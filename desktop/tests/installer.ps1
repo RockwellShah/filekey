@@ -1,12 +1,13 @@
 # Installs FileKey as a person does, uses it from Explorer's right-click menu, updates it, and removes it again. FileKey's settings on
 # this computer go too, so it's for a computer that nobody uses:
-#   ./tests/installer.ps1 FileKey-Setup.exe
+#   ./tests/installer.ps1 FileKey-Setup.exe usb_key.exe
 # What an installer brings is in the older menu only, which "Show more options" opens.
-param([Parameter(Mandatory)] [string] $Installer)
+param([Parameter(Mandatory)] [string] $Installer, [Parameter(Mandatory)] [string] $Key)
 $there = "$env:LOCALAPPDATA\Programs\FileKey"
 $program = "$there\FileKey.exe"
 . "$PSScriptRoot/windows.ps1"
 $Installer = (Resolve-Path $Installer).Path
+$Key = (Resolve-Path $Key).Path
 $settings = "$env:LOCALAPPDATA\FileKey"
 $classes = "HKCU:\Software\Classes"
 $windows = "HKCU:\Software\Microsoft\Windows\CurrentVersion"
@@ -47,6 +48,7 @@ Check "it's in the list of installed apps" ((Get-ItemProperty "$windows\Uninstal
 Check "Windows knows its files" ($shell.NameSpace($folder).ParseName("a.txt.filekey").Type -eq "FileKey encrypted file")
 Test-Rest "with a window open"
 Quit
+Test-FirstUse
 Set-Used $settings
 
 # Using it

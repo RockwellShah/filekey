@@ -3,9 +3,8 @@
 //! that its maker runs. The crate `pxp` does all of that but the requests.
 
 use crate::cbor::{Cbor, malformed, map};
-use crate::ctap2::{Assertion, AuthData, GET_ASSERTION, MAKE_CREDENTIAL, Proof, save_request, sign_in_request, status};
+use crate::ctap2::{Assertion, AuthData, GET_ASSERTION, MAKE_CREDENTIAL, Proof, hmac_salt, save_request, sign_in_request, status};
 use crate::ctaphid::cancelled;
-use crate::security_key::hmac_salt;
 use crate::{Answer, Created, Key, Via};
 use filekey_core::files::CancelFlag;
 use filekey_core::{Error, Result};
