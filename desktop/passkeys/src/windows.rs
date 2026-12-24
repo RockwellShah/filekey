@@ -123,18 +123,22 @@ impl Library {
         let id_for_windows = if has_id { &raw mut id } else { null_mut() };
         let ended = AtomicBool::new(false);
         thread::scope(|threads| {
-            threads.spawn(|| {
+            let stopper = threads.spawn(|| {
+                let mut pause = Duration::from_millis(50);
                 while !ended.load(Ordering::Acquire) {
                     if has_id && cancel.is_cancelled() {
                         // SAFETY: it only reads the ID. One that comes before Windows' window does nothing, so it's sent again
-                        // until the request ends.
+                        // until the request ends. That gets rarer: the first pages for a new passkey take no notice of it, and
+                        // can stay open for hours.
                         unsafe { (self.cancel)(&id) };
+                        pause = (pause * 11 / 10).min(Duration::from_secs(1));
                     }
-                    thread::sleep(Duration::from_millis(50));
+                    thread::park_timeout(pause);
                 }
             });
             let result = request(id_for_windows);
             ended.store(true, Ordering::Release);
+            stopper.thread().unpark();
             result
         })
     }

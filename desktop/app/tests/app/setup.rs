@@ -177,6 +177,26 @@ pub async fn only_prompts_have_a_time_limit() {
     assert!(!t.app.setup.is_open() && t.listing() == ["report.txt"]);
 }
 
+pub async fn saving_has_none_where_its_window_cant_be_closed() {
+    let mut setup = Setup::new();
+    setup.times.prompt = Duration::from_millis(60);
+    let t = first_lock(setup).await;
+    t.computer.save_can_stay_open.set(true);
+    press(t.app.setup.window(), "Create Passkey");
+    let save = t.prompt().await;
+    a_moment().await;
+    save.move_on();
+    a_moment().await;
+    a_moment().await;
+    a_moment().await;
+    assert!(t.computer.asks() && t.app.setup.state() == "saving");
+    save.save(&key(5), Gives::KeyLater);
+    // The prompt after it can be closed, so that has one.
+    t.prompt_after(1).await;
+    shows(&t.app.setup, "ready").await;
+    assert!(t.saved().passkey_ready && t.listing() == ["report.txt"]);
+}
+
 pub async fn a_new_passkey_that_isnt_used_leaves_the_file() {
     for says_no in [true, false] {
         let mut setup = Setup::new();

@@ -95,6 +95,11 @@ impl Computer for Desktop {
         self.passkeys.create(prompt, name)
     }
 
+    /// With Windows Hello set up, the first pages of Windows' window stay until the person goes on or closes it.
+    fn save_can_stay_open(&self) -> bool {
+        true
+    }
+
     fn show_prompt(&self) {
         self.passkeys.bring_forward();
     }

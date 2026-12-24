@@ -56,6 +56,7 @@ It does what the Mac app does, in the same words. [`mac/README.md`](../mac/READM
 - **Encrypt Folder…** is an item of its own, since the systems' windows for choosing take either files or folders.
 - **Check for Updates** opens the download page, or FileKey's page in the Microsoft Store if it came from there. It doesn't install anything itself.
 - **A recovery code** can't be kept out of screenshots on Linux. On Windows it is, and what's copied stays out of the clipboard's history there. Neither system can keep other programs from watching what's typed.
+- **Saving a new passkey** takes as long as the person needs on Windows. No program can close the first pages of Windows' window for that, so FileKey sets no time limit there. For the same reason that window stays open after a screen lock.
 - **Check Passkey Match…**, a check for developers, isn't there. `cargo run -p filekey-passkeys --example ask` shows a passkey's code on Linux.
 
 ## Passkeys
@@ -97,5 +98,5 @@ The tests answer Windows' passkey window only for a security key in software, wh
 1. Encrypt a file with FileKey, and decrypt it on filekey.app. Then the other way round.
 2. Do that with each kind of passkey: Windows Hello, a phone by QR code (iPhone and Android), and a security key, with its PIN and with a fingerprint.
 3. In a new account, encrypt a file and choose Create Passkey. Then decrypt it, and show its recovery code.
-4. Cancel a prompt, let one run out after a minute, and lock the screen while one is open.
+4. Cancel a prompt, let one for a file run out after a minute, and lock the screen while one is open.
 5. Do 1 and 3 with FileKey from the Microsoft Store as well. Before everyone gets it there, a submission can be for a private audience only.

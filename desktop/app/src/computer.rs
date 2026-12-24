@@ -70,6 +70,12 @@ pub trait Computer {
     /// this ends at the latest: with the passkey if it was saved all the same, since it's there now.
     fn create_passkey(&self, prompt: Prompt, name: String, with_key: bool) -> Later<Result<Created>>;
 
+    /// The window that a new passkey is saved in can stay open when `prompt.stop` ends. Then it has no time limit: that would only say
+    /// that the window closed.
+    fn save_can_stay_open(&self) -> bool {
+        false
+    }
+
     /// Bring the passkey prompt that's open forward.
     fn show_prompt(&self);
 

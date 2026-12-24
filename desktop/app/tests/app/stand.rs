@@ -207,6 +207,8 @@ pub struct Stand {
     pub prompts: Cell<usize>,
     /// The person saves a new passkey although its prompt was closed just then.
     pub saves_late: Cell<bool>,
+    /// The window that a new passkey is saved in can't be closed.
+    pub save_can_stay_open: Cell<bool>,
     /// A security key hasn't heard yet that its prompt was closed.
     pub still_asks: Cell<bool>,
     chooser: Now<Choice>,
@@ -292,6 +294,10 @@ impl Computer for Stand {
                 Reply::Answer(_) => unreachable!(),
             }
         })
+    }
+
+    fn save_can_stay_open(&self) -> bool {
+        self.save_can_stay_open.get()
     }
 
     fn show_prompt(&self) {

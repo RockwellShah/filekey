@@ -156,13 +156,14 @@ impl App {
             Holder::Prompt if self.progress.is_open() => system::handle(self.progress.window().window()),
             Holder::Prompt => None,
         };
+        let is_limited = !(saves && self.computer.save_can_stay_open());
         let (app, asked) = (Rc::downgrade(self), Rc::downgrade(step));
         let moved = Rc::new(move || {
-            if let (Some(app), Some(step)) = (app.upgrade(), asked.upgrade()) {
+            if is_limited && let (Some(app), Some(step)) = (app.upgrade(), asked.upgrade()) {
                 app.limit_time(&step);
             }
         });
-        self.limit_time(step);
+        moved();
         let mut asked = open(Prompt { title, over, moved, stop: step.ending.clone() });
         let answer = step.ending.or(&mut asked).await;
         step.rest();

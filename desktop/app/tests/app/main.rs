@@ -138,6 +138,7 @@ scenarios! {
         a_save_that_fails_says_why,
         an_existing_passkey_locks_and_the_window_goes,
         only_prompts_have_a_time_limit,
+        saving_has_none_where_its_window_cant_be_closed,
         a_new_passkey_that_isnt_used_leaves_the_file,
         a_first_lock_of_which_only_some_is_done,
         an_unlock_never_opens_the_setup_window,
