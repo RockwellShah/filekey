@@ -15,12 +15,14 @@ concurrency:
 
 jobs:
   hello:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-11-arm, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-11-arm
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
-      - run: ./.github/try/hello.ps1
+      - uses: actions/download-artifact@v7
+        with:
+          name: FileKey-for-Windows
+          path: built
+          run-id: 51490883791
+          github-token: ${{ github.token }}
+      - run: ./.github/try/hello.ps1 (Resolve-Path built/FileKey-Setup.exe).Path

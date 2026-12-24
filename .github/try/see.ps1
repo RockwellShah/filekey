@@ -59,12 +59,57 @@ function Press($Element) {
     elseif ($Element.TryGetCurrentPattern([SelectionItemPattern]::Pattern, [ref] $how)) { $how.Select() }
     else { $at = $Element.Current.BoundingRectangle; [Screen]::Click($at.X + $at.Width / 2, $at.Y + $at.Height / 2) }
 }
-function Type([string] $Keys) { [System.Windows.Forms.SendKeys]::SendWait($Keys); Start-Sleep -Milliseconds 400 }
+function Send([string] $Keys) { [System.Windows.Forms.SendKeys]::SendWait($Keys); Start-Sleep -Milliseconds 400 }
 function Clear-Desktop {
     Get-Process WWAHost, CloudExperienceHost, UserOOBEBroker, SystemSettings -ErrorAction Ignore | Stop-Process -Force -ErrorAction Continue
     $wsl = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsl.exe"
     New-Item $wsl -Force -ErrorAction Ignore | New-ItemProperty -Name Debugger -Value "$env:SystemRoot\System32\systray.exe" | Out-Null
     Get-Process wsl -ErrorAction Ignore | Stop-Process -Force -ErrorAction Continue
     (New-Object -ComObject Shell.Application).MinimizeAll()
-    Type "{ESC}"
+    Send "{ESC}"
+}
+
+# Everything in Windows' own dialog, or nothing if there's none.
+function Get-Dialog { Get-Windows | Where-Object { (Get-Program $_) -eq "CredentialUIBroker" } | Select-Object -First 1 }
+# Answers Windows' passkey dialogs with this computer's own passkey and its PIN, until $Until is so.
+function Answer([string] $What, [string] $Pin, [scriptblock] $Until, [int] $Seconds = 90) {
+    $end = (Get-Date).AddSeconds($Seconds)
+    $last = ""
+    $typed = 0
+    while ((Get-Date) -lt $end) {
+        if (& $Until) { Say "${What}: done"; return }
+        Start-Sleep -Milliseconds 500
+        try {
+            $window = Get-Dialog
+            if (-not $window) { continue }
+            $all = @($window.FindAll("Descendants", [Condition]::TrueCondition))
+            $text = (@($all | ForEach-Object { $_.Current.Name } | Where-Object { $_ }) | Select-Object -Unique) -join " | "
+            if ($text -ne $last) {
+                Say "${What}: Windows says: $text"
+                Photo ($What -replace "\W+", "-")
+                Tree "CredentialUIBroker"
+                $last = $text
+                Start-Sleep -Milliseconds 700
+            }
+            [void] [Screen]::SetForegroundWindow([IntPtr] $window.Current.NativeWindowHandle)
+            $box = $all | Where-Object { $_.Current.ControlType -eq [ControlType]::Edit -and $_.Current.IsEnabled } | Select-Object -First 1
+            if ($box) {
+                if ($typed -ge 4) { Say "${What}: the PIN doesn't get there"; return }
+                $box.SetFocus()
+                Say "${What}: types the PIN"
+                Send $Pin
+                $typed++
+                Start-Sleep 3
+                if ((Get-Dialog) -and $typed -eq 2) { Send "{ENTER}"; Start-Sleep 2 }
+                continue
+            }
+            $here = $all | Where-Object { $_.Current.Name -match "Windows Hello|This Windows device|This device|This PC" -and $_.Current.ControlType -in [ControlType]::ListItem, [ControlType]::RadioButton, [ControlType]::Button } | Select-Object -First 1
+            if ($here) { Press $here; Start-Sleep 1 }
+            $on = $all | Where-Object { $_.Current.ControlType -eq [ControlType]::Button -and $_.Current.Name -match "^(Next|Continue|OK|Save|Create|Use|Done|Close)$" -and $_.Current.Name -ne "Close" } | Select-Object -First 1
+            if ($on) { Press $on; Start-Sleep 1 }
+        } catch { Say "${What}: $_" }
+    }
+    Say "${What}: never came"
+    Photo ($What -replace "\W+", "-")
+    Tree "Credential|FileKey|msedge"
 }
