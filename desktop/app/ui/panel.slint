@@ -27,8 +27,9 @@ export component PanelWindow inherits Window {
     /// A welcoming screen: the icon on top, the headline and detail centered under it, then the rows, and wide buttons.
     in property <bool> centered;
     in property <[PanelRow]> rows;
-    /// A code for a phone's camera.
+    /// A code for a phone's camera, and how many squares it has across.
     in property <image> code;
+    in property <int> code-squares;
     in property <bool> shows-name;
     in-out property <string> name;
     in property <string> usual-name;
@@ -47,7 +48,7 @@ export component PanelWindow inherits Window {
     property <int> pin-focus;
     property <int> name-cursor;
     property <int> name-moves;
-    property <bool> has-code: root.code.width > 0;
+    property <bool> has-code: root.code-squares > 0;
     out property <length> wide: root.centered ? 480px : 520px;
     out property <length> tall: keys.preferred-height;
 
@@ -106,7 +107,7 @@ export component PanelWindow inherits Window {
                                 height: 236px;
                                 Image {
                                     // Each of its squares is as many whole pixels as fit.
-                                    property <length> size: Math.floor(212 / root.code.width) * root.code.width * 1px;
+                                    property <length> size: Math.floor(212 / root.code-squares) * root.code-squares * 1px;
                                     source: root.code;
                                     width: self.size;
                                     height: self.size;

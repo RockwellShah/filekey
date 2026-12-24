@@ -69,7 +69,7 @@ slint-build = "1.19.1"
 
 [dev-dependencies]
 filekey-passkeys = { path = "../passkeys", features = ["soft-key"] }
-i-slint-backend-testing = "1.19.1"
+i-slint-backend-testing = { version = "1.19.1", features = ["renderer-software"] }
 tempfile = "3"
 
 # Its scenarios share one event loop, as Slint has it, so it runs them itself.

@@ -4,7 +4,7 @@
 use super::{Button, Buttons, Role, Told, bring_forward, prepare, show};
 use crate::ui::{PanelRow, PanelWindow, Symbol};
 use slint::winit_030::{WinitWindowAccessor, winit::window::WindowButtons};
-use slint::{CloseRequestResponse, ComponentHandle, Image, ModelRc, SharedString, VecModel};
+use slint::{CloseRequestResponse, ComponentHandle, Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, SharedString, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
 use tokio::sync::oneshot;
@@ -46,7 +46,7 @@ pub struct Screen {
     pub shows_pin: bool,
     /// One of these is to be picked: which passkey on a security key.
     pub choices: Vec<String>,
-    /// A code for a phone's camera.
+    /// A code for a phone's camera, with a pixel for each of its squares.
     pub code: Option<Image>,
 }
 
@@ -205,7 +205,9 @@ impl Panel {
         w.set_centered(screen.centered);
         let row = |row: &Row| PanelRow { symbol: row.symbol, title: row.title.as_str().into(), text: row.text.as_str().into() };
         w.set_rows(ModelRc::new(screen.rows.iter().map(row).collect::<VecModel<_>>()));
-        w.set_code(screen.code.clone().unwrap_or_default());
+        let code = screen.code.as_ref().and_then(Image::to_rgb8);
+        w.set_code_squares(code.as_ref().map_or(0, |code| code.width() as i32));
+        w.set_code(code.as_ref().map(enlarged).unwrap_or_default());
         w.set_shows_name(screen.shows_name);
         // A PIN that was wrong isn't left in the box.
         w.set_pin(SharedString::new());
@@ -299,6 +301,19 @@ impl Panel {
     }
 }
 
+/// The same code with 20 pixels across each square. Slint's renderer goes through a picture in steps of whole 1/256ths of its pixels.
+/// With one pixel for a square, that's too coarse: on a screen at 200%, the last row and column were lost, and no phone could read it.
+fn enlarged(code: &SharedPixelBuffer<Rgb8Pixel>) -> Image {
+    const SQUARE: u32 = 20;
+    let mut pixels = SharedPixelBuffer::new(code.width() * SQUARE, code.height() * SQUARE);
+    let across = pixels.width();
+    for (at, pixel) in (0..).zip(pixels.make_mut_slice()) {
+        let (x, y) = (at % across / SQUARE, at / across / SQUARE);
+        *pixel = code.as_slice()[(y * code.width() + x) as usize];
+    }
+    Image::from_rgb8(pixels)
+}
+
 /// Text on one line: line breaks and other control characters become spaces.
 fn one_line(text: &str) -> String {
     text.replace("\r\n", " ").chars().map(|c| if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') { ' ' } else { c }).collect()
@@ -324,6 +339,45 @@ fn fit_name(old: &str, new: &str) -> (String, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use i_slint_backend_testing::{ElementHandle, TestingBackend, TestingBackendOptions};
+    use slint::LogicalSize;
+    use slint::platform::{WindowEvent, set_platform};
+
+    /// A phone's camera needs them all, however sharp the screen is, and wherever between two of its pixels the code starts.
+    #[test]
+    fn a_code_shows_every_one_of_its_squares() {
+        let draws = TestingBackendOptions { mock_time: true, renderer_name: Some("software".into()), ..Default::default() };
+        set_platform(Box::new(TestingBackend::new(draws))).unwrap();
+        let panel = Panel::new();
+        let window = panel.window().window();
+        // As many squares as a phone's code has.
+        const ACROSS: u32 = 41;
+        let shade = |x: u32, y: u32| if (x * x + 3 * y + x * y) % 7 < 3 { 0 } else { 255 };
+        let mut code = SharedPixelBuffer::<Rgb8Pixel>::new(ACROSS, ACROSS);
+        for (at, pixel) in (0..).zip(code.make_mut_slice()) {
+            *pixel = [shade(at % ACROSS, at / ACROSS); 3].into();
+        }
+        panel.show(&Screen { code: Some(Image::from_rgb8(code)), ..Screen::default() });
+        let scales = [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0];
+        for (scale, start) in scales.into_iter().flat_map(|scale| [0.0, 0.25, 0.5, 0.75].map(|start| (scale, start))) {
+            // What's in a window keeps to its middle, so a wider one moves the code. Fonts move it up and down.
+            let size = LogicalSize::new(520.0 + 2.0 * start / scale, 320.0);
+            window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
+            window.set_size(size.to_physical(scale));
+            window.dispatch_event(WindowEvent::Resized { size });
+            let picture = window.take_snapshot().unwrap();
+            let shown = ElementHandle::find_by_accessible_label(panel.window(), "QR code").next().unwrap();
+            let (corner, square) = (shown.absolute_position(), shown.size().width * scale / ACROSS as f32);
+            for (x, y) in (0..ACROSS * ACROSS).map(|at| (at % ACROSS, at / ACROSS)) {
+                // Near two of its corners: the renderer starts a square less than two pixels from its place.
+                for inside in [2.0, square - 2.0] {
+                    let at = |start: f32, squares: u32| (start * scale + squares as f32 * square + inside) as usize;
+                    let pixel = picture.as_slice()[at(corner.y, y) * picture.width() as usize + at(corner.x, x)];
+                    assert_eq!(pixel.r, shade(x, y), "at {scale}, {start}: {x}, {y}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_name_keeps_to_one_line_and_its_length() {
