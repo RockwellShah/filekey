@@ -688,6 +688,11 @@ impl State {
         let (Some(rp_id), Some(hash)) = (p.get(1).and_then(Cbor::as_text), p.get(2).and_then(Cbor::as_bytes)) else {
             return self.refuse(INVALID_PARAMETER);
         };
+        // Without a touch it only says whether it has a passkey.
+        let untouched = p.get(5).and_then(|o| o.get("up")).and_then(Cbor::as_bool) == Some(false);
+        if untouched && p.get(4).is_some_and(|e| e.get("hmac-secret").is_some()) {
+            return self.refuse(status::UNSUPPORTED_OPTION);
+        }
         let Some(verified) = self.verified(p, hash, ctap2::MAY_SIGN_IN, rp_id, 6, 5) else { return };
         let allow = p.get(3).and_then(Cbor::as_array).unwrap_or_default();
         let allow: Vec<_> = allow.iter().filter_map(|c| c.get("id")?.as_bytes()).collect();

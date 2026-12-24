@@ -280,12 +280,14 @@ fn a_passkey_that_gives_its_key_later_says_so() {
     assert_eq!((made.via, made.prf, made.key.is_none()), (Via::Phone, false, true));
 }
 
-/// An older library says for every security key that it can't give one.
+/// Windows says for a security key that it can't give one, unless it was touched a second time.
 #[test]
 fn a_security_key_may_say_itself_that_it_gives_keys() {
-    for (hmac_secret, prf) in [(Some(1), true), (Some(0), false), (None, false)] {
-        play(Play { transport: WEBAUTHN_CTAP_TRANSPORT_USB, hmac_secret, ..Play::default() });
-        assert_eq!(create(&Library { version: 7, ..LIBRARY }).prf, prf, "{hmac_secret:?}");
+    for version in [7, 9] {
+        for (hmac_secret, prf) in [(Some(1), true), (Some(0), false), (None, false)] {
+            play(Play { transport: WEBAUTHN_CTAP_TRANSPORT_USB, hmac_secret, ..Play::default() });
+            assert_eq!(create(&Library { version, ..LIBRARY }).prf, prf, "{version} {hmac_secret:?}");
+        }
     }
 }
 

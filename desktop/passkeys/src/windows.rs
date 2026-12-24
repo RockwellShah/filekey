@@ -373,8 +373,8 @@ unsafe fn read_made(made: *const WEBAUTHN_CREDENTIAL_ATTESTATION) -> Created {
         if version >= WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_3 { via(unsafe { (*made).dwUsedTransport }) } else { Via::ThisComputer };
     // SAFETY: this version has them, and the list is as long as it says.
     let says_so = version >= WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_2 && unsafe { has_hmac_secret((*made).Extensions) };
-    // An older Windows doesn't say. The sign-in afterwards does. One in between says no for every security key, and only the key itself
-    // says yes. (Seen with version 7 of the library.)
+    // An older Windows doesn't say. The sign-in afterwards does. A newer one says no for a security key that didn't give one right away,
+    // and only the key itself says yes. (Seen with versions 7 and 9 of the library.)
     // SAFETY: this version has it.
     let prf = key.is_some() || says_so || version < WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_5 || unsafe { (*made).bPrfEnabled } != 0;
     Created { credential_id: id.to_vec(), via, prf, key: key.filter(|_| is_verified(auth)) }
