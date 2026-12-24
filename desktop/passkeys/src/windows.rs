@@ -16,13 +16,17 @@ use std::{slice, thread};
 use windows_sys::Win32::Foundation::{ERROR_CANCELLED, ERROR_TIMEOUT, HWND, NTE_NOT_FOUND, NTE_USER_CANCELLED};
 use windows_sys::Win32::Networking::WindowsWebServices::*;
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
-use windows_sys::core::{GUID, HRESULT, PCWSTR, w};
+use windows_sys::core::{BOOL, GUID, HRESULT, PCWSTR, w};
 use zeroize::Zeroize;
 
 /// The first version that takes PRF inputs when signing in: Windows 11, version 22H2.
 const FIRST_WITH_PRF: u32 = WEBAUTHN_API_VERSION_4;
 /// The first that can ask for a passkey with PRF, and says whether it got one.
 const FIRST_WITH_ENABLE_PRF: u32 = WEBAUTHN_API_VERSION_6;
+/// The first that takes a PRF input when saving a passkey. windows-sys doesn't know it yet.
+const FIRST_WITH_PRF_AT_ONCE: u32 = 8;
+/// The first form of a saved passkey that has its key.
+const MADE_WITH_KEY: u32 = 7;
 /// Windows gives up after this. FileKey's own time limit comes long before.
 const TIMEOUT_MS: u32 = 600_000;
 
@@ -47,6 +51,24 @@ type MakeCredential = unsafe extern "system" fn(
 type FreeAttestation = unsafe extern "system" fn(*const WEBAUTHN_CREDENTIAL_ATTESTATION);
 type GetCancellationId = unsafe extern "system" fn(*mut GUID) -> HRESULT;
 type Cancel = unsafe extern "system" fn(*const GUID) -> HRESULT;
+
+/// What's asked for when saving a passkey, with what version 8 added to it.
+#[repr(C)]
+struct MakeOptions {
+    up_to_7: WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS,
+    prf_input: *mut WEBAUTHN_HMAC_SECRET_SALT,
+    hint_count: u32,
+    hints: *mut PCWSTR,
+    third_party_payment: BOOL,
+}
+
+/// A passkey that was saved, with what version 7 added to it.
+#[repr(C)]
+struct Made {
+    up_to_6: WEBAUTHN_CREDENTIAL_ATTESTATION,
+    hmac_secret: *mut WEBAUTHN_HMAC_SECRET_SALT,
+    third_party_payment: BOOL,
+}
 
 /// The library's functions that FileKey calls. The tests have others.
 struct Library {
@@ -150,9 +172,9 @@ pub struct Asking<'a> {
 }
 
 impl Asking<'_> {
-    /// Save a new passkey called `name`. Its own key comes from a sign-in afterwards.
-    pub fn create(&self, name: &str) -> Result<Created> {
-        self.create_with(Library::windows().ok_or_else(too_old)?, name)
+    /// Save a new passkey called `name`. A new enough Windows gives its key at once, where the passkey can do that. Else a sign-in does.
+    pub fn create(&self, name: &str, prf_input: &[u8; 32]) -> Result<Created> {
+        self.create_with(Library::windows().ok_or_else(too_old)?, name, prf_input)
     }
 
     /// Sign in with one of the passkeys `allow`, or with any of the site's when that's empty. The person picks it in Windows'
@@ -213,7 +235,7 @@ impl Asking<'_> {
         if self.cancel.is_cancelled() { Err(refused(0, self.cancel)) } else { Ok(answer) }
     }
 
-    fn create_with(&self, library: &Library, name: &str) -> Result<Created> {
+    fn create_with(&self, library: &Library, name: &str, prf_input: &[u8; 32]) -> Result<Created> {
         if library.version < FIRST_WITH_PRF {
             return Err(too_old());
         }
@@ -250,42 +272,42 @@ impl Asking<'_> {
             cbExtension: size_of::<i32>() as u32,
             pvExtension: (&raw mut yes).cast::<c_void>(),
         };
-        let enables_prf = library.version >= FIRST_WITH_ENABLE_PRF;
-        let mut options = WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS {
-            dwVersion: if enables_prf {
-                WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS_VERSION_6
-            } else {
-                WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS_VERSION_5
+        let mut input = *prf_input;
+        let mut salt = WEBAUTHN_HMAC_SECRET_SALT { cbFirst: 32, pbFirst: input.as_mut_ptr(), cbSecond: 0, pbSecond: null_mut() };
+        // Windows Hello saves a passkey that can't do PRF unless it's given an input for it, whatever else it's asked. (Seen on Windows 11
+        // 25H2, whose Windows Hello does PRF since February 2026.)
+        let version = match library.version {
+            FIRST_WITH_PRF_AT_ONCE.. => FIRST_WITH_PRF_AT_ONCE,
+            FIRST_WITH_ENABLE_PRF.. => WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS_VERSION_6,
+            _ => WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS_VERSION_5,
+        };
+        let mut options = MakeOptions {
+            up_to_7: WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS {
+                dwVersion: version,
+                dwTimeoutMilliseconds: TIMEOUT_MS,
+                Extensions: WEBAUTHN_EXTENSIONS { cExtensions: 1, pExtensions: &mut hmac_secret },
+                bRequireResidentKey: 1,
+                dwUserVerificationRequirement: WEBAUTHN_USER_VERIFICATION_REQUIREMENT_REQUIRED,
+                dwAttestationConveyancePreference: WEBAUTHN_ATTESTATION_CONVEYANCE_PREFERENCE_NONE,
+                bEnablePrf: (library.version >= FIRST_WITH_ENABLE_PRF).into(),
+                ..Default::default()
             },
-            dwTimeoutMilliseconds: TIMEOUT_MS,
-            Extensions: WEBAUTHN_EXTENSIONS { cExtensions: 1, pExtensions: &mut hmac_secret },
-            bRequireResidentKey: 1,
-            dwUserVerificationRequirement: WEBAUTHN_USER_VERIFICATION_REQUIREMENT_REQUIRED,
-            dwAttestationConveyancePreference: WEBAUTHN_ATTESTATION_CONVEYANCE_PREFERENCE_NONE,
-            bEnablePrf: enables_prf.into(),
-            ..Default::default()
+            prf_input: &mut salt,
+            hint_count: 0,
+            hints: null_mut(),
+            third_party_payment: 0,
         };
         let mut made = null_mut();
         let result = library.stoppable(self.cancel, |id| {
-            options.pCancellationId = id;
+            options.up_to_7.pCancellationId = id;
             // SAFETY: everything it's given is there until it's done, and has the form that its version says.
-            unsafe { (library.make_credential)(self.window as HWND, &rp, &user, &kinds, &client, &options, &mut made) }
+            unsafe { (library.make_credential)(self.window as HWND, &rp, &user, &kinds, &client, (&raw const options).cast(), &mut made) }
         });
         if result < 0 || made.is_null() {
             return Err(refused(result, self.cancel));
         }
-        // SAFETY: Windows gave the answer, and it's let go only after it's read. An older version's is shorter, so nothing here refers
-        // to the whole of it, and only what its version has is read.
-        let created = unsafe {
-            let version = (*made).dwVersion;
-            Created {
-                credential_id: bytes((*made).pbCredentialId, (*made).cbCredentialId).to_vec(),
-                via: if version >= WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_3 { via((*made).dwUsedTransport) } else { Via::ThisComputer },
-                // An older Windows doesn't say. The sign-in afterwards does.
-                prf: version < WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_5 || (*made).bPrfEnabled != 0,
-                key: None,
-            }
-        };
+        // SAFETY: Windows gave the answer, and it's let go only after it's read.
+        let created = unsafe { read_made(made) };
         // SAFETY: it's Windows' own, and nothing points into it any more.
         unsafe { (library.free_attestation)(made) };
         Ok(created)
@@ -319,29 +341,56 @@ unsafe fn read_assertion(answer: *const WEBAUTHN_ASSERTION) -> Result<Answer> {
         let (auth, id) = ((*answer).pbAuthenticatorData, (*answer).Credential.pbId);
         ((*answer).dwVersion, bytes(auth, (*answer).cbAuthenticatorData), bytes(id, (*answer).Credential.cbId))
     };
-    let mut key = None;
-    // SAFETY: this version has it.
-    let secret = if version >= WEBAUTHN_ASSERTION_VERSION_3 { unsafe { (*answer).pHmacSecret } } else { null_mut() };
-    if !secret.is_null() {
-        // SAFETY: it's there, and the same in every version.
-        let secret = unsafe { &*secret };
-        if secret.cbFirst == 32 && !secret.pbFirst.is_null() {
-            // SAFETY: it's 32 bytes long, and nobody else reads it.
-            let theirs = unsafe { slice::from_raw_parts_mut(secret.pbFirst, 32) };
-            let mut ours = Key::default();
-            ours.copy_from_slice(theirs);
-            theirs.zeroize();
-            key = Some(ours);
-        }
-    }
-    // After the site's hash come the flags: the person was there, and was verified. Without that the key is another one.
-    if auth.get(32).is_none_or(|flags| flags & 0x05 != 0x05) {
+    // SAFETY: this version has it, and nobody else reads it.
+    let key = if version >= WEBAUTHN_ASSERTION_VERSION_3 { unsafe { take_key((*answer).pHmacSecret) } } else { None };
+    if !is_verified(auth) {
         return Err(Error::new("not_verified", "The passkey didn't check that it's you"));
     }
     let key = key.ok_or_else(|| Error::new("no_prf", "This passkey doesn't work with FileKey. Try one saved with Windows Hello"))?;
     // SAFETY: this version has it.
     let via = if version >= WEBAUTHN_ASSERTION_VERSION_4 { via(unsafe { (*answer).dwUsedTransport }) } else { Via::ThisComputer };
     Ok(Answer { credential_id: id.to_vec(), key, name: None, via })
+}
+
+/// The same for a passkey that was saved.
+///
+/// # Safety
+/// It's an answer that Windows gave and hasn't let go of.
+unsafe fn read_made(made: *const WEBAUTHN_CREDENTIAL_ATTESTATION) -> Created {
+    // SAFETY: every version has these, and Windows gives each part's length with it.
+    let (version, auth, id) = unsafe {
+        let (auth, id) = ((*made).pbAuthenticatorData, (*made).pbCredentialId);
+        ((*made).dwVersion, bytes(auth, (*made).cbAuthenticatorData), bytes(id, (*made).cbCredentialId))
+    };
+    // SAFETY: this version has it, and nobody else reads it.
+    let key = if version >= MADE_WITH_KEY { unsafe { take_key((*made.cast::<Made>()).hmac_secret) } } else { None };
+    // SAFETY: this version has it.
+    let via =
+        if version >= WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_3 { via(unsafe { (*made).dwUsedTransport }) } else { Via::ThisComputer };
+    // An older Windows doesn't say. The sign-in afterwards does.
+    // SAFETY: this version has it.
+    let prf = key.is_some() || version < WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_5 || unsafe { (*made).bPrfEnabled } != 0;
+    Created { credential_id: id.to_vec(), via, prf, key: key.filter(|_| is_verified(auth)) }
+}
+
+/// The key in an answer, whose own copy is wiped.
+///
+/// # Safety
+/// `secret` is null, or an answer's own, which nobody else reads.
+unsafe fn take_key(secret: *mut WEBAUTHN_HMAC_SECRET_SALT) -> Option<Key> {
+    // SAFETY: it's there, and the same in every version.
+    let secret = unsafe { secret.as_ref() }.filter(|secret| secret.cbFirst == 32 && !secret.pbFirst.is_null())?;
+    // SAFETY: it's 32 bytes long, and nobody else reads it.
+    let theirs = unsafe { slice::from_raw_parts_mut(secret.pbFirst, 32) };
+    let mut ours = Key::default();
+    ours.copy_from_slice(theirs);
+    theirs.zeroize();
+    Some(ours)
+}
+
+/// After the site's hash come the flags: the person was there, and was verified. Without that the key is another one.
+fn is_verified(auth: &[u8]) -> bool {
+    auth.get(32).is_some_and(|flags| flags & 0x05 == 0x05)
 }
 
 /// # Safety

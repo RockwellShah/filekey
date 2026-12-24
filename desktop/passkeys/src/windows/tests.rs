@@ -105,10 +105,7 @@ unsafe extern "system" fn get_assertion(
 }
 
 unsafe extern "system" fn free_assertion(answer: *const WEBAUTHN_ASSERTION) {
-    unsafe {
-        let secret = (*answer).pHmacSecret.as_ref();
-        PLAY.with_borrow_mut(|play| play.wiped = secret.is_none_or(|s| bytes(s.pbFirst, s.cbFirst).iter().all(|b| *b == 0)));
-    }
+    unsafe { was_wiped((*answer).pHmacSecret) }
 }
 
 unsafe extern "system" fn make_credential(
@@ -117,17 +114,19 @@ unsafe extern "system" fn make_credential(
     user: *const WEBAUTHN_USER_ENTITY_INFORMATION,
     kinds: *const WEBAUTHN_COSE_CREDENTIAL_PARAMETERS,
     client: *const WEBAUTHN_CLIENT_DATA,
-    options: *const WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS,
+    asked: *const WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS,
     answer: *mut *mut WEBAUTHN_CREDENTIAL_ATTESTATION,
 ) -> HRESULT {
     unsafe {
-        let (rp, user, kinds, client, options) = (&*rp, &*user, &*kinds, &*client, &*options);
+        let (rp, user, kinds, client, options) = (&*rp, &*user, &*kinds, &*client, &*asked);
+        let input = if options.dwVersion >= 8 { (*asked.cast::<MakeOptions>()).prf_input.as_ref() } else { None };
+        let input = input.map_or("none".to_owned(), |input| filekey_core::hex(bytes(input.pbFirst, input.cbFirst)));
         let kinds: Vec<i32> =
             slice::from_raw_parts(kinds.pCredentialParameters, kinds.cCredentialParameters as usize).iter().map(|k| k.lAlg).collect();
         let extension = &*options.Extensions.pExtensions;
         let made = PLAY.with_borrow_mut(|play| {
             play.asked = format!(
-                "site={}/{} user={}/{} id={} kinds={kinds:?} v{} kept={} verify={} prf={} {}={} {}",
+                "site={}/{} user={}/{} id={} kinds={kinds:?} v{} kept={} verify={} prf={} {}={} input={input} {}",
                 text(rp.pwszId),
                 text(rp.pwszName),
                 text(user.pwszName),
@@ -141,22 +140,41 @@ unsafe extern "system" fn make_credential(
                 *extension.pvExtension.cast::<i32>(),
                 &std::str::from_utf8(bytes(client.pbClientDataJSON, client.cbClientDataJSON)).unwrap()[..25],
             );
-            let (len, id) = leak(&[4, 5, 6]);
-            WEBAUTHN_CREDENTIAL_ATTESTATION {
-                dwVersion: WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_5,
-                cbCredentialId: len,
-                pbCredentialId: id,
-                dwUsedTransport: play.transport,
-                bPrfEnabled: play.prf_enabled.into(),
-                ..Default::default()
+            let (id_len, id) = leak(&[4, 5, 6]);
+            let (auth_len, auth) = leak(&[&[0; 32][..], &[play.flags, 0, 0, 0, 1]].concat());
+            let secret = play.key.as_deref().map_or(null_mut(), |key| {
+                let (len, first) = leak(key);
+                Box::into_raw(Box::new(WEBAUTHN_HMAC_SECRET_SALT { cbFirst: len, pbFirst: first, cbSecond: 0, pbSecond: null_mut() }))
+            });
+            Made {
+                up_to_6: WEBAUTHN_CREDENTIAL_ATTESTATION {
+                    dwVersion: if options.dwVersion >= 8 { MADE_WITH_KEY } else { WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_5 },
+                    cbAuthenticatorData: auth_len,
+                    pbAuthenticatorData: auth,
+                    cbCredentialId: id_len,
+                    pbCredentialId: id,
+                    dwUsedTransport: play.transport,
+                    bPrfEnabled: play.prf_enabled.into(),
+                    ..Default::default()
+                },
+                hmac_secret: secret,
+                third_party_payment: 0,
             }
         });
-        *answer = Box::into_raw(Box::new(made));
+        *answer = Box::into_raw(Box::new(made)).cast();
         PLAY.with_borrow(|play| play.result)
     }
 }
 
-unsafe extern "system" fn free_attestation(_: *const WEBAUTHN_CREDENTIAL_ATTESTATION) {}
+unsafe extern "system" fn free_attestation(made: *const WEBAUTHN_CREDENTIAL_ATTESTATION) {
+    unsafe { was_wiped((*made.cast::<Made>()).hmac_secret) }
+}
+
+/// Whether the key is gone from an answer that's let go.
+unsafe fn was_wiped(secret: *const WEBAUTHN_HMAC_SECRET_SALT) {
+    let wiped = unsafe { secret.as_ref().is_none_or(|s| bytes(s.pbFirst, s.cbFirst).iter().all(|b| *b == 0)) };
+    PLAY.with_borrow_mut(|play| play.wiped = wiped);
+}
 
 unsafe extern "system" fn cancellation_id(id: *mut GUID) -> HRESULT {
     unsafe { *id = GUID::from_u128(u128::from_be_bytes(random().unwrap())) };
@@ -168,7 +186,7 @@ unsafe extern "system" fn cancel(id: *const GUID) -> HRESULT {
     0
 }
 
-const LIBRARY: Library = Library { version: 7, get_assertion, free_assertion, make_credential, free_attestation, cancellation_id, cancel };
+const LIBRARY: Library = Library { version: 9, get_assertion, free_assertion, make_credential, free_attestation, cancellation_id, cancel };
 
 fn play(play: Play) {
     PLAY.set(play);
@@ -218,24 +236,49 @@ fn an_answer_that_isnt_right_gives_no_key() {
     PLAY.with_borrow(|play| assert!(play.wiped));
 }
 
+fn create(library: &Library) -> Created {
+    Asking { rp_id: SITE, window: 0, cancel: &CancelFlag::new() }.create_with(library, "My key", &[0xAB; 32]).unwrap()
+}
+
+/// Windows Hello saves a passkey that gives no key, unless it's asked for the key at once.
 #[test]
-fn saving_asks_for_a_passkey_thats_kept_and_gives_keys() {
-    let create = |library: &Library| Asking { rp_id: SITE, window: 0, cancel: &CancelFlag::new() }.create_with(library, "My key");
-    play(Play { transport: WEBAUTHN_CTAP_TRANSPORT_USB, prf_enabled: true, ..Play::default() });
-    let made = create(&LIBRARY).unwrap();
-    assert_eq!((&made.credential_id[..], made.via, made.prf, made.key.is_none()), (&[4, 5, 6][..], Via::SecurityKey, true, true));
+fn saving_asks_for_a_passkey_thats_kept_and_for_its_key() {
+    play(Play { prf_enabled: true, ..answers(Some(vec![5; 32]), 0x45) });
+    let made = create(&LIBRARY);
+    assert_eq!((&made.credential_id[..], made.via, made.prf), (&[4, 5, 6][..], Via::ThisComputer, true));
+    assert_eq!(made.key.as_deref(), Some(&[5; 32]));
+    let input = "ab".repeat(32);
     PLAY.with_borrow(|play| {
-        assert_eq!(
-            play.asked,
-            "site=filekey.app/FileKey user=My key/My key id=16 kinds=[-7, -257] v6 kept=1 verify=1 prf=1 hmac-secret=1 {\"type\":\"webauthn.create\"",
-        );
+        let options = format!("kinds=[-7, -257] v8 kept=1 verify=1 prf=1 hmac-secret=1 input={input}");
+        assert_eq!(play.asked, format!("site=filekey.app/FileKey user=My key/My key id=16 {options} {{\"type\":\"webauthn.create\""));
+        assert!(play.wiped, "Windows' copy of the key");
     });
+    // A key that came without verification is another one. The sign-in afterwards gives the right one.
+    play(Play { prf_enabled: true, ..answers(Some(vec![5; 32]), 0x41) });
+    let made = create(&LIBRARY);
+    assert!(made.prf && made.key.is_none());
+    PLAY.with_borrow(|play| assert!(play.wiped));
+}
+
+/// Some only say that they can give one.
+#[test]
+fn a_passkey_that_gives_its_key_later_says_so() {
+    play(Play { transport: WEBAUTHN_CTAP_TRANSPORT_USB, prf_enabled: true, ..Play::default() });
+    let made = create(&LIBRARY);
+    assert_eq!((made.via, made.prf, made.key.is_none()), (Via::SecurityKey, true, true));
     play(Play { transport: WEBAUTHN_CTAP_TRANSPORT_HYBRID, ..Play::default() });
-    let made = create(&LIBRARY).unwrap();
-    assert_eq!((made.via, made.prf), (Via::Phone, false));
-    // An older library isn't asked for what it doesn't know.
-    create(&Library { version: 5, ..LIBRARY }).unwrap();
-    PLAY.with_borrow(|play| assert!(play.asked.contains(" v5 ") && play.asked.contains(" prf=0 "), "{}", play.asked));
+    let made = create(&LIBRARY);
+    assert_eq!((made.via, made.prf, made.key.is_none()), (Via::Phone, false, true));
+}
+
+#[test]
+fn an_older_library_isnt_asked_for_what_it_doesnt_know() {
+    for (version, asked) in [(7, " v6 kept=1 verify=1 prf=1 "), (6, " v6 kept=1 verify=1 prf=1 "), (5, " v5 kept=1 verify=1 prf=0 ")] {
+        play(Play { prf_enabled: true, ..Play::default() });
+        let made = create(&Library { version, ..LIBRARY });
+        assert!(made.prf && made.key.is_none());
+        PLAY.with_borrow(|play| assert!(play.asked.contains(asked) && play.asked.contains(" input=none "), "{}", play.asked));
+    }
 }
 
 #[test]
@@ -312,7 +355,7 @@ fn windows_takes_the_requests() {
             });
             let asking = Asking { rp_id: SITE, window, cancel: &cancel };
             let started = Instant::now();
-            let ended = if saves { asking.create("FileKey test").map(drop) } else { asking.sign_in(&[1; 32], &[]).map(drop) };
+            let ended = if saves { asking.create("FileKey test", &[1; 32]).map(drop) } else { asking.sign_in(&[1; 32], &[]).map(drop) };
             println!("over {kind} window, saves={saves}: {ended:?} after {:?}", started.elapsed());
             let early = started.elapsed() < Duration::from_secs(4);
             stopper.join().unwrap();

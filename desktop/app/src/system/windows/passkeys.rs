@@ -48,7 +48,7 @@ impl Passkeys {
     }
 
     pub fn create(&self, prompt: Prompt, name: String) -> Later<Result<Created>> {
-        self.ask(prompt, true, move |asking| asking.create(&name))
+        self.ask(prompt, true, move |asking| asking.create(&name, &prf_input()))
     }
 
     fn ask<T: Send + 'static>(
