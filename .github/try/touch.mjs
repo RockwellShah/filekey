@@ -54,7 +54,7 @@ async function chromium() {
 async function firefox() {
   spawn(geckodriver, ["--port", "4455"], { stdio: "ignore" });
   const ask = async (method, path, body) => {
-    const answer = await fetch("http://127.0.0.1:4455" + path, { method, body: body && JSON.stringify(body) });
+    const answer = await fetch("http://127.0.0.1:4455" + path, { method, headers: body && { "content-type": "application/json" }, body: body && JSON.stringify(body) });
     const { value } = await answer.json();
     if (value?.error) throw new Error(value.error + ": " + value.message);
     return value;

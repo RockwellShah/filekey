@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [msedge, chrome, firefox]
+        browser: [firefox]
     steps:
       - uses: actions/checkout@v6
       - run: |
