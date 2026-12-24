@@ -31,7 +31,7 @@ FileKey needs a passkey provider that supports the WebAuthn **PRF extension**: a
 |----------|-------------------|-------|
 | **macOS** | Apple Passwords, 1Password, YubiKey | Safari ≥ 17 or Chrome ≥ 112. YubiKeys may not work in Safari. |
 | **iOS / iPadOS** | Apple Passwords, 1Password | Safari ≥ 17 or Chrome ≥ 112. |
-| **Windows** | 1Password, YubiKey | Edge ≥ 112 or Chrome ≥ 112. Requires Windows 11. |
+| **Windows** | Windows Hello, 1Password, YubiKey | Edge ≥ 112 or Chrome ≥ 112. Requires Windows 11. Windows Hello needs its update of February 2026 or later, and an up-to-date browser. |
 | **Android** | Google Password Manager, 1Password, YubiKey | Chrome ≥ 112. |
 | **Linux** | YubiKey (via browser) | Recent Chrome / Chromium browsers. |
 

@@ -1,6 +1,13 @@
 {
-  "current": "1.13.1",
+  "current": "1.13.2",
   "releases": {
+    "1.13.2": {
+      "date": "2026-12-23",
+      "notes": [
+        "New passkeys saved with Windows Hello now work with FileKey. Before, FileKey turned them down. If that happened to you, choose Unlock to use that passkey, or Create to make a new one.",
+        "You can now create a passkey in Firefox on Windows. Before, that failed."
+      ]
+    },
     "1.13.1": {
       "date": "2026-11-29",
       "notes": [
