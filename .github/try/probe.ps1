@@ -10,6 +10,7 @@ if ($header) { Select-String -Path $header -Pattern "WEBAUTHN_API_VERSION_[789]|
 $log = "Microsoft-Windows-WebAuthN/Operational"
 wevtutil sl $log /e:true
 $n = 0
+$started = Get-Date
 function Ask([string] $What, [string[]] $Rest) {
     $told = "$env:TEMP\told-$($script:n++).txt"
     $before = Get-Date
@@ -21,21 +22,19 @@ function Ask([string] $What, [string[]] $Rest) {
     Write-Host "RESULT $What`n$text"
     Get-WinEvent -FilterHashtable @{ LogName = $log; StartTime = $before } -Oldest -ErrorAction Ignore | Where-Object { $_.LevelDisplayName -in "Error", "Warning" -or $_.Message -match "PRF|hmac|Hmac|fail|Error" } |
         ForEach-Object { Write-Host "  EVENT $($_.Id) $($_.LevelDisplayName): $($_.Message -replace "\s+", " ")" }
-    if ($text -match "ID (\S+)") { $Matches[1] }
+    if ($text -cmatch "(?m)^ID (\S+)") { $Matches[1] }
 }
 $ways = @(
     , @("as FileKey asks now", "-Version 6 -Enable -Extension")
     , @("with the input", "-Version 8 -Enable -Extension -Eval")
-    , @("with only the input", "-Version 8 -Eval")
-    , @("version 9 without the input", "-Version 9 -Enable -Extension")
-    , @("with the input and only RS256", "-Version 8 -Enable -Extension -Eval -Rsa")
 )
 foreach ($way in $ways) {
     $id = @(Ask "create $($way[0])" (@("-Do", "create", "-Name", "`"$($way[0])`"") + $way[1].Split(" ")))[-1]
     if (-not $id) { continue }
     [void] (Ask "sign in $($way[0])" @("-Do", "signin", "-Id", $id, "-Version", "6", "-Salted"))
 }
-[void] (Ask "sign in without a key" @("-Do", "signin", "-Id", $id, "-Version", "6"))
+[void] (Ask "sign in without asking for a key" @("-Do", "signin", "-Id", $id, "-Version", "6"))
+[void] (Ask "sign in with any passkey" @("-Do", "signin", "-Version", "6", "-Salted"))
 Say "all that Windows logged"
-Get-WinEvent -LogName $log -Oldest -ErrorAction Ignore | Select-Object -First 60 | ForEach-Object { Write-Host "  $($_.TimeCreated.ToString("HH:mm:ss")) $($_.Id) $($_.LevelDisplayName): $(($_.Message -replace "\s+", " ").Substring(0, [Math]::Min(700, ($_.Message -replace "\s+", " ").Length)))" }
+Get-WinEvent -LogName $log -Oldest -ErrorAction Ignore | Where-Object { $_.TimeCreated -gt $started -and $_.Id -notin 1070, 1071 } | Select-Object -Last 60 | ForEach-Object { Write-Host "  $($_.TimeCreated.ToString("HH:mm:ss")) $($_.Id) $($_.LevelDisplayName): $(($_.Message -replace "\s+", " ").Substring(0, [Math]::Min(700, ($_.Message -replace "\s+", " ").Length)))" }
 exit 0

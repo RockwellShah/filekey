@@ -1,10 +1,11 @@
 // What a browser gets from Windows Hello: at filekey.app as it is, and asked in both ways for a passkey's key.
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const e2e = join(import.meta.dirname, "../../reference/e2e");
 const { chromium } = createRequire(join(e2e, "lib.mjs"))("playwright-core");
-const { gotoAndAuth, fingerprint, PROD } = await import(pathToFileURL(join(e2e, "lib.mjs")));
+const { dropAndSave, fingerprint, sha, PROD } = await import(pathToFileURL(join(e2e, "lib.mjs")));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const browser = await chromium.launch({ channel: process.argv[2], headless: false });
 log(process.argv[2], browser.version());
@@ -37,15 +38,54 @@ const ask = async ([evalAtCreation]) => {
   } catch (e) { told.failed = `${e.name}: ${e.message}`; }
   return told;
 };
-try {
-  await gotoAndAuth(page, PROD, { create: true });
-  log("the site as it is: signed in, passkey code", await fingerprint(page));
-} catch (e) {
-  log("the site as it is: FAILED", e.message.split("\n")[0]);
-  log("the page says", (await page.locator("body").innerText().catch(() => "")).slice(0, 1500));
+// The website, with a passkey that it creates: as it is, and as it would be if it gave the input for the key at once.
+async function wholeSite(fixed) {
+  const its = await (await browser.newContext({ acceptDownloads: true, reducedMotion: "reduce" })).newPage();
+  its.on("console", (m) => log("page:", m.text()));
+  its.on("pageerror", (e) => log("PAGEERROR", e.message));
+  await its.addInitScript((fixed) => {
+    try { Object.defineProperty(window, "showSaveFilePicker", { value: undefined, configurable: true }); } catch {}
+    const create = navigator.credentials.create.bind(navigator.credentials);
+    const input = crypto.subtle.digest("SHA-256", new TextEncoder().encode("FILEKEY-v1/prf-input/identity"));
+    navigator.credentials.create = async (options) => {
+      if (fixed) options.publicKey.extensions = { prf: { eval: { first: await input } } };
+      console.log("asks for", JSON.stringify(Object.keys(options.publicKey.extensions.prf)));
+      const made = await create(options);
+      const { enabled, results } = made.getClientExtensionResults().prf ?? {};
+      console.log("got", JSON.stringify({ enabled, key: !!results?.first }));
+      return made;
+    };
+  }, fixed);
+  try {
+    // One request at a time: the site has one of its own when it opens.
+    await its.goto(PROD, { waitUntil: "domcontentloaded" });
+    await its.waitForSelector('button:has-text("Create")', { timeout: 60000 });
+    await its.waitForTimeout(3000);
+    await its.locator('button:has-text("Create")').first().click();
+    const link = its.locator(".msg_clickable");
+    for (let i = 0; i < 60 && !(await link.count()); i++) await its.waitForTimeout(1000);
+    log("the page says", (await its.locator("body").innerText()).slice(-400).replace(/\s+/g, " "));
+    if (fixed) {
+      await link.last().click();
+      await its.waitForSelector("body.fk-authed", { timeout: 45000 });
+      log("signed in, passkey code", await fingerprint(its));
+      const secret = join(process.argv[3], "secret.bin");
+      const made = await dropAndSave(its, secret);
+      writeFileSync(secret + ".filekey", made.bytes);
+      const opened = await dropAndSave(its, secret + ".filekey");
+      log("encrypted and decrypted, the same:", sha(opened.bytes) === sha(readFileSync(secret)));
+    }
+  } catch (e) {
+    log("FAILED", e.message.split("\n")[0]);
+    log("the page says", (await its.locator("body").innerText().catch(() => "")).slice(-600).replace(/\s+/g, " "));
+  }
+  await its.context().close();
 }
+log("--- the site as it is"); await wholeSite(false);
+log("--- the site, asking for the key at once"); await wholeSite(true);
+await page.goto(PROD, { waitUntil: "domcontentloaded" });
+await page.waitForTimeout(3000);
 try {
-  log("can do:", JSON.stringify(await page.evaluate(async () => (await PublicKeyCredential.getClientCapabilities?.()) ?? null)));
   log("asked with the input:", JSON.stringify(await page.evaluate(ask, [true])));
   log("asked without the input:", JSON.stringify(await page.evaluate(ask, [false])));
 } catch (e) { log("FAILED", e.message); }

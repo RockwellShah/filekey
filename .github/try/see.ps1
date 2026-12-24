@@ -89,6 +89,7 @@ function Answer([string] $What, [string] $Pin, [scriptblock] $Until, [int] $Seco
                 Photo ($What -replace "\W+", "-")
                 Tree "CredentialUIBroker"
                 $last = $text
+                $typed = 0
                 Start-Sleep -Milliseconds 700
             }
             [void] [Screen]::SetForegroundWindow([IntPtr] $window.Current.NativeWindowHandle)
@@ -106,7 +107,8 @@ function Answer([string] $What, [string] $Pin, [scriptblock] $Until, [int] $Seco
                 Send $Pin
                 $typed++
                 Start-Sleep 3
-                if ((Get-Dialog) -and $typed -eq 2) { Send "{ENTER}"; Start-Sleep 2 }
+                # The same window again may be the next one: the second try at saving, or the sign-in after it.
+                if ((Get-Dialog) -and $typed -ge 2) { $last = "" }
                 continue
             }
             $here = $all | Where-Object { $_.Current.Name -match "Windows Hello|This Windows device|This device|This PC" -and $_.Current.ControlType -in [ControlType]::ListItem, [ControlType]::RadioButton, [ControlType]::Button } | Select-Object -First 1

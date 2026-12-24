@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [probe, browsers, usb]
+        what: [probe, browsers]
     name: ${{ matrix.what }}
     runs-on: windows-11-arm
     timeout-minutes: 20
