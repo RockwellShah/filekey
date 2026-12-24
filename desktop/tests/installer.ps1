@@ -1,12 +1,13 @@
 # Installs FileKey as a person does, uses it from Explorer's right-click menu, updates it, and removes it again. FileKey's settings on
 # this computer go too, so it's for a computer that nobody uses:
-#   ./tests/installer.ps1 FileKey-Setup.exe
+#   ./tests/installer.ps1 FileKey-Setup.exe usb_key.exe
 # What an installer brings is in the older menu only, which "Show more options" opens.
-param([Parameter(Mandatory)] [string] $Installer)
+param([Parameter(Mandatory)] [string] $Installer, [Parameter(Mandatory)] [string] $Key)
 $there = "$env:LOCALAPPDATA\Programs\FileKey"
 $program = "$there\FileKey.exe"
 . "$PSScriptRoot/windows.ps1"
 $Installer = (Resolve-Path $Installer).Path
+$Key = (Resolve-Path $Key).Path
 $settings = "$env:LOCALAPPDATA\FileKey"
 $classes = "HKCU:\Software\Classes"
 $windows = "HKCU:\Software\Microsoft\Windows\CurrentVersion"
@@ -47,6 +48,7 @@ Check "it's in the list of installed apps" ((Get-ItemProperty "$windows\Uninstal
 Check "Windows knows its files" ($shell.NameSpace($folder).ParseName("a.txt.filekey").Type -eq "FileKey encrypted file")
 Test-Rest "with a window open"
 Quit
+Test-FirstUse
 Set-Used $settings
 
 # Using it
@@ -95,7 +97,9 @@ Check "what isn't FileKey's is left alone" (Test-Path "$there\settings.old")
 Remove-Item "$there\settings.old"
 Use-StandIn { Test-OlderMenu $cases[0] }
 
-# Removing it, while it runs
+# Removing it, while it runs. Another program opens such files too, and goes on doing so.
+$opens = "$classes\.filekey"
+New-ItemProperty "$opens\OpenWithProgids" "Another.Program" -Value "" | Out-Null
 New-ItemProperty "$windows\Run" "FileKey" -Value "`"$program`" --at-login" -Force | Out-Null
 Start-Process $program "--at-login"
 Start-Sleep 3
@@ -107,7 +111,6 @@ $all = @(
     "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\FileKey.lnk"
     "$windows\Uninstall\FileKey"
     "$windows\App Paths\FileKey.exe"
-    "$classes\.filekey"
     "$classes\FileKey.EncryptedFile"
     "$classes\AllFilesystemObjects"
     "$classes\CLSID\{e7fa040e-48e8-4f06-bcd5-15fda973ba97}"
@@ -117,10 +120,19 @@ foreach ($what in $all) {
     Check "$what is gone" (-not (Test-Path $what))
     Get-ChildItem $what -Recurse -ErrorAction Ignore | Out-String | Write-Host
 }
+$others = { (Get-Item $opens).GetValueNames() + (Get-Item "$opens\OpenWithProgids").GetValueNames() }
+Check "of what opens such files, only the other program is left" $(try { Until "that" { "$(& $others)" -eq "Another.Program" } 5 } catch { Write-Host "     $_" })
 Check "so is what a crash had left behind" (-not (Test-Path $left))
 Check "it no longer opens at login" ($null -eq (Get-Item "$windows\Run").GetValue("FileKey"))
 Check "it no longer runs" (-not (Get-Process FileKey -ErrorAction Ignore))
 Test-NoMenu
 Check "the person's files are still there" ((Get-ChildItem $folder).Count -eq 6)
+
+# Once more, with nothing of another program's there
+Remove-Item $opens -Recurse
+[void] (Silently $Installer)
+Check "it installs again" (Test-Path "$opens\OpenWithProgids")
+[void] (Silently "$there\Uninstall.exe")
+Check "then nothing is left of what opens such files" $(try { Until "it to go" { -not (Test-Path $opens) } } catch { Write-Host "     $_" })
 
 End-Test

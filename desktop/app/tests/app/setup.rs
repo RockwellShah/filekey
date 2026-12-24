@@ -177,6 +177,47 @@ pub async fn only_prompts_have_a_time_limit() {
     assert!(!t.app.setup.is_open() && t.listing() == ["report.txt"]);
 }
 
+pub async fn saving_has_none_where_its_window_cant_be_closed() {
+    let mut setup = Setup::new();
+    setup.times.prompt = Duration::from_millis(60);
+    let t = first_lock(setup).await;
+    t.computer.save_can_stay_open.set(true);
+    press(t.app.setup.window(), "Create Passkey");
+    let save = t.prompt().await;
+    a_moment().await;
+    save.move_on();
+    a_moment().await;
+    a_moment().await;
+    a_moment().await;
+    assert!(t.computer.asks() && t.app.setup.state() == "saving");
+    save.save(&key(5), Gives::KeyLater);
+    // The prompt after it can be closed, so that has one.
+    t.prompt_after(1).await;
+    shows(&t.app.setup, "ready").await;
+    assert!(t.saved().passkey_ready && t.listing() == ["report.txt"]);
+}
+
+pub async fn such_a_save_can_be_stopped_from_the_menu() {
+    let t = Setup::new().start();
+    t.computer.save_can_stay_open.set(true);
+    t.app.pick(Pick::CreatePasskey);
+    shows(&t.app.setup, "offer").await;
+    press(t.app.setup.window(), "Create Passkey");
+    let save = t.prompt().await;
+    assert!(t.app.menus().working);
+    // Only for as long as that window is up: FileKey's own has Cancel.
+    save.say_no();
+    shows(&t.app.setup, "offer").await;
+    assert!(!t.app.menus().working);
+    press(t.app.setup.window(), "Create Passkey");
+    t.prompt_after(1).await;
+    assert!(t.app.menus().working);
+    t.app.pick(Pick::Stop);
+    t.idle().await;
+    assert!(!t.app.setup.is_open());
+    t.logged("Creating a passkey stopped.");
+}
+
 pub async fn a_new_passkey_that_isnt_used_leaves_the_file() {
     for says_no in [true, false] {
         let mut setup = Setup::new();

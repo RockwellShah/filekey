@@ -51,8 +51,11 @@ export function deploymentRpId(): string {
   return parts.length > 2 ? parts.slice(-2).join(".") : host;
 }
 
+/** A passkey was saved, but it can't do PRF. */
+export class PasskeyWithoutPrf extends Error {}
+
 /**
- * Enroll a new passkey with the PRF extension enabled (§4.1). Throws if PRF is unsupported.
+ * Enroll a new passkey with the PRF extension enabled (§4.1). Throws PasskeyWithoutPrf if it was saved but can't do PRF.
  * Returns nothing persistent — the credential is discoverable.
  */
 export async function enrollPasskey(displayName: string): Promise<void> {
@@ -77,14 +80,21 @@ export async function enrollPasskey(displayName: string): Promise<void> {
       // have enrolled.)
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
       timeout: 60_000,
-      extensions: { prf: {} } as AuthenticationExtensionsClientInputs,
+      // The input is given here too, not only when signing in. Without it, Windows Hello says that its new passkey has no
+      // PRF (enabled: false), although it does, and Firefox on Windows fails before it asks for anything. (Seen on Windows
+      // 11 25H2, in Edge and Chrome 159 and in Firefox 162.)
+      extensions: { prf: { eval: { first: bs(PRF_INPUT_SALT) } } } as AuthenticationExtensionsClientInputs,
     },
   })) as PublicKeyCredential | null;
 
   if (!cred) throw new Error("passkey creation returned null");
-  const ext = cred.getClientExtensionResults() as { prf?: { enabled?: boolean } };
-  if (!ext.prf?.enabled) {
-    throw new Error("this authenticator/browser does not support the PRF extension");
+  const ext = cred.getClientExtensionResults() as { prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } } };
+  // Some give the PRF secret right away. It isn't used (the sign-in after this gives it), so scrub it (best-effort).
+  const first = ext.prf?.results?.first;
+  if (first) new Uint8Array(first).fill(0);
+  // One that gave it can do PRF, even if it doesn't say so.
+  if (!ext.prf?.enabled && !first) {
+    throw new PasskeyWithoutPrf("this authenticator/browser does not support the PRF extension");
   }
 }
 

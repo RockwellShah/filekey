@@ -43,7 +43,7 @@ That includes FileKey from end to end: `app/tests/app/` presses the buttons in i
 | The same file handling on FAT, exFAT, NTFS, ReFS and network disks | `tests/disks.sh`, `tests/disks.ps1` |
 | A security key in software that Linux takes for a USB one, and what Windows makes of FileKey's requests | `passkeys/tests/uhid.rs`, `passkeys/src/windows/tests.rs` |
 | Files that go between this app, the Mac app and filekey.app | `tests/exchange.sh` |
-| Installing, updating and removing it on Windows, and its items in Explorer's menus | `tests/package.ps1`, `tests/installer.ps1` |
+| Installing, updating and removing it on Windows, its items in Explorer's menus, and a person's first use, with that key plugged into Windows and its PIN typed into Windows' own passkey window | `tests/package.ps1`, `tests/installer.ps1`, `passkeys/examples/usb_key.rs` |
 | Installing and removing it on six Linux systems | `tests/packages.sh` |
 
 What only a person can check is [at the end](#checks-by-hand).
@@ -56,6 +56,7 @@ It does what the Mac app does, in the same words. [`mac/README.md`](../mac/READM
 - **Encrypt Folder…** is an item of its own, since the systems' windows for choosing take either files or folders.
 - **Check for Updates** opens the download page, or FileKey's page in the Microsoft Store if it came from there. It doesn't install anything itself.
 - **A recovery code** can't be kept out of screenshots on Linux. On Windows it is, and what's copied stays out of the clipboard's history there. Neither system can keep other programs from watching what's typed.
+- **Saving a new passkey** takes as long as the person needs on Windows. FileKey can't close the first pages of Windows' window for that, so it sets no time limit there. For the same reason that window stays open after a screen lock.
 - **Check Passkey Match…**, a check for developers, isn't there. `cargo run -p filekey-passkeys --example ask` shows a passkey's code on Linux.
 
 ## Passkeys
@@ -82,7 +83,7 @@ The installer does without the Store, and is there for trying a build. It isn't 
 
 The version is in `Cargo.toml`. The build number is when the source was last changed, so it only goes up.
 
-**In the Microsoft Store:** upload `FileKey.msixbundle` from `desktop.yml`'s `FileKey-for-Microsoft-Store` to a new submission in [Partner Center](https://partner.microsoft.com/dashboard). Its version is made of the build number, and has to be higher than the last one's. Microsoft looks at every release before people get it. The names at the top of `windows/AppxManifest.xml` have to be those under "View app identity details" there. Without FileKey's page in the Store there are none yet, so they're made up for now.
+**In the Microsoft Store:** upload `FileKey.msixbundle` from `desktop.yml`'s `FileKey-for-Microsoft-Store` to a new submission in [Partner Center](https://partner.microsoft.com/dashboard). Its version is made of the build number, and has to be higher than the last one's. Microsoft looks at every release before people get it. The names at the top of `windows/AppxManifest.xml` are the ones on FileKey's **Product identity** page there, and the Store turns away a package with any others.
 
 **On filekey.app:** Check for Updates asks for `windows/latest.json` or `linux/latest.json`, unless FileKey came from the Store. They look like the Mac app's:
 
@@ -92,10 +93,10 @@ The version is in `Cargo.toml`. The build number is when the source was last cha
 
 ## Checks by hand
 
-Nobody is there to answer a passkey prompt on GitHub's machines. With a passkey that already opens files on filekey.app:
+The tests answer Windows' passkey window only for a security key in software, which nobody has to touch. The rest takes a person. With a passkey that already opens files on filekey.app:
 
 1. Encrypt a file with FileKey, and decrypt it on filekey.app. Then the other way round.
 2. Do that with each kind of passkey: Windows Hello, a phone by QR code (iPhone and Android), and a security key, with its PIN and with a fingerprint.
 3. In a new account, encrypt a file and choose Create Passkey. Then decrypt it, and show its recovery code.
-4. Cancel a prompt, let one run out after a minute, and lock the screen while one is open.
+4. Cancel a prompt, let one for a file run out after a minute, and lock the screen while one is open.
 5. Do 1 and 3 with FileKey from the Microsoft Store as well. Before everyone gets it there, a submission can be for a private audience only.

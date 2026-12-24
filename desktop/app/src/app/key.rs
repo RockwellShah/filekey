@@ -156,15 +156,18 @@ impl App {
             Holder::Prompt if self.progress.is_open() => system::handle(self.progress.window().window()),
             Holder::Prompt => None,
         };
+        let is_limited = !(saves && self.computer.save_can_stay_open());
+        self.set_prompt_stays(!is_limited);
         let (app, asked) = (Rc::downgrade(self), Rc::downgrade(step));
         let moved = Rc::new(move || {
-            if let (Some(app), Some(step)) = (app.upgrade(), asked.upgrade()) {
+            if is_limited && let (Some(app), Some(step)) = (app.upgrade(), asked.upgrade()) {
                 app.limit_time(&step);
             }
         });
-        self.limit_time(step);
+        moved();
         let mut asked = open(Prompt { title, over, moved, stop: step.ending.clone() });
         let answer = step.ending.or(&mut asked).await;
+        self.set_prompt_stays(false);
         step.rest();
         if !saves || !step.ending.is_ended() {
             return answer;
@@ -173,6 +176,13 @@ impl App {
         self.asking.take();
         self.show_asking();
         asked.await
+    }
+
+    /// Whether a prompt is up that has no time limit. The menu has Stop for as long.
+    fn set_prompt_stays(&self, stays: bool) {
+        if self.prompt_stays.replace(stays) != stays {
+            self.refresh();
+        }
     }
 
     /// The person has a whole time limit from now on.

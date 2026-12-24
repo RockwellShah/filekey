@@ -9,13 +9,13 @@
 //! FileKey's window: it shows what the key needs, and asks for the PIN. It all runs on the caller's thread.
 
 use crate::cbor::{Cbor, malformed, map};
-use crate::ctap2::{self, Client, Fault, GAVE_UP_AFTER, Info, MAY_SAVE, MAY_SIGN_IN, Proof, Token, normal_pin, status};
+use crate::ctap2::{self, Client, Fault, GAVE_UP_AFTER, Info, MAY_SAVE, MAY_SIGN_IN, Proof, Token, hmac_salt, normal_pin, status};
 use crate::ctaphid::{Channel, busy, cancelled, not_allowed};
 pub use crate::ctaphid::{Report, ReportLink};
 use crate::pin_uv::Version;
 use crate::{Answer, Created, Key, Via};
 use filekey_core::files::CancelFlag;
-use filekey_core::{Error, Result, sha256};
+use filekey_core::{Error, Result};
 use std::cell::{Cell, RefCell};
 use std::sync::mpsc;
 use std::thread::sleep;
@@ -80,11 +80,6 @@ pub trait Finder: Sync {
 /// This computer's.
 pub fn plugged_in() -> &'static dyn Finder {
     &crate::hidraw::HidRaw
-}
-
-/// The hmac-secret salt for a WebAuthn PRF input (WebAuthn, section 10.1.4), as every browser makes it.
-pub(crate) fn hmac_salt(prf_input: &[u8; 32]) -> [u8; 32] {
-    sha256(&[b"WebAuthn PRF\0", &prf_input[..]].concat())
 }
 
 mod say {

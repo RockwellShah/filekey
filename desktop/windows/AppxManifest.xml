@@ -2,8 +2,8 @@
 <!-- FileKey as a package, for the Microsoft Store: what's in it, and what of it Windows shows where. make-package.ps1 fills in VERSION and
      PROCESSOR.
 
-     Identity's Name and Publisher, and PublisherDisplayName, have to be what the Store calls FileKey, to the letter: Partner Center shows
-     them under "View app identity details". Until FileKey has a page there, these are made up. -->
+     Identity's Name and Publisher, and PublisherDisplayName, are what the Store calls FileKey, to the letter: they're on FileKey's "Product
+     identity" page in Partner Center. The Store turns away a package that has something else there. -->
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
@@ -15,10 +15,10 @@
   xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
   xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
   IgnorableNamespaces="uap uap3 uap10 uap17 rescap com desktop desktop4 desktop5">
-  <Identity Name="app.filekey.FileKey" Publisher="CN=FileKey for a test" Version="VERSION" ProcessorArchitecture="PROCESSOR" />
+  <Identity Name="Rockwell.FileKey" Publisher="CN=9A78E5D2-84FB-4644-9035-D3E88B197ED7" Version="VERSION" ProcessorArchitecture="PROCESSOR" />
   <Properties>
     <DisplayName>FileKey</DisplayName>
-    <PublisherDisplayName>FileKey</PublisherDisplayName>
+    <PublisherDisplayName>Rockwell</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
     <!-- An update waits until FileKey starts the next time. Otherwise Windows ends the one that runs, in the middle of whatever it does.
          That's still so before Windows 11 24H2, which doesn't know this. -->

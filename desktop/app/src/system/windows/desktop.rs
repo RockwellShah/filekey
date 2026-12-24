@@ -91,8 +91,13 @@ impl Computer for Desktop {
         self.passkeys.sign_in(prompt, wanted)
     }
 
-    fn create_passkey(&self, prompt: Prompt, name: String, _with_key: bool) -> Later<Result<Created>> {
-        self.passkeys.create(prompt, name)
+    fn create_passkey(&self, prompt: Prompt, name: String, with_key: bool) -> Later<Result<Created>> {
+        self.passkeys.create(prompt, name, with_key)
+    }
+
+    /// With Windows Hello set up, the first pages of Windows' window stay until the person goes on or closes it.
+    fn save_can_stay_open(&self) -> bool {
+        true
     }
 
     fn show_prompt(&self) {

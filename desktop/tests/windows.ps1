@@ -1,5 +1,5 @@
-# What tests/installer.ps1 and tests/package.ps1 share: looking at FileKey's windows and at Explorer's menus, and the files to use there.
-# Both read this in, once they've said in $program how FileKey is started. All of it is for a computer that nobody uses.
+# What tests/installer.ps1 and tests/package.ps1 share: looking at FileKey's windows and at Explorer's menus, a security key, and the files
+# to use there. Both read this in, once they've said in $program how FileKey is started. All of it is for a computer that nobody uses.
 using namespace System.Windows.Automation
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, UIAutomationClient, UIAutomationTypes
@@ -36,6 +36,14 @@ function Get-TextOf([string] $Program) {
     Get-WindowOf $Program | ForEach-Object { $_.FindAll("Descendants", [Condition]::TrueCondition) } | ForEach-Object { $_.Current.Name }
 }
 
+# Presses what's called $Name in FileKey's windows.
+function Press([string] $Name) {
+    $is_it = [PropertyCondition]::new([AutomationElement]::NameProperty, $Name)
+    $it = Until "$Name in FileKey's window" { Get-WindowOf FileKey | ForEach-Object { $_.FindFirst("Descendants", $is_it) } | Select-Object -First 1 }
+    $how = $null
+    if ($it.TryGetCurrentPattern([TogglePattern]::Pattern, [ref] $how)) { $how.Toggle() } else { $it.GetCurrentPattern([InvokePattern]::Pattern).Invoke() }
+}
+
 function Quit {
     # It has no terminal, so PowerShell waits for it only when there's something to do with what it says.
     & $program --quit | Out-Null
@@ -64,6 +72,87 @@ function Test-Passkey([string] $What) {
     Check $What $(try { Until "Windows' passkey window" $asks } catch { Write-Host "     $_" })
     Quit
     Check "that ends when FileKey quits" $(try { Until "it to go" { -not (& $asks) } 5 } catch { Write-Host "     $_" })
+}
+
+# A security key
+
+# It's in software, and it's plugged in by way of USB/IP, with drivers of usbip-win2 that Microsoft has signed. $Key is its program, from
+# ../passkeys/examples/usb_key.rs, and $Kind says what kind of key it is.
+$usbip = "$env:ProgramFiles\USBip\usbip.exe"
+function Connect-Key([string] $Kind) {
+    if (-not (Test-Path $usbip)) {
+        $which, $hash = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") {
+            "arm64", "cab7ff97f79275eeb5c5b8bb2eb3111ff6b6c4eead07d9bec9be5bd1e3a35800"
+        } else {
+            "x64", "38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a"
+        }
+        $setup = "$notes\usbip.exe"
+        Invoke-WebRequest "https://github.com/vadimgrn/usbip-win2/releases/download/v.0.9.8.1/USBip-0.9.8.1-$which.exe" -OutFile $setup
+        if ((Get-FileHash $setup).Hash -ne $hash) { throw "usbip-win2's drivers aren't those that this was made with" }
+        $process = Start-Process $setup "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru
+        if (-not $process.WaitForExit(120000)) { throw "usbip-win2's installer never ended" }
+    }
+    $script:connected = Start-Process $Key $Kind -PassThru -WindowStyle Hidden -RedirectStandardOutput "$notes\key.txt"
+    [void] $connected.Handle
+    [void] (Until "the key" { Select-String "$notes\key.txt" -Pattern "the key is there" -Quiet })
+    & $usbip attach -r 127.0.0.1 -b 1-1 | Out-Null
+    [void] (Until "Windows to see the key" { Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -match "^HID\\VID_1209&PID_F1D0" -and $_.Status -eq "OK" } })
+}
+
+function Disconnect-Key {
+    & $usbip detach -a | Out-Null
+    $connected.Kill()
+    $connected.WaitForExit()
+}
+
+# Gives Windows the key's PIN each time that its passkey window asks for that, until $Done gives something.
+function Use-Key([string] $What, [scriptblock] $Done) {
+    $is_box = [AndCondition]::new(
+        [PropertyCondition]::new([AutomationElement]::ControlTypeProperty, [ControlType]::Edit),
+        [PropertyCondition]::new([AutomationElement]::NameProperty, "Security Key PIN"))
+    $is_ok = [PropertyCondition]::new([AutomationElement]::AutomationIdProperty, "OkButton")
+    $given = @{}
+    Until $What {
+        foreach ($window in Get-WindowOf CredentialUIBroker) {
+            $box = $window.FindFirst("Descendants", $is_box)
+            # Not again in the same window, which takes a moment to go on.
+            if (-not $box -or $given[($id = $box.GetRuntimeId() -join ".")]) { continue }
+            $box.GetCurrentPattern([ValuePattern]::Pattern).SetValue("1234")
+            $window.FindFirst("Descendants", $is_ok).GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+            $given[$id] = $true
+        }
+        & $Done
+    } 60
+}
+
+# A person's first use, with a security key: FileKey creates a passkey on it, and encrypts a file with that. Started anew, it opens the
+# file. It goes through Windows' own passkey window each time. The key says which passkey code its passkey has, and FileKey has to come to
+# the same.
+function Test-FirstUse {
+    $file = "$folder\report.txt"
+    $done = { "$(Get-TextOf FileKey)" -match "Encrypted with your new passkey" }
+    Connect-Key "pin"
+    Remove-Item $settings -Recurse
+    Start-Process $program "--encrypt", "`"$file`""
+    Press "Create Passkey"
+    Check "it creates a passkey on a security key, and encrypts a file with it" $(try { Use-Key "that" $done } catch { Write-Host "     $_" })
+    $code = if ("$(Get-Content "$notes\key.txt")" -match "passkey code (\w+ \w+)") { $Matches[1] }
+    Press "Done"
+    Start-Process $program
+    Press "Logs"
+    $logged = { $code -and "$(Get-TextOf FileKey)" -match "Passkey code $code, via a security key" }
+    Check "with the key that this passkey gives" $(try { Until "passkey code `"$code`" in FileKey's log" $logged 10 } catch { Write-Host "     $_" })
+    Quit
+    $kept = Get-Content -Raw $file
+    Remove-Item $file
+    Start-Process $program "`"$file.filekey`""
+    Check "started anew, it decrypts that file" $(try { Use-Key "that" { Test-Path $file } } catch { Write-Host "     $_" })
+    Check "just as it was" $(try { Until "all of it" { (Get-Content -Raw $file) -ceq $kept } 10 } catch { Write-Host "     $_" })
+    Quit
+    Set-Content $file $kept -NoNewline
+    Remove-Item "$file.filekey" -ErrorAction Ignore
+    Disconnect-Key
+    Get-Content "$notes\key.txt" | ForEach-Object { Write-Host "     the key: $_" }
 }
 
 # a and b aren't FileKey's files at all, and it says so at once.

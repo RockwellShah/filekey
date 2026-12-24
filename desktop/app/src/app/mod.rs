@@ -127,6 +127,8 @@ pub struct App {
     line: Rc<Line>,
     /// What the passkey is being asked for, if it is.
     asking: RefCell<Option<Asking>>,
+    /// That prompt has no time limit.
+    prompt_stays: Cell<bool>,
     report: RefCell<Vec<Reported>>,
     last_stop: Cell<StopReason>,
     /// How many times the screen has locked. Each time clears every file's name that FileKey has shown, so what was begun before that
@@ -184,6 +186,7 @@ impl App {
             jobs: RefCell::default(),
             line: Rc::default(),
             asking: RefCell::default(),
+            prompt_stays: Cell::new(false),
             report: RefCell::default(),
             last_stop: Cell::new(StopReason::Stop),
             screen_locks: Cell::new(0),
@@ -356,8 +359,9 @@ impl App {
         Menus {
             prompt: prompt.unwrap_or_default().into(),
             enters_code: self.entering_code.get(),
-            // Setting up a backup key counts too: it can wait for a slow disk with nothing to press, and Stop is the way out.
-            working: !self.jobs.borrow().is_empty() || self.backup_under_way.get(),
+            // Stop is the way out of two more things: setting up a backup key, which can wait for a slow disk with nothing to press, and a
+            // passkey prompt without a time limit.
+            working: !self.jobs.borrow().is_empty() || self.backup_under_way.get() || self.prompt_stays.get(),
             shows_progress: prompt.is_none() && self.is_progress_busy(),
             opens_at_login: self.computer.opens_at_login(),
         }
