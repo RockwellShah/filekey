@@ -1,40 +1,39 @@
-# Which ways of asking Windows for a passkey give a key?
+# Does a passkey of Windows Hello give its key at a sign-in, too? And does it matter that the account's password was set just now?
 using namespace System.Windows.Automation
 $ErrorActionPreference = "Continue"
 . "$PSScriptRoot/see.ps1"
 Add-Type -Path "$PSScriptRoot/webauthn.cs"
-$header = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include\*\um\webauthn.h" -ErrorAction Ignore | Select-Object -Last 1
-Write-Host "the header: $header"
-if ($header) { Select-String -Path $header -Pattern "WEBAUTHN_API_VERSION_[789]|have been added in|pPRFGlobalEval|pHmacSecret|HMAC_SECRET_VALUES_FLAG|bThirdParty|bEnablePrf|bPrfEnabled" | ForEach-Object { Write-Host "  $($_.LineNumber): $($_.Line.Trim())" } }
+Get-CimInstance -Namespace root/cimv2/security/microsofttpm -ClassName Win32_Tpm -ErrorAction Ignore | Format-List | Out-String | Write-Host
+Get-CimInstance -Namespace root/Microsoft/Windows/DeviceGuard -ClassName Win32_DeviceGuard -ErrorAction Ignore | Select-Object VirtualizationBasedSecurityStatus, SecurityServicesRunning, AvailableSecurityProperties | Format-List | Out-String | Write-Host
 . "$PSScriptRoot/pin.ps1"
 $log = "Microsoft-Windows-WebAuthN/Operational"
-wevtutil sl $log /e:true
+$credential = [pscredential]::new($env:USERNAME, (ConvertTo-SecureString $password -AsPlainText -Force))
 $n = 0
-$started = Get-Date
-function Ask([string] $What, [string[]] $Rest) {
-    $told = "$env:TEMP\told-$($script:n++).txt"
+$share = (New-Item -ItemType Directory "$env:PUBLIC\told" -Force).FullName
+function Ask([string] $What, [string[]] $Rest, [switch] $Anew) {
+    $told = "$share\told-$($script:n++).txt"
     $before = Get-Date
-    $asking = Start-Process pwsh (@("-NoProfile", "-File", "`"$PSScriptRoot\ask.ps1`"", "-Told", "`"$told`"") + $Rest) -PassThru -WindowStyle Hidden
+    $arguments = @("-NoProfile", "-File", "`"$PSScriptRoot\ask.ps1`"", "-Told", "`"$told`"") + $Rest
+    # With the password it's a logon of its own.
+    $asking = if ($Anew) { Start-Process pwsh $arguments -PassThru -Credential $credential -WorkingDirectory $env:PUBLIC } else { Start-Process pwsh $arguments -PassThru -WindowStyle Hidden }
+    if (-not $asking) { return }
     [void] $asking.Handle
     Answer $What $pin { $asking.HasExited } 60
     if (-not $asking.HasExited) { $asking.Kill() }
     $text = Get-Content $told -Raw -ErrorAction Ignore
     Write-Host "RESULT $What`n$text"
-    Get-WinEvent -FilterHashtable @{ LogName = $log; StartTime = $before } -Oldest -ErrorAction Ignore | Where-Object { $_.LevelDisplayName -in "Error", "Warning" -or $_.Message -match "PRF|hmac|Hmac|fail|Error" } |
+    Get-WinEvent -FilterHashtable @{ LogName = $log; StartTime = $before } -Oldest -ErrorAction Ignore | Where-Object { $_.LevelDisplayName -in "Error", "Warning" } |
         ForEach-Object { Write-Host "  EVENT $($_.Id) $($_.LevelDisplayName): $($_.Message -replace "\s+", " ")" }
     if ($text -cmatch "(?m)^ID (\S+)") { $Matches[1] }
 }
-$ways = @(
-    , @("as FileKey asks now", "-Version 6 -Enable -Extension")
-    , @("with the input", "-Version 8 -Enable -Extension -Eval")
-)
-foreach ($way in $ways) {
-    $id = @(Ask "create $($way[0])" (@("-Do", "create", "-Name", "`"$($way[0])`"") + $way[1].Split(" ")))[-1]
-    if (-not $id) { continue }
-    [void] (Ask "sign in $($way[0])" @("-Do", "signin", "-Id", $id, "-Version", "6", "-Salted"))
+$create = "-Version 8 -Enable -Extension -Eval -Rsa".Split(" ")
+$here = @(Ask "create here" (@("-Do", "create", "-Name", "here") + $create))[-1]
+[void] (Ask "here, sign in here" @("-Do", "signin", "-Id", $here, "-Version", "6", "-Salted"))
+[void] (Ask "here, sign in anew" @("-Do", "signin", "-Id", $here, "-Version", "6", "-Salted") -Anew)
+$anew = @(Ask "create anew" (@("-Do", "create", "-Name", "anew") + $create) -Anew)[-1]
+if ($anew) {
+    [void] (Ask "anew, sign in anew" @("-Do", "signin", "-Id", $anew, "-Version", "6", "-Salted") -Anew)
+    [void] (Ask "anew, sign in here" @("-Do", "signin", "-Id", $anew, "-Version", "6", "-Salted"))
 }
-[void] (Ask "sign in without asking for a key" @("-Do", "signin", "-Id", $id, "-Version", "6"))
-[void] (Ask "sign in with any passkey" @("-Do", "signin", "-Version", "6", "-Salted"))
-Say "all that Windows logged"
-Get-WinEvent -LogName $log -Oldest -ErrorAction Ignore | Where-Object { $_.TimeCreated -gt $started -and $_.Id -notin 1070, 1071 } | Select-Object -Last 60 | ForEach-Object { Write-Host "  $($_.TimeCreated.ToString("HH:mm:ss")) $($_.Id) $($_.LevelDisplayName): $(($_.Message -replace "\s+", " ").Substring(0, [Math]::Min(700, ($_.Message -replace "\s+", " ").Length)))" }
+[void] (Ask "here, sign in here with version 9" @("-Do", "signin", "-Id", $here, "-Version", "9", "-Salted"))
 exit 0

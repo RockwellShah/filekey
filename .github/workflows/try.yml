@@ -18,11 +18,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [probe, browsers]
+        what: [probe, key]
     name: ${{ matrix.what }}
     runs-on: windows-11-arm
     timeout-minutes: 20
     steps:
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v6
       - run: ./.github/try/${{ matrix.what }}.ps1
         env:

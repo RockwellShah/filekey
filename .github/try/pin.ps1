@@ -4,6 +4,8 @@ $pin = "271828"
 Say "this computer"
 $v = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion"
 Write-Host "$($v.EditionID) $($v.DisplayVersion) $($v.CurrentBuild).$($v.UBR), webauthn.dll API $([Hello]::WebAuthNGetApiVersionNumber()), Windows Hello: $([Hello]::Available())"
+Add-Type -AssemblyName System.Security.Cryptography.ProtectedData
+[IO.File]::WriteAllBytes("$env:PUBLIC\sealed", [Security.Cryptography.ProtectedData]::Protect([byte[]] (1..8), $null, "CurrentUser"))
 net user $env:USERNAME $password | Out-Null
 Clear-Desktop
 
