@@ -9,10 +9,6 @@ permissions:
   contents: read
   actions: read
 
-concurrency:
-  group: try-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   try:
     strategy:
