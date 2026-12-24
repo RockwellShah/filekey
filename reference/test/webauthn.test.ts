@@ -28,7 +28,7 @@ describe("enrollPasskey", () => {
     else delete (navigator as { credentials?: unknown }).credentials;
   });
 
-  test("gives the PRF input, without which Windows Hello saves a passkey that can't do PRF", async () => {
+  test("gives the PRF input, without which Windows Hello says that its passkey can't do PRF", async () => {
     prf = { enabled: true };
     await enrollPasskey("FileKey");
     const { extensions } = asked as { extensions?: { prf?: { eval?: { first: ArrayBuffer | Uint8Array } } } };

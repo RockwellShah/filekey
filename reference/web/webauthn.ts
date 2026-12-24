@@ -77,8 +77,8 @@ export async function enrollPasskey(displayName: string): Promise<void> {
       // have enrolled.)
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
       timeout: 60_000,
-      // The input is given here too, not only when signing in: without it Windows Hello saves a passkey that has no
-      // PRF, and says so with enabled: false. (Seen on Windows 11 25H2 in Edge and Chrome 159.)
+      // The input is given here too, not only when signing in: without it Windows Hello says that its new passkey has no
+      // PRF (enabled: false), although it does. (Seen on Windows 11 25H2, in Edge and Chrome 159.)
       extensions: { prf: { eval: { first: bs(PRF_INPUT_SALT) } } } as AuthenticationExtensionsClientInputs,
     },
   })) as PublicKeyCredential | null;
