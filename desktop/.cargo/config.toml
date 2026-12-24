@@ -1,0 +1,3 @@
+# FileKey brings Microsoft's C library itself, so it also runs where nothing has installed that yet.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

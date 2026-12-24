@@ -1,0 +1,161 @@
+// What FileKey's windows are made of: their text, their buttons, and the keys that press them.
+//
+// Most of them are as large as what's in them (`wide` and `tall`), and can't be resized. They say that with the smallest and the largest
+// size, and leave out `width` and `height`: some desktops give them another size anyway, and then what's in them keeps its own, at the
+// top and in the middle, with the window's color around it.
+import { Button, LineEdit, Palette } from "std-widgets.slint";
+
+export global Look {
+    out property <image> icon: @image-url("icons/filekey.png");
+    out property <brush> text: Palette.foreground;
+    out property <brush> gray: Palette.foreground.with-alpha(0.62);
+    out property <brush> faint: Palette.foreground.with-alpha(0.42);
+    out property <brush> card: Palette.control-background;
+    out property <brush> line: Palette.foreground.with-alpha(0.14);
+    out property <brush> tint: Palette.accent-background.with-alpha(0.12);
+    out property <brush> good: Palette.color-scheme == ColorScheme.dark ? #6CCB5F : #0F7B0F;
+    out property <brush> bad: Palette.color-scheme == ColorScheme.dark ? #FF99A4 : #C42B1C;
+    /// How large text is that doesn't say it: what's on the buttons, above all. Without this, GNOME's own size is taken for those
+    /// alone, and they no longer go with the rest.
+    out property <length> size: 12px;
+    /// The font for text in columns, which main sets: each system has its own.
+    in property <string> mono: "monospace";
+    /// The window only just came up.
+    in-out property <bool> just-opened;
+}
+
+export component Headline inherits Text {
+    font-size: 15px;
+    font-weight: 600;
+    wrap: word-wrap;
+}
+
+export component Detail inherits Text {
+    font-size: 13px;
+    wrap: word-wrap;
+}
+
+export component Note inherits Text {
+    font-size: 12px;
+    color: Look.gray;
+    wrap: word-wrap;
+}
+
+/// A button of a window's. Return presses the one that's preferred, and Escape the one that cancels.
+export struct Press {
+    title: string,
+    preferred: bool,
+    cancels: bool,
+    /// At the left, apart from the rest.
+    leading: bool,
+    disabled: bool,
+}
+
+export component ButtonRow inherits HorizontalLayout {
+    in property <[Press]> buttons;
+    /// A few words between those at the left and the rest.
+    in property <string> message;
+    callback pressed(int);
+    spacing: 8px;
+
+    for button[i] in root.buttons: HorizontalLayout {
+        horizontal-stretch: button.leading || (i > 0 && !root.buttons[i - 1].leading) ? 0 : 1;
+        // The first that isn't at the left keeps to the right, and the rest go after it.
+        if !button.leading && (i == 0 || root.buttons[i - 1].leading): Note {
+            horizontal-stretch: 1;
+            text: root.message;
+            wrap: no-wrap;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Button {
+            text: button.title;
+            primary: button.preferred;
+            enabled: !button.disabled;
+            clicked => { root.pressed(i); }
+        }
+    }
+}
+
+/// Undo and Redo, which none of FileKey's boxes has. Slint keeps what was erased for as long as nothing but typing changes the text, so
+/// one that's used again could give back a recovery code from before. And its Redo can end FileKey: it may take out what isn't there.
+export global Undo {
+    public pure function is-meant(event: KeyEvent) -> bool {
+        return event.modifiers.control && (event.text == "z" || event.text == "Z" || event.text == "y" || event.text == "Y");
+    }
+}
+
+/// A box for a line of text, with a menu that has no Undo either.
+export component LineBox {
+    in property <string> label;
+    in-out property <string> text <=> box.text;
+    in property <string> placeholder-text <=> box.placeholder-text;
+    in property <InputType> input-type <=> box.input-type;
+    in property <bool> enabled <=> box.enabled;
+    callback edited <=> box.edited;
+    callback accepted <=> box.accepted;
+    public function put-cursor(at: int) { box.set-selection-offsets(at, at); }
+    forward-focus: box;
+    horizontal-stretch: 1;
+
+    HorizontalLayout {
+        box := LineEdit {
+            accessible-label: root.label;
+            key-pressed(event) => {
+                if (event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift)) {
+                    menu.show({ x: 0px, y: 0px });
+                    return accept;
+                }
+                return Undo.is-meant(event) ? accept : reject;
+            }
+        }
+    }
+    // It's over the box, so that it gets a right-click before the box's own.
+    menu := ContextMenuArea {
+        enabled: root.enabled;
+        Menu {
+            MenuItem {
+                title: "Cut";
+                enabled: box.has-selection && root.input-type != InputType.password;
+                activated => { box.cut(); }
+            }
+            MenuItem {
+                title: "Copy";
+                enabled: box.has-selection && root.input-type != InputType.password;
+                activated => { box.copy(); }
+            }
+            MenuItem {
+                title: "Paste";
+                activated => { box.paste(); }
+            }
+            MenuItem {
+                title: "Select All";
+                enabled: !root.text.is-empty;
+                activated => { box.select-all(); }
+            }
+        }
+    }
+}
+
+/// Has the keyboard when nothing in the window does, and hears of the keys that what does have it leaves alone.
+export component Keys inherits FocusScope {
+    /// Which buttons Return and Escape press. -1 for none.
+    in property <int> preferred: -1;
+    in property <int> cancels: -1;
+    callback pressed(int);
+    public function press-preferred() {
+        if (root.preferred >= 0) { root.pressed(root.preferred); }
+    }
+
+    key-pressed(event) => {
+        if (event.text == Key.Return && root.preferred >= 0) {
+            root.press-preferred();
+            return accept;
+        }
+        if (event.text == Key.Escape && root.cancels >= 0) {
+            root.pressed(root.cancels);
+            return accept;
+        }
+        return reject;
+    }
+}

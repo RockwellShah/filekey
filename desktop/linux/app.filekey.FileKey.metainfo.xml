@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.filekey.FileKey</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>FileKey</name>
+  <summary>Encrypt and decrypt files with your passkey</summary>
+  <developer id="app.filekey">
+    <name>FileKey</name>
+  </developer>
+  <description>
+    <p>
+      Right-click any file or folder and choose “Encrypt with FileKey”. Only your passkey opens it again. There's no password to
+      remember, no account, and nothing leaves this computer.
+    </p>
+    <p>
+      The passkey can be on your phone or on a security key. The same files open with FileKey for Mac and Windows, and on
+      filekey.app.
+    </p>
+  </description>
+  <launchable type="desktop-id">app.filekey.FileKey.desktop</launchable>
+  <url type="homepage">https://filekey.app</url>
+  <url type="bugtracker">https://github.com/RockwellShah/filekey/issues</url>
+  <url type="vcs-browser">https://github.com/RockwellShah/filekey</url>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>filekey</binary>
+    <mediatype>application/x-filekey</mediatype>
+  </provides>
+</component>

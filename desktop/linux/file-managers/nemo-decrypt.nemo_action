@@ -1,0 +1,8 @@
+[Nemo Action]
+Name=Decrypt with FileKey
+Comment=Decrypt with your passkey
+Exec=filekey --decrypt -- %F
+Icon-Name=app.filekey.FileKey
+Selection=notnone
+Mimetypes=application/x-filekey;
+Dependencies=filekey;
