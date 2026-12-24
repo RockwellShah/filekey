@@ -17,6 +17,8 @@ struct Play {
     key: Option<Vec<u8>>,
     transport: u32,
     prf_enabled: bool,
+    /// What a new passkey says itself about PRF.
+    hmac_secret: Option<BOOL>,
     /// Waits until it's stopped.
     waits: bool,
     asked: String,
@@ -146,6 +148,12 @@ unsafe extern "system" fn make_credential(
                 let (len, first) = leak(key);
                 Box::into_raw(Box::new(WEBAUTHN_HMAC_SECRET_SALT { cbFirst: len, pbFirst: first, cbSecond: 0, pbSecond: null_mut() }))
             });
+            let said = play.hmac_secret.map_or(WEBAUTHN_EXTENSIONS::default(), |yes| {
+                let other = WEBAUTHN_EXTENSION { pwszExtensionIdentifier: w!("hmac"), cbExtension: 0, pvExtension: null_mut() };
+                let yes = Box::into_raw(Box::new(yes)).cast();
+                let one = WEBAUTHN_EXTENSION { pwszExtensionIdentifier: w!("hmac-secret"), cbExtension: 4, pvExtension: yes };
+                WEBAUTHN_EXTENSIONS { cExtensions: 2, pExtensions: Box::leak(Box::new([other, one])).as_mut_ptr() }
+            });
             Made {
                 up_to_6: WEBAUTHN_CREDENTIAL_ATTESTATION {
                     dwVersion: if options.dwVersion >= 8 { MADE_WITH_KEY } else { WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_5 },
@@ -153,6 +161,7 @@ unsafe extern "system" fn make_credential(
                     pbAuthenticatorData: auth,
                     cbCredentialId: id_len,
                     pbCredentialId: id,
+                    Extensions: said,
                     dwUsedTransport: play.transport,
                     bPrfEnabled: play.prf_enabled.into(),
                     ..Default::default()
@@ -240,7 +249,7 @@ fn create(library: &Library) -> Created {
     Asking { rp_id: SITE, window: 0, cancel: &CancelFlag::new() }.create_with(library, "My key", &[0xAB; 32]).unwrap()
 }
 
-/// Windows Hello saves a passkey that gives no key, unless it's asked for the key at once.
+/// Windows Hello says that a new passkey gives no key, unless it's asked for the key at once.
 #[test]
 fn saving_asks_for_a_passkey_thats_kept_and_for_its_key() {
     play(Play { prf_enabled: true, ..answers(Some(vec![5; 32]), 0x45) });
@@ -269,6 +278,15 @@ fn a_passkey_that_gives_its_key_later_says_so() {
     play(Play { transport: WEBAUTHN_CTAP_TRANSPORT_HYBRID, ..Play::default() });
     let made = create(&LIBRARY);
     assert_eq!((made.via, made.prf, made.key.is_none()), (Via::Phone, false, true));
+}
+
+/// An older library says for every security key that it can't give one.
+#[test]
+fn a_security_key_may_say_itself_that_it_gives_keys() {
+    for (hmac_secret, prf) in [(Some(1), true), (Some(0), false), (None, false)] {
+        play(Play { transport: WEBAUTHN_CTAP_TRANSPORT_USB, hmac_secret, ..Play::default() });
+        assert_eq!(create(&Library { version: 7, ..LIBRARY }).prf, prf, "{hmac_secret:?}");
+    }
 }
 
 #[test]

@@ -274,8 +274,8 @@ impl Asking<'_> {
         };
         let mut input = *prf_input;
         let mut salt = WEBAUTHN_HMAC_SECRET_SALT { cbFirst: 32, pbFirst: input.as_mut_ptr(), cbSecond: 0, pbSecond: null_mut() };
-        // Windows Hello saves a passkey that can't do PRF unless it's given an input for it, whatever else it's asked. (Seen on Windows 11
-        // 25H2, whose Windows Hello does PRF since February 2026.)
+        // Without an input for it, Windows Hello says that its new passkey can't do PRF, whatever else it's asked, although it can. (Seen
+        // on Windows 11 25H2 and 26H2, with version 9 of the library.)
         let version = match library.version {
             FIRST_WITH_PRF_AT_ONCE.. => FIRST_WITH_PRF_AT_ONCE,
             FIRST_WITH_ENABLE_PRF.. => WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS_VERSION_6,
@@ -367,10 +367,31 @@ unsafe fn read_made(made: *const WEBAUTHN_CREDENTIAL_ATTESTATION) -> Created {
     // SAFETY: this version has it.
     let via =
         if version >= WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_3 { via(unsafe { (*made).dwUsedTransport }) } else { Via::ThisComputer };
-    // An older Windows doesn't say. The sign-in afterwards does.
+    // SAFETY: this version has them, and the list is as long as it says.
+    let says_so = version >= WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_2 && unsafe { has_hmac_secret((*made).Extensions) };
+    // An older Windows doesn't say. The sign-in afterwards does. One in between says no for every security key, and only the key itself
+    // says yes. (Seen with version 7 of the library.)
     // SAFETY: this version has it.
-    let prf = key.is_some() || version < WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_5 || unsafe { (*made).bPrfEnabled } != 0;
+    let prf = key.is_some() || says_so || version < WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_5 || unsafe { (*made).bPrfEnabled } != 0;
     Created { credential_id: id.to_vec(), via, prf, key: key.filter(|_| is_verified(auth)) }
+}
+
+/// Whether a new passkey says that it can do PRF, which security keys and phones call hmac-secret.
+///
+/// # Safety
+/// It's an answer's own list, or an empty one.
+unsafe fn has_hmac_secret(said: WEBAUTHN_EXTENSIONS) -> bool {
+    let wanted = wide("hmac-secret");
+    let count = if said.pExtensions.is_null() { 0 } else { said.cExtensions as usize };
+    (0..count).any(|n| {
+        // SAFETY: the list is that long.
+        let one = unsafe { &*said.pExtensions.add(n) };
+        let name = one.pwszExtensionIdentifier;
+        // SAFETY: a name ends with a zero, and nothing is read after the first letter that's another one.
+        let is_it = !name.is_null() && wanted.iter().enumerate().all(|(at, letter)| unsafe { *name.add(at) } == *letter);
+        // SAFETY: it's a BOOL.
+        is_it && one.cbExtension == 4 && !one.pvExtension.is_null() && unsafe { one.pvExtension.cast::<BOOL>().read_unaligned() } != 0
+    })
 }
 
 /// The key in an answer, whose own copy is wiped.
