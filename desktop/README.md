@@ -92,7 +92,7 @@ The version is in `Cargo.toml`. The build number is when the source was last cha
 
 ## Checks by hand
 
-Nobody is there to answer a passkey prompt on GitHub's machines. With a passkey that already opens files on filekey.app:
+The tests answer Windows' passkey window only for a security key in software, which nobody has to touch. The rest takes a person. With a passkey that already opens files on filekey.app:
 
 1. Encrypt a file with FileKey, and decrypt it on filekey.app. Then the other way round.
 2. Do that with each kind of passkey: Windows Hello, a phone by QR code (iPhone and Android), and a security key, with its PIN and with a fingerprint.
