@@ -1,0 +1,13 @@
+{
+  "version": "0.9",
+  "build": "20261224.2320",
+  "url": "https://filekey.app/linux/",
+  "whatsNew": [
+    {
+      "version": "0.9",
+      "changes": [
+        "The first public beta."
+      ]
+    }
+  ]
+}

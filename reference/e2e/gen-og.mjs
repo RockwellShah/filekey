@@ -1,11 +1,12 @@
 // Renders the social share cards, 2000×1050 each:
 //   og-card.html     -> web/og.png      the site's card (the homepage, the web app and the legal pages point at it)
 //   og-card-mac.html -> web/mac/og.png  the Mac page's card: the lockup over the film's right-click moment
+//   og-card-linux.html -> web/linux/og.png  the Linux page's card: the same, in Ubuntu's file manager
 // The site card self-fits (it scales the logo + wordmark to its share of the card width after fonts load),
-// so we wait for its data-fitted signal; the Mac card waits for its fonts and its scene image (data-ready).
-// Both refuse to render if Inter didn't load: a fallback-font wordmark is exactly the bug this script
+// so we wait for its data-fitted signal; the other two wait for their fonts and their scene image (data-ready).
+// All refuse to render if Inter didn't load: a fallback-font wordmark is exactly the bug this script
 // exists to prevent.
-// Re-run after changing either card:
+// Re-run after changing any card:
 //   bun run gen:og      (or: node e2e/gen-og.mjs)
 import { chromium } from "playwright-core";
 import { writeFileSync } from "node:fs";
@@ -29,6 +30,16 @@ for (const executablePath of candidates) {
 if (!browser) { console.error("gen-og: no Chromium/Chrome binary found"); process.exit(1); }
 const fail = async (msg) => { console.error(msg); await browser.close(); process.exit(1); };
 
+// The scene must have loaded (a missing og-card-…-scene.png would leave a card with just the lockup).
+async function hasScene(page) {
+  const r = await page.evaluate(() => {
+    const img = document.querySelector(".scene"), row = document.querySelector(".row"), logo = document.querySelector(".logo");
+    return { ready: document.documentElement.dataset.ready, scene: img ? img.naturalWidth : 0, row: row ? row.offsetWidth : 0, logo: logo ? logo.getBoundingClientRect().width : 0 };
+  });
+  if (r.ready !== "1" || !r.scene || !r.row || !r.logo)
+    return `scene or lockup missing (ready=${r.ready}, scene=${r.scene}px, row=${r.row}px, logo=${r.logo}px)`;
+}
+
 const CARDS = [
   {
     html: "og-card.html", out: ["web", "og.png"], ready: "html[data-fitted]",
@@ -44,18 +55,8 @@ const CARDS = [
         return `lockup did not fit (row=${fit.row}px, logo=${fit.logo}px, want=${fit.want}px)`;
     },
   },
-  {
-    html: "og-card-mac.html", out: ["web", "mac", "og.png"], ready: "html[data-ready]",
-    // The scene must have loaded (a missing og-card-mac-scene.png would leave a card with just the lockup).
-    check: async (page) => {
-      const r = await page.evaluate(() => {
-        const img = document.querySelector(".scene"), row = document.querySelector(".row"), logo = document.querySelector(".logo");
-        return { ready: document.documentElement.dataset.ready, scene: img ? img.naturalWidth : 0, row: row ? row.offsetWidth : 0, logo: logo ? logo.getBoundingClientRect().width : 0 };
-      });
-      if (r.ready !== "1" || !r.scene || !r.row || !r.logo)
-        return `scene or lockup missing (ready=${r.ready}, scene=${r.scene}px, row=${r.row}px, logo=${r.logo}px)`;
-    },
-  },
+  { html: "og-card-mac.html", out: ["web", "mac", "og.png"], ready: "html[data-ready]", check: hasScene },
+  { html: "og-card-linux.html", out: ["web", "linux", "og.png"], ready: "html[data-ready]", check: hasScene },
 ];
 
 const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: OUT_W / 1200 });

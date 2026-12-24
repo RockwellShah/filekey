@@ -106,8 +106,8 @@ button.btn{font-family:inherit;cursor:pointer;}
 button.pill{border:0;font-family:inherit;line-height:inherit;cursor:pointer;}
 
 /* ---- Hero: what FileKey does, then the way in: Download for Mac, then Use in Browser. The same buttons for
-        every visitor, whatever system they're on, until the Windows and Linux apps exist (the download menu marks
-        them coming soon). ---- */
+        every visitor, whatever system they're on, until the Windows app exists and the Linux app is out of its beta
+        (the download menu marks them). ---- */
 .hero{padding-top:clamp(48px,9vh,104px);text-align:center;scroll-margin-top:72px;}
 .hero h1{margin:0 auto;font-size:clamp(2.7rem,1.4rem + 5vw,4.75rem);line-height:1.05;letter-spacing:-.04em;font-weight:600;text-wrap:balance;}
 .hero h1 b{font-weight:inherit;color:var(--accent);}
@@ -162,9 +162,9 @@ button.pill{border:0;font-family:inherit;line-height:inherit;cursor:pointer;}
 .btn-ghost{background:var(--ghost);color:var(--ink);border-color:var(--border-strong);font-weight:500;}
 .btn-ghost:hover{background:var(--ghost-hover);transform:translateY(-1px);box-shadow:0 4px 12px var(--ghost-shadow);}
 
-/* ---- Download menu: the Mac download, with a menu for the other desktop platforms (Windows and Linux are
-        coming soon). A native details element, so it opens with no script; /home.js closes it on an
-        outside click or Escape. ---- */
+/* ---- Download menu: the Mac download, with a menu for the other desktop platforms (Linux, in beta, goes to
+        its page, where one picks a package; Windows is coming soon). A native details element, so it opens with no
+        script; /home.js closes it on an outside click or Escape. ---- */
 .dl{position:relative;z-index:30;display:inline-flex;}
 .dl .btn:hover{transform:none;box-shadow:none;} /* the two halves don't lift apart */
 .dl-main{border-top-right-radius:0;border-bottom-right-radius:0;}
@@ -209,6 +209,7 @@ a.dl-opt:hover{background:var(--surface);}
 .ft nav a{display:block;width:max-content;max-width:100%;padding:4px 0;font-size:14px;color:var(--text);transition:color .12s ease;}
 .ft nav a:hover{color:var(--ink);}
 .ft-soon{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:14px;color:var(--muted);}
+.ft nav a.ft-beta{display:flex;align-items:center;gap:8px;}
 /* The copyright shares the brand's cell, pinned to its foot so it sits level with the last row of links. */
 .ft-brand{grid-column:1;grid-row:1;align-self:start;}
 .ft-copy{grid-column:1;grid-row:1;align-self:end;margin:0;padding:4px 0;font-size:13px;color:var(--muted);}
@@ -285,7 +286,7 @@ a.dl-opt:hover{background:var(--surface);}
 				<div class="dl-menu">
 					<a class="dl-opt" href="/mac/FileKey.dmg" download>Mac<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></a>
 					<span class="dl-opt is-soon">Windows<em class="soon">Coming soon</em></span>
-					<span class="dl-opt is-soon">Linux<em class="soon">Coming soon</em></span>
+					<a class="dl-opt" href="/linux/">Linux<em class="soon">Beta</em></a>
 				</div>
 			</details>
 		</div>
@@ -382,7 +383,7 @@ a.dl-opt:hover{background:var(--surface);}
 				<div class="dl-menu">
 					<a class="dl-opt" href="/mac/FileKey.dmg" download>Mac<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></a>
 					<span class="dl-opt is-soon">Windows<em class="soon">Coming soon</em></span>
-					<span class="dl-opt is-soon">Linux<em class="soon">Coming soon</em></span>
+					<a class="dl-opt" href="/linux/">Linux<em class="soon">Beta</em></a>
 				</div>
 			</details>
 		</div>
@@ -401,7 +402,7 @@ a.dl-opt:hover{background:var(--surface);}
 			<h2 id="ft-apps">Apps</h2>
 			<a href="/mac/">Mac</a>
 			<span class="ft-soon">Windows<em class="soon">Coming soon</em></span>
-			<span class="ft-soon">Linux<em class="soon">Coming soon</em></span>
+			<a class="ft-beta" href="/linux/">Linux<em class="soon">Beta</em></a>
 			<a href="/web/">Web &amp; Mobile</a>
 		</nav>
 		<nav aria-labelledby="ft-follow">
