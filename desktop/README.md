@@ -56,7 +56,7 @@ It does what the Mac app does, in the same words. [`mac/README.md`](../mac/READM
 - **Encrypt Folder…** is an item of its own, since the systems' windows for choosing take either files or folders.
 - **Check for Updates** opens the download page, or FileKey's page in the Microsoft Store if it came from there. It doesn't install anything itself.
 - **A recovery code** can't be kept out of screenshots on Linux. On Windows it is, and what's copied stays out of the clipboard's history there. Neither system can keep other programs from watching what's typed.
-- **Saving a new passkey** takes as long as the person needs on Windows. No program can close the first pages of Windows' window for that, so FileKey sets no time limit there. For the same reason that window stays open after a screen lock.
+- **Saving a new passkey** takes as long as the person needs on Windows. FileKey can't close the first pages of Windows' window for that, so it sets no time limit there. For the same reason that window stays open after a screen lock.
 - **Check Passkey Match…**, a check for developers, isn't there. `cargo run -p filekey-passkeys --example ask` shows a passkey's code on Linux.
 
 ## Passkeys

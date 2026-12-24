@@ -27,7 +27,7 @@ const FIRST_WITH_ENABLE_PRF: u32 = WEBAUTHN_API_VERSION_6;
 const FIRST_WITH_PRF_AT_ONCE: u32 = 8;
 /// The first form of a saved passkey that has its key.
 const MADE_WITH_KEY: u32 = 7;
-/// Windows gives up after this. FileKey's own time limit comes long before.
+/// How long Windows is told to wait, which its window needn't keep to. Where FileKey has a time limit of its own, that comes long before.
 const TIMEOUT_MS: u32 = 600_000;
 
 type GetVersion = unsafe extern "system" fn() -> u32;
