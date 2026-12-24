@@ -51,8 +51,11 @@ export function deploymentRpId(): string {
   return parts.length > 2 ? parts.slice(-2).join(".") : host;
 }
 
+/** A passkey was saved, but it can't do PRF. */
+export class PasskeyWithoutPrf extends Error {}
+
 /**
- * Enroll a new passkey with the PRF extension enabled (§4.1). Throws if PRF is unsupported.
+ * Enroll a new passkey with the PRF extension enabled (§4.1). Throws PasskeyWithoutPrf if it was saved but can't do PRF.
  * Returns nothing persistent — the credential is discoverable.
  */
 export async function enrollPasskey(displayName: string): Promise<void> {
@@ -86,9 +89,11 @@ export async function enrollPasskey(displayName: string): Promise<void> {
   if (!cred) throw new Error("passkey creation returned null");
   const ext = cred.getClientExtensionResults() as { prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } } };
   // Some give the PRF secret right away. It isn't used (the sign-in after this gives it), so scrub it (best-effort).
-  if (ext.prf?.results?.first) new Uint8Array(ext.prf.results.first).fill(0);
-  if (!ext.prf?.enabled) {
-    throw new Error("this authenticator/browser does not support the PRF extension");
+  const first = ext.prf?.results?.first;
+  if (first) new Uint8Array(first).fill(0);
+  // One that gave it can do PRF, even if it doesn't say so.
+  if (!ext.prf?.enabled && !first) {
+    throw new PasskeyWithoutPrf("this authenticator/browser does not support the PRF extension");
   }
 }
 
