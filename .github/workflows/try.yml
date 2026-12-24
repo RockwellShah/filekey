@@ -1,0 +1,27 @@
+# A trial: a security key's second touch, which Windows asks for while it saves a passkey for PRF. What does it say if that never comes?
+name: try
+
+on:
+  push:
+    paths: [".github/try/**", ".github/workflows/try.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  second-touch:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [both, before, denies, gives-up, cancels, pulls-out, nobody]
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          git apply --ignore-whitespace .github/try/second-touch.patch
+          if ($LASTEXITCODE) { exit 1 }
+          cd desktop
+          cargo build --locked -p filekey-passkeys --features soft-key --example usb_key
+          if ($LASTEXITCODE) { exit 1 }
+      - run: ./.github/try/second-touch.ps1 "$PWD/desktop/target/debug/examples/usb_key.exe" ${{ matrix.case }}
