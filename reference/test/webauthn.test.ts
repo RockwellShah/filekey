@@ -1,0 +1,53 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { PRF_INPUT_SALT } from "../src/index.js";
+import { enrollPasskey } from "../web/webauthn.js";
+
+// What the page asks the browser for when it saves a passkey, and what it makes of the answer.
+describe("enrollPasskey", () => {
+  let asked: PublicKeyCredentialCreationOptions;
+  let prf: { enabled?: boolean; results?: { first: ArrayBuffer } } | undefined;
+  const page = globalThis as unknown as { location?: unknown };
+  const place = page.location;
+  const credentials = Object.getOwnPropertyDescriptor(navigator, "credentials");
+
+  beforeAll(() => {
+    page.location = { hostname: "filekey.app" };
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: {
+        create: async ({ publicKey }: { publicKey: PublicKeyCredentialCreationOptions }) => {
+          asked = publicKey;
+          return { getClientExtensionResults: () => ({ prf }) };
+        },
+      },
+    });
+  });
+  afterAll(() => {
+    page.location = place;
+    if (credentials) Object.defineProperty(navigator, "credentials", credentials);
+    else delete (navigator as { credentials?: unknown }).credentials;
+  });
+
+  test("gives the PRF input, without which Windows Hello says that its passkey can't do PRF", async () => {
+    prf = { enabled: true };
+    await enrollPasskey("FileKey");
+    const { extensions } = asked as { extensions?: { prf?: { eval?: { first: ArrayBuffer | Uint8Array } } } };
+    expect([...new Uint8Array(extensions!.prf!.eval!.first as ArrayBuffer)]).toEqual([...PRF_INPUT_SALT]);
+    expect(asked.rp.id).toBe("filekey.app");
+    expect(asked.authenticatorSelection).toEqual({ residentKey: "required", userVerification: "required" });
+  });
+
+  test("scrubs a PRF secret that comes at once", async () => {
+    const first = new Uint8Array(32).fill(7);
+    prf = { enabled: true, results: { first: first.buffer } };
+    await enrollPasskey("FileKey");
+    expect([...first]).toEqual(new Array(32).fill(0));
+  });
+
+  test("turns down a passkey that can't do PRF", async () => {
+    for (const answer of [{ enabled: false }, {}, undefined]) {
+      prf = answer;
+      await expect(enrollPasskey("FileKey")).rejects.toThrow(/PRF/);
+    }
+  });
+});
