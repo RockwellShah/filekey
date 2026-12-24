@@ -1,0 +1,251 @@
+// A recovery code: showing it, behind a warning, and taking one that's typed or pasted.
+//
+// It opens every file that was encrypted with its passkey, so while no screen reader is on, other programs that read windows
+// get dots in its place.
+import { Palette, ScrollView } from "std-widgets.slint";
+import { ButtonRow, Detail, Headline, Keys, Look, Note, Press, Undo } from "common.slint";
+
+export component RecoveryCodeWindow inherits Window {
+    in property <string> headline;
+    in property <string> detail;
+    /// The 24 words, or as many rows of dots.
+    in property <[string]> words;
+    in property <bool> shown;
+    /// A screen reader is on: it may have the words.
+    in property <bool> readable;
+    in property <string> passkey-code;
+    /// The code came from a recovery file, and not from the passkey.
+    in property <bool> from-file;
+    in property <string> copied;
+    in property <[Press]> buttons;
+    in property <int> preferred: -1;
+    in property <int> cancels: -1;
+    callback pressed(int);
+    callback open-link();
+    public function focus-keys() { keys.focus(); }
+    out property <length> wide: 560px;
+    out property <length> tall: keys.preferred-height;
+
+    title: "Recovery Code";
+    icon: Look.icon;
+    default-font-size: Look.size;
+    min-width: root.wide;
+    max-width: root.wide;
+    min-height: root.tall;
+    max-height: root.tall;
+    forward-focus: keys;
+
+    keys := Keys {
+        x: max(0px, (root.width - self.width) / 2);
+        y: 0;
+        width: root.wide;
+        height: root.tall;
+        preferred: root.preferred;
+        cancels: root.cancels;
+        pressed(i) => { root.pressed(i); }
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            Headline { text: root.headline; }
+            Detail { text: root.detail; }
+            Rectangle {
+                background: Look.card;
+                border-width: 1px;
+                border-color: Look.line;
+                border-radius: 8px;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+                    for row in 6: HorizontalLayout {
+                        alignment: center;
+                        spacing: 26px;
+                        for column in 4: HorizontalLayout {
+                            property <int> at: row * 4 + column;
+                            property <string> word: root.words[self.at];
+                            // Room for the longest word, so that the grid keeps its place when the words replace the dots.
+                            width: 98px;
+                            spacing: 8px;
+                            Text {
+                                width: 20px;
+                                text: parent.at + 1;
+                                horizontal-alignment: right;
+                                font-family: Look.mono;
+                                font-size: 13px;
+                                color: Look.faint;
+                                accessible-role: none;
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: parent.word;
+                                font-family: Look.mono;
+                                font-size: 13px;
+                                color: root.shown ? Look.text : Look.faint;
+                                accessible-label: (parent.at + 1) + " " + (root.readable || !root.shown ? parent.word : "••••••••");
+                            }
+                        }
+                    }
+                }
+            }
+            StyledText {
+                text: root.from-file ? @markdown("For passkey code \{root.passkey-code}. FileKey forgets it when this window closes.") : @markdown("For passkey code \{root.passkey-code}. If you lose that passkey, choose Recovery > Decrypt with Recovery Code in the FileKey menu, or use the [offline recovery tool](https://filekey.app/recover.html) on filekey.app.");
+                default-font-size: 12px;
+                default-color: Look.gray;
+                link-color: Palette.accent-background;
+                link-clicked(link) => { root.open-link(); }
+                accessible-role: text;
+                accessible-label: "For passkey code " + root.passkey-code + (root.from-file ? ". FileKey forgets it when this window closes." : ". If you lose that passkey, choose Recovery > Decrypt with Recovery Code in the FileKey menu, or use the offline recovery tool on filekey.app.");
+                accessible-action-default => {
+                    if (!root.from-file) { root.open-link(); }
+                }
+            }
+            HorizontalLayout {
+                padding-top: 6px;
+                spacing: 8px;
+                ButtonRow {
+                    buttons: root.buttons;
+                    message: root.copied;
+                    pressed(i) => { root.pressed(i); }
+                }
+            }
+        }
+    }
+}
+
+export enum Tone { plain, good, bad }
+
+export component RecoveryEntryWindow inherits Window {
+    in property <string> detail;
+    in-out property <string> code <=> box.text;
+    in property <string> status;
+    in property <Tone> tone;
+    in property <bool> readable;
+    in property <[Press]> buttons;
+    in property <int> preferred: -1;
+    in property <int> cancels: -1;
+    callback pressed(int);
+    callback edited();
+    public function focus-keys() { keys.focus(); }
+    public function focus-box() { box.focus(); }
+    /// What's selected, in bytes from the start.
+    out property <int> selected-from: box.anchor-position-byte-offset;
+    out property <int> selected-to: box.cursor-position-byte-offset;
+    public function select(from: int, to: int) { box.set-selection-offsets(from, to); }
+    out property <length> wide: 520px;
+    out property <length> tall: keys.preferred-height;
+
+    title: "Decrypt with Recovery Code";
+    icon: Look.icon;
+    default-font-size: Look.size;
+    min-width: root.wide;
+    max-width: root.wide;
+    min-height: root.tall;
+    max-height: root.tall;
+
+    keys := Keys {
+        x: max(0px, (root.width - self.width) / 2);
+        y: 0;
+        width: root.wide;
+        height: root.tall;
+        preferred: root.preferred;
+        cancels: root.cancels;
+        pressed(i) => { root.pressed(i); }
+        capture-key-pressed(event) => {
+            // Nothing that's typed here can be copied out of it: a copy would stay on the clipboard.
+            if (event.modifiers.control && (event.text == "c" || event.text == "x" || event.text == "C" || event.text == "X" || event.text == Key.Insert)) {
+                return accept;
+            }
+            if (Undo.is-meant(event)) {
+                return accept;
+            }
+            if (event.modifiers.shift && event.text == Key.Delete) {
+                return accept;
+            }
+            // Return starts a new line until the code is whole.
+            if (event.text == Key.Return && box.has-focus && root.buttons.length > root.preferred && !root.buttons[root.preferred].disabled) {
+                keys.press-preferred();
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 10px;
+            Headline { text: "Enter your recovery code"; }
+            Detail {
+                text: root.detail;
+                color: Look.gray;
+            }
+            Rectangle { height: 2px; }
+            Rectangle {
+                height: 104px;
+                background: Look.card;
+                border-width: box.has-focus ? 2px : 1px;
+                border-color: box.has-focus ? Palette.accent-background : Look.line;
+                border-radius: 4px;
+                area := ScrollView {
+                    x: 2px;
+                    y: 2px;
+                    width: parent.width - 4px;
+                    height: parent.height - 4px;
+                    content-width: self.visible-width;
+                    content-height: max(self.visible-height, box.preferred-height + 14px);
+                    // Without the copying that such a menu has as a rule.
+                    ContextMenuArea {
+                        width: 100%;
+                        height: 100%;
+                        Menu {
+                            MenuItem {
+                                title: "Paste";
+                                activated => { box.paste(); }
+                            }
+                            MenuItem {
+                                title: "Select All";
+                                activated => { box.select-all(); }
+                            }
+                        }
+                    }
+                    box := TextInput {
+                        x: 8px;
+                        y: 7px;
+                        width: area.visible-width - 20px;
+                        height: max(self.preferred-height, area.visible-height - 14px);
+                        single-line: false;
+                        wrap: word-wrap;
+                        font-family: Look.mono;
+                        font-size: 14px;
+                        color: Look.text;
+                        selection-background-color: Palette.selection-background;
+                        selection-foreground-color: Palette.selection-foreground;
+                        accessible-role: text-input;
+                        accessible-label: "Recovery code";
+                        accessible-value: root.readable ? self.text : self.text == "" ? "" : "••••••••";
+                        edited => { root.edited(); }
+                        cursor-position-changed(at) => {
+                            if (at.y + area.content-y < 0px) {
+                                area.content-y = -at.y;
+                            } else if (at.y + 34px + area.content-y > area.visible-height) {
+                                area.content-y = area.visible-height - at.y - 34px;
+                            }
+                        }
+                    }
+                }
+            }
+            // Room for two lines, so that the window keeps its size as the code is typed.
+            VerticalLayout {
+                min-height: 36px;
+                alignment: start;
+                Detail {
+                    text: root.status;
+                    color: root.tone == Tone.good ? Look.good : root.tone == Tone.bad ? Look.bad : Look.gray;
+                    accessible-live-region: polite;
+                }
+            }
+            ButtonRow {
+                buttons: root.buttons;
+                pressed(i) => { root.pressed(i); }
+            }
+        }
+    }
+}

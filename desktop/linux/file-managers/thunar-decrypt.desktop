@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Decrypt with FileKey
+Icon=app.filekey.FileKey
+Exec=filekey --decrypt -- %F
+MimeType=application/x-filekey;

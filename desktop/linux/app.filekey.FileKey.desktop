@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=FileKey
+GenericName=File Encryption
+Comment=Encrypt and decrypt files with your passkey
+Exec=filekey %F
+Icon=app.filekey.FileKey
+Terminal=false
+Categories=Utility;FileTools;
+Keywords=encrypt;decrypt;lock;unlock;passkey;security;
+MimeType=application/x-filekey;
+StartupNotify=true
+StartupWMClass=app.filekey.FileKey
+SingleMainWindow=true

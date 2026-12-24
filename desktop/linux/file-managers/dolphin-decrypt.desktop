@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=application/x-filekey;
+Actions=decrypt;
+X-KDE-Priority=TopLevel
+
+[Desktop Action decrypt]
+Name=Decrypt with FileKey
+Icon=app.filekey.FileKey
+Exec=filekey --decrypt -- %F

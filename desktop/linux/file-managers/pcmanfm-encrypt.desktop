@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Action
+Name=Encrypt with FileKey
+Icon=app.filekey.FileKey
+Profiles=files;
+
+[X-Action-Profile files]
+MimeTypes=all/all;
+SelectionCount=>0
+Exec=filekey --encrypt -- %F

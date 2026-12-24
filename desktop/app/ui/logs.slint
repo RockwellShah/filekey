@@ -1,0 +1,115 @@
+// What FileKey has done since it started. In memory only.
+import { Button, ListView, Palette } from "std-widgets.slint";
+import { Look, Note } from "common.slint";
+
+/// A line of the log, or the day that the lines after it are from (then with no time).
+export struct LogLine {
+    time: string,
+    text: string,
+}
+
+export component LogsWindow inherits Window {
+    in property <string> version;
+    in property <[LogLine]> lines;
+    callback copy-all();
+    callback clear();
+    callback closed();
+    public function focus-log() { scope.focus(); }
+    /// Whether that changed anything: how tall the lines are is only known once they show.
+    public function scroll-to-end() -> bool {
+        if (list.content-y <= list.visible-height - list.content-height + 0.5px) { return false; }
+        list.content-y = min(0px, list.visible-height - list.content-height);
+        return true;
+    }
+    out property <length> wide: 600px;
+    out property <length> tall: 440px;
+
+    title: "FileKey Logs";
+    icon: Look.icon;
+    default-font-size: Look.size;
+    preferred-width: root.wide;
+    preferred-height: root.tall;
+    min-width: 480px;
+    min-height: 300px;
+    forward-focus: scope;
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.closed();
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 14px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 6px;
+            Note {
+                text: root.version;
+                wrap: no-wrap;
+                overflow: elide;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                background: Look.card;
+                border-width: 1px;
+                border-color: Look.line;
+                border-radius: 4px;
+                list := ListView {
+                    x: 1px;
+                    y: 1px;
+                    width: parent.width - 2px;
+                    height: parent.height - 2px;
+                    for line in root.lines: HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 16px;
+                        padding-top: line.time == "" ? 8px : 1px;
+                        padding-bottom: 1px;
+                        if line.time != "": VerticalLayout {
+                            width: 72px;
+                            alignment: start;
+                            Text {
+                                text: line.time;
+                                font-family: Look.mono;
+                                font-size: 12px;
+                                color: Look.gray;
+                            }
+                        }
+                        // Selectable, so that a line can be copied.
+                        StyledText {
+                            text: line.time == "" ? @markdown("**\{line.text}**") : @markdown("\{line.text}");
+                            horizontal-stretch: 1;
+                            default-font-size: 12px;
+                            default-font-family: line.time == "" ? "" : Look.mono;
+                            default-color: line.time == "" ? Look.gray : Look.text;
+                            selectable: true;
+                            accessible-role: text;
+                            accessible-label: line.text;
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                padding-top: 4px;
+                spacing: 8px;
+                Note {
+                    text: "Not saved to disk. Cleared when the screen locks or FileKey quits.";
+                    horizontal-stretch: 1;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                Button {
+                    text: "Copy All";
+                    clicked => { root.copy-all(); }
+                }
+                Button {
+                    text: "Clear";
+                    clicked => { root.clear(); }
+                }
+            }
+        }
+    }
+}
