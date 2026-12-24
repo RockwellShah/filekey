@@ -1,0 +1,42 @@
+# A request in a program with a person's usual rights, as FileKey has them. It's stopped once $Told.stop is there, then tries to close
+# Windows' window, and writes down what came of each.
+param([string] $Told, [string] $Do, [string] $Id = "")
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -Path "$PSScriptRoot/webauthn.cs"
+Add-Type -Namespace Native -Name Windows -MemberDefinition @"
+[DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr FindWindowW(string kind, string title);
+[DllImport("user32.dll", SetLastError = true)] public static extern bool PostMessageW(IntPtr window, uint message, IntPtr a, IntPtr b);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+"@
+$text = [Text.StringBuilder]::new()
+function Note([string] $What) { [IO.File]::AppendAllText($Told, "$(Get-Date -Format HH:mm:ss.fff) $What`r`n") }
+$groups = whoami /groups | Select-String "Mandatory Label"
+Note "rights: $groups"
+$form = [System.Windows.Forms.Form]::new()
+$form.Text = "Probe"
+$form.StartPosition = "CenterScreen"
+$form.Show()
+[System.Windows.Forms.Application]::DoEvents()
+Note "stoppable: $([Hello]::MakeStoppable())"
+$asking = if ($Do -eq "create") { [Hello]::StartCreate($form.Handle, "stopped", 8, $true, $true, $true, @(-7, -257), $text) } else { [Hello]::StartSignIn($form.Handle, $Id, 6, $true, $text) }
+function Wait-For([int] $Milliseconds, [scriptblock] $Meanwhile = {}) {
+    $end = (Get-Date).AddMilliseconds($Milliseconds)
+    while ($asking.IsAlive -and (Get-Date) -lt $end) { [System.Windows.Forms.Application]::DoEvents(); & $Meanwhile; Start-Sleep -Milliseconds 50 }
+    -not $asking.IsAlive
+}
+function See { $window = [Native.Windows]::FindWindowW("Credential Dialog Xaml Host", $null); "window $window, visible $([Native.Windows]::IsWindowVisible($window))" }
+$end = (Get-Date).AddSeconds(40)
+while (-not (Test-Path "$Told.stop") -and (Get-Date) -lt $end -and $asking.IsAlive) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
+Note "stops it now. $(See)"
+Note "the first stop says $([Hello]::Stop())"
+$over = Wait-For 6000 { $script:said = [Hello]::Stop() }
+Note "after 6 s of stopping: over $over, the last stop says $said. $(See). $text"
+if (-not $over) {
+    $window = [Native.Windows]::FindWindowW("Credential Dialog Xaml Host", $null)
+    $posted = [Native.Windows]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+    Note "asks the window to close: $posted, error $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
+    $over = Wait-For 5000
+    Note "after 5 s: over $over. $(See). $text"
+}
+Note "END"
+[Environment]::Exit(0)

@@ -12,6 +12,13 @@ public static class Hello {
     [DllImport("webauthn.dll")] static extern int WebAuthNAuthenticatorGetAssertion(IntPtr window, [MarshalAs(UnmanagedType.LPWStr)] string rp, ref Client client, ref GetOptions options, out IntPtr answer);
     [DllImport("webauthn.dll")] static extern IntPtr WebAuthNGetErrorName(int code);
 
+    [DllImport("webauthn.dll")] static extern int WebAuthNGetCancellationId(out Guid id);
+    [DllImport("webauthn.dll")] static extern int WebAuthNCancelCurrentOperation(ref Guid id);
+    static Guid stoppable;
+    static IntPtr stoppableAt = IntPtr.Zero;
+    public static string MakeStoppable() { var result = WebAuthNGetCancellationId(out stoppable); stoppableAt = Put(stoppable); return Name(result) + " " + stoppable; }
+    public static string Stop() { return Name(WebAuthNCancelCurrentOperation(ref stoppable)); }
+
     public static string Available() { int isIt; var result = WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable(out isIt); return result.ToString("x") + " " + isIt; }
 
     [StructLayout(LayoutKind.Sequential)] struct Rp { public uint version; public IntPtr id, name, icon; }
@@ -105,7 +112,7 @@ public static class Hello {
         for (var i = 0; i < algorithms.Length; i++)
             Marshal.StructureToPtr(new Kind { version = 1, type = Wide("public-key"), algorithm = algorithms[i] }, kinds.all + i * Marshal.SizeOf(typeof(Kind)), false);
         var client = For("webauthn.create");
-        var options = new MakeOptions { version = (uint) version, timeout = 120000, resident = 1, verification = 1, attestation = 1, enablePrf = enable ? 1 : 0 };
+        var options = new MakeOptions { version = (uint) version, timeout = 120000, resident = 1, verification = 1, attestation = 1, enablePrf = enable ? 1 : 0, cancellation = stoppableAt };
         if (extension) options.extensions = new Listed { count = 1, all = Put(new Extension { id = Wide("hmac-secret"), len = 4, value = Put(1) }) };
         if (eval) options.prfEval = OneSalt();
         IntPtr at;
@@ -125,7 +132,7 @@ public static class Hello {
 
     static void SignIn(IntPtr window, string id, int version, bool salted, StringBuilder told) {
         var client = For("webauthn.get");
-        var options = new GetOptions { version = (uint) version, timeout = 120000, verification = 1 };
+        var options = new GetOptions { version = (uint) version, timeout = 120000, verification = 1, cancellation = stoppableAt };
         if (id != "") {
             var bytes = Convert.FromBase64String(id);
             var passkey = Put(new Passkey { version = 1, idLen = (uint) bytes.Length, id = Bytes(bytes), type = Wide("public-key") });

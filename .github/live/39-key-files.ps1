@@ -8,6 +8,7 @@ $try = "$PSScriptRoot/../try"
 Add-Type -Path "$PSScriptRoot/passkeys.cs"
 $pin = "1234"
 Clear-Desktop
+Get-Dialog | ForEach-Object { Press (Find "CredentialUIBroker" "^(Cancel|Close)$" "Button") }
 $program = "C:\FileKey\filekey.exe"
 Copy-Item "$PSScriptRoot/site.mjs" "$try/site.mjs" -Force
 . "$try/round.ps1"
@@ -43,8 +44,8 @@ function Answer([string] $What, [string] $Pin, [scriptblock] $Until, [int] $Seco
                 continue
             }
             $other = $all | Where-Object { $_.Current.Name -match "^(Change|Choose a different passkey|Use a different passkey)$" -and $_.Current.IsEnabled } | Select-Object -First 1
-            $theirs = $all | Where-Object { $_.Current.Name -match "^Security key" -and $_.Current.ControlType -in [ControlType]::ListItem, [ControlType]::RadioButton, [ControlType]::Button } | Select-Object -First 1
-            if ($theirs) { Press $theirs; Start-Sleep 1; if ($ok) { Press $ok } }
+            $theirs = $all | Where-Object { $_.Current.Name -match "Security key$" -and $_.Current.ControlType -eq [ControlType]::ListItem } | Select-Object -First 1
+            if ($theirs) { Say "${What}: clicks on the key"; $at = $theirs.Current.BoundingRectangle; [Screen]::Click($at.X + $at.Width / 2, $at.Y + $at.Height / 2) }
             elseif ($other -and $text -notmatch "security key") { Press $other }
             elseif ($ok) { Press $ok }
             Start-Sleep 1
