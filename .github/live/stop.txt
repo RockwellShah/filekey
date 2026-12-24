@@ -7,6 +7,8 @@ Add-Type -Namespace Native -Name Windows -MemberDefinition @"
 [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr FindWindowW(string kind, string title);
 [DllImport("user32.dll", SetLastError = true)] public static extern bool PostMessageW(IntPtr window, uint message, IntPtr a, IntPtr b);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+[DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr window, uint which);
+[DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr window, uint which);
 "@
 $text = [Text.StringBuilder]::new()
 function Note([string] $What) { [IO.File]::AppendAllText($Told, "$(Get-Date -Format HH:mm:ss.fff) $What`r`n") }
@@ -25,7 +27,8 @@ function Wait-For([int] $Milliseconds, [scriptblock] $Meanwhile = {}) {
     while ($asking.IsAlive -and (Get-Date) -lt $end) { [System.Windows.Forms.Application]::DoEvents(); & $Meanwhile; Start-Sleep -Milliseconds 50 }
     -not $asking.IsAlive
 }
-function See { $window = [Native.Windows]::FindWindowW("Credential Dialog Xaml Host", $null); "window $window, visible $([Native.Windows]::IsWindowVisible($window))" }
+function Get-Theirs { [Native.Windows]::FindWindowW("Credential Dialog Xaml Host", [NullString]::Value) }
+function See { $window = Get-Theirs; "window $window, visible $([Native.Windows]::IsWindowVisible($window)), its owner $([Native.Windows]::GetWindow($window, 4)), the root owner $([Native.Windows]::GetAncestor($window, 3)), ours $($form.Handle)" }
 $form.Activate()
 $end = (Get-Date).AddSeconds(90)
 while (-not (Test-Path "$Told.stop") -and (Get-Date) -lt $end -and $asking.IsAlive) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
@@ -34,7 +37,7 @@ Note "the first stop says $([Hello]::Stop())"
 $over = Wait-For 6000 { $script:said = [Hello]::Stop() }
 Note "after 6 s of stopping: over $over, the last stop says $said. $(See). $text"
 if (-not $over) {
-    $window = [Native.Windows]::FindWindowW("Credential Dialog Xaml Host", $null)
+    $window = Get-Theirs
     $posted = [Native.Windows]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
     Note "asks the window to close: $posted, error $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
     $over = Wait-For 5000
