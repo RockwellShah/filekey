@@ -10,14 +10,13 @@ permissions:
   actions: read
 
 jobs:
-  first-use:
+  older:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       - run: |
-          gh run download 51499466773 -n windows-x64 -D built
           gh run download 51499466773 -n security-key-x64 -D built
-          ./.github/try/first-use.ps1
+          ./.github/try/older.ps1
         env:
           GH_TOKEN: ${{ github.token }}
