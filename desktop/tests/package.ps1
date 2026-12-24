@@ -82,7 +82,7 @@ Paste "$folder\Sample.txt.filekey"
 Paste "fkeyrec1q8ca8q23smeht3pgg3afj5k05w80flmepyfng70x77xjwa5cqfpr5t3pcvasaqm3eh"
 $opened = "$folder\Sample.txt"
 Check "it decrypts a file, right beside it" $(try { Until "the file" { Test-Path $opened } } catch { Write-Host "     $_"; Get-TextOf FileKey | Write-Host })
-Check "just as it was" ((Get-Content $opened -ErrorAction Ignore) -eq "You decrypted this file with FileKey.")
+Check "just as it was" ((Get-Content $opened -ErrorAction Ignore) -ceq "You decrypted this file with FileKey.")
 Quit
 Remove-Item "$opened.filekey", $opened -ErrorAction Ignore
 

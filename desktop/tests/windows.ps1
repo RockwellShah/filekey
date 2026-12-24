@@ -126,7 +126,8 @@ function Use-Key([string] $What, [scriptblock] $Done) {
 }
 
 # A person's first use, with a security key: FileKey creates a passkey on it, and encrypts a file with that. Started anew, it opens the
-# file. It goes through Windows' own passkey window each time.
+# file. It goes through Windows' own passkey window each time. The key says which passkey code its passkey has, and FileKey has to come to
+# the same.
 function Test-FirstUse {
     $file = "$folder\report.txt"
     $done = { "$(Get-TextOf FileKey)" -match "Encrypted with your new passkey" }
@@ -135,12 +136,18 @@ function Test-FirstUse {
     Start-Process $program "--encrypt", "`"$file`""
     Press "Create Passkey"
     Check "it creates a passkey on a security key, and encrypts a file with it" $(try { Use-Key "that" $done } catch { Write-Host "     $_" })
+    $code = if ("$(Get-Content "$notes\key.txt")" -match "passkey code (\w+ \w+)") { $Matches[1] }
+    Press "Done"
+    Start-Process $program
+    Press "Logs"
+    $logged = { $code -and "$(Get-TextOf FileKey)" -match "Passkey code $code, via a security key" }
+    Check "with the key that this passkey gives" $(try { Until "passkey code `"$code`" in FileKey's log" $logged 10 } catch { Write-Host "     $_" })
     Quit
     $kept = Get-Content -Raw $file
     Remove-Item $file
     Start-Process $program "`"$file.filekey`""
     Check "started anew, it decrypts that file" $(try { Use-Key "that" { Test-Path $file } } catch { Write-Host "     $_" })
-    Check "just as it was" ((Get-Content -Raw $file -ErrorAction Ignore) -eq $kept)
+    Check "just as it was" $(try { Until "all of it" { (Get-Content -Raw $file) -ceq $kept } 10 } catch { Write-Host "     $_" })
     Quit
     Set-Content $file $kept -NoNewline
     Remove-Item "$file.filekey" -ErrorAction Ignore
