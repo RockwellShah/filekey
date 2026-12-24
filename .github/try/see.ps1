@@ -92,6 +92,12 @@ function Answer([string] $What, [string] $Pin, [scriptblock] $Until, [int] $Seco
                 Start-Sleep -Milliseconds 700
             }
             [void] [Screen]::SetForegroundWindow([IntPtr] $window.Current.NativeWindowHandle)
+            if ($text -match "went wrong|a problem|can't|couldn't|not (set up|recognized|registered)|No passkey") {
+                $no = $all | Where-Object { $_.Current.ControlType -eq [ControlType]::Button -and $_.Current.Name -match "^(Cancel|OK|Close)$" } | Select-Object -Last 1
+                Press $no
+                Start-Sleep 1
+                continue
+            }
             $box = $all | Where-Object { $_.Current.ControlType -eq [ControlType]::Edit -and $_.Current.IsEnabled } | Select-Object -First 1
             if ($box) {
                 if ($typed -ge 4) { Say "${What}: the PIN doesn't get there"; return }

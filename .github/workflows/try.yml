@@ -1,4 +1,4 @@
-# A trial: a real passkey on Windows 11, whose PIN a script types. It goes again.
+# A trial: passkeys on Windows 11 that nobody sits at. It goes again.
 name: try
 
 on:
@@ -11,18 +11,19 @@ permissions:
 
 concurrency:
   group: try-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  hello:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [probe, browsers, usb]
+    name: ${{ matrix.what }}
     runs-on: windows-11-arm
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v7
-        with:
-          name: FileKey-for-Windows
-          path: built
-          run-id: 51490883791
-          github-token: ${{ github.token }}
-      - run: ./.github/try/hello.ps1 (Resolve-Path built/FileKey-Setup.exe).Path
+      - run: ./.github/try/${{ matrix.what }}.ps1
+        env:
+          GH_TOKEN: ${{ github.token }}
