@@ -240,10 +240,15 @@ Section "Uninstall"
   RMDir "$LOCALAPPDATA\FileKey\Scratch"
   RMDir "$LOCALAPPDATA\FileKey"
 
+  ; Other programs may open these files too, such as the FileKey from the Microsoft Store. What they put there stays.
   ReadRegStr $0 HKCU "${CLASSES}\.filekey" ""
   ${If} $0 == "${KIND}"
-    DeleteRegKey HKCU "${CLASSES}\.filekey"
+    DeleteRegValue HKCU "${CLASSES}\.filekey" ""
+    DeleteRegValue HKCU "${CLASSES}\.filekey" "Content Type"
   ${EndIf}
+  DeleteRegValue HKCU "${CLASSES}\.filekey\OpenWithProgids" "${KIND}"
+  DeleteRegKey /ifempty HKCU "${CLASSES}\.filekey\OpenWithProgids"
+  DeleteRegKey /ifempty HKCU "${CLASSES}\.filekey"
   DeleteRegKey HKCU "${CLASSES}\${KIND}"
   !insertmacro REMOVE_ITEM "Encrypt" "${ENCRYPT}"
   !insertmacro REMOVE_ITEM "Decrypt" "${DECRYPT}"
