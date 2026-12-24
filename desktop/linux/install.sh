@@ -36,6 +36,10 @@ if [ -e "$list" ]; then
     echo "$installed" | while read -r what; do
         case "$what" in
             */) rmdir "$to/$what" 2>/dev/null || true ;; # unless something else is in it by now
+            *.py) # and the copy that Python keeps of it
+                rm -f "$to/$what" "$to/${what%/*}/__pycache__/filekey."*.pyc
+                rmdir "$to/${what%/*}/__pycache__" 2>/dev/null || true
+                ;;
             *) rm -f "$to/$what" ;;
         esac
     done

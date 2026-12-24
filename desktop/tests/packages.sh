@@ -104,6 +104,9 @@ as_someone "$unpacked/install.sh"
 as_someone "$unpacked/install.sh"
 opens $home/.local/bin/filekey
 crash
+# What Python keeps of FileKey's part of a file manager once that has loaded it.
+as_someone mkdir $home/.local/share/nautilus-python/extensions/__pycache__
+as_someone touch $home/.local/share/nautilus-python/extensions/__pycache__/filekey.cpython-312.pyc
 as_someone $home/.local/share/filekey/install.sh --remove
 "$unpacked/install.sh" /usr/local
 opens /usr/local/bin/filekey
