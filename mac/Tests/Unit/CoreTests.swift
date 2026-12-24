@@ -13,6 +13,7 @@ func coreTests() {
     recoveryCodeTests()
     recoveryEntryTests()
     roundTripTests()
+    opensAnyTests()
     zipNameTests()
     zipReasonTests()
     lockRefusalTests()
@@ -21,9 +22,14 @@ func coreTests() {
     forkLateTests()
     lockEdgeTests()
     folderTripTests()
+    networkZipTests()
+    refusedPermissionTests()
+    networkCleanupTests()
+    ledgerFolderTests()
     progressTests()
     stopTests()
     cloudTests()
+    folderLookTests()
     recoveryFileTests()
 }
 
@@ -57,6 +63,9 @@ private func unlockedNameTests() {
     expect("UL-28", "...a name that's nothing once cleaned up comes out as filekey-output",
            FileOps.outputName("") == "filekey-output" && FileOps.outputName(".") == "filekey-output"
                && FileOps.outputName("..") == "filekey-output" && FileOps.outputName("\u{202E}") == "filekey-output")
+    expect("UL-28", "...a slash or a dot with an accent on it is still one to the disk, and becomes _ too",
+           Array(FileOps.outputName("a/\u{0301}b.txt").utf8) == Array("a_\u{0301}b.txt".utf8)
+               && Array(FileOps.outputName(".\u{0301}zshrc").utf8) == Array("_\u{0301}zshrc".utf8))
     let long = FileOps.outputName(String(repeating: "a", count: 300) + ".pdf")
     expect("UL-29", "...a name too long for the disk is shortened to 230 bytes, keeping its extension",
            long.utf8.count == 230 && long.hasSuffix(".pdf") && long.hasPrefix("aaaa"))
@@ -74,6 +83,9 @@ private func storedNameTests() {
            FileOps.metadataSafeName("  x.txt  ") == "x.txt" && FileOps.metadataSafeName("") == "file"
                && FileOps.metadataSafeName(".") == "file" && FileOps.metadataSafeName("..") == "file"
                && FileOps.metadataSafeName("   ") == "file")
+    expect("LK-14", "...a space with an accent or another mark on it too, which the format's rule takes for a space all the same",
+           Array(FileOps.metadataSafeName(" \u{0301}x.txt").utf8) == Array("\u{0301}x.txt".utf8)
+               && Array(FileOps.metadataSafeName("  \u{FE0F}x.txt ").utf8) == Array("\u{FE0F}x.txt".utf8))
 }
 
 private func lockedNameTests() {
@@ -273,6 +285,43 @@ private func zipReason(_ body: () throws -> Void) -> String? {
         return r.code
     } catch {
         return "other"
+    }
+}
+
+/// Whether a key opens any of some files, as a recovery file's code and a backup key are tried on them.
+private func opensAnyTests() {
+    let dir = scratchFolder("opens")
+    func locked(_ name: String, for identity: Identity) throws -> URL {
+        let file = dir.appendingPathComponent(name)
+        try bytes(name).write(to: file)
+        return try FileOps.lock(file, identity: identity)
+    }
+    func alices(_ urls: [URL], cancel: CancelFlag? = nil) -> String {
+        do {
+            switch try FileOps.opensAny(urls, namespaces: [site], identity: alice, cancel: cancel) {
+            case true?: return "opens"
+            case false?: return "doesn't"
+            case nil: return "can't tell"
+            }
+        } catch {
+            return (error as? FileKeyError)?.code ?? "\(error)"
+        }
+    }
+    do {
+        let hers = try locked("hers.txt", for: alice), his = try locked("his.txt", for: bob)
+        let moved = dir.appendingPathComponent("moved.filekey"), cut = dir.appendingPathComponent("cut.filekey")
+        try Data(contentsOf: hers).prefix(60).write(to: cut)
+        expect("BK-10 BK-12", "a recovery file's code or a backup key opens some files when it opens one of them",
+               alices([hers]) == "opens" && alices([his, hers]) == "opens" && alices([moved, hers]) == "opens")
+        expect("BK-10 BK-12", "...and not when each one it could try is another passkey's",
+               alices([his]) == "doesn't" && alices([moved, his]) == "doesn't")
+        expect("BK-10 BK-12", "...while files that can't be read (moved since, or damaged) say nothing about it",
+               alices([moved]) == "can't tell" && alices([moved, cut]) == "can't tell")
+        let flag = CancelFlag()
+        flag.cancel()
+        expect("BK-10", "...and a stop ends it before the next file", alices([hers], cancel: flag) == "cancelled")
+    } catch {
+        expect("BK-10", "files can be locked in a temp folder (\(error))", false)
     }
 }
 
@@ -918,6 +967,241 @@ private func folderTripTests() {
     }
 }
 
+/// A folder's zip on a network disk: file servers settle the time of a file's last write up to seconds after it, so the
+/// zip's moves while FileKey reads it back. Here the Mac's own disk plays one, and the test moves the zip's time.
+private func networkZipTests() {
+    let dir = scratchFolder("network")
+    let folder = dir.appendingPathComponent("Fo"), ledger = dir.appendingPathComponent("ledger")
+    /// Lock the folder with its zip in a temp folder, as on a disk that doesn't clone files, and move the zip's time once
+    /// some of it has been read back.
+    func lock(remote: Bool) -> (locked: URL?, code: String?, moved: Bool) {
+        FileOps.scratchLedger = ledger // where to find the temp folder
+        FileOps.testNoClone = true
+        FileOps.testRemoteDisk = remote
+        defer {
+            FileOps.scratchLedger = nil
+            FileOps.testNoClone = false
+            FileOps.testRemoteDisk = false
+        }
+        var locked: URL?, moved = false
+        let code = errorCode {
+            locked = try FileOps.lock(folder, identity: alice, progress: { p in
+                guard p.stage == .working, p.done > 0, !moved else { return }
+                let later = timeval(tv_sec: time(nil) + 2, tv_usec: 0)
+                for entry in try FileManager.default.contentsOfDirectory(at: ledger, includingPropertiesForKeys: nil) {
+                    guard let record = FileOps.LedgerEntry(try String(contentsOf: entry, encoding: .utf8)) else { continue }
+                    if utimes(record.path + "/folder.zip", [later, later]) == 0 { moved = true }
+                }
+            })
+        }
+        return (locked, code, moved)
+    }
+    do {
+        try FileManager.default.createDirectory(at: ledger, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("sub"), withIntermediateDirectories: true)
+        try Data(repeating: 0x61, count: 3 * FK.chunkSize).write(to: folder.appendingPathComponent("sub/x.bin"))
+        let before = tree(folder)
+        let local = lock(remote: false)
+        let nothing = (try FileManager.default.contentsOfDirectory(atPath: dir.path)).sorted() == ["Fo", "ledger"]
+        let remote = lock(remote: true)
+        var back: URL?
+        if let locked = remote.locked {
+            try FileManager.default.moveItem(at: folder, to: dir.appendingPathComponent("original"))
+            back = try FileOps.unlock(locked, namespaces: [site], resolveIdentity: { _ in alice }).output
+        }
+        expect("LK-41", "a folder locks on a network disk, whose server settles the time of its zip's last write while FileKey reads the zip back, and unlocks whole",
+               remote.moved && remote.code == nil && back.map { tree($0) == before } == true)
+        expect("LK-41", "...while on a disk attached to the Mac, where only a change moves it, the same is refused, with nothing saved",
+               local.moved && local.code == "source_changed" && local.locked == nil && nothing)
+        let left = try FileManager.default.contentsOfDirectory(atPath: ledger.path)
+        expect("LK-41", "...and no temp folder is left either way", left.isEmpty)
+    } catch {
+        expect("LK-41", "a folder can be locked with its zip in a temp folder (\(error))", false)
+    }
+}
+
+/// A server may refuse to change permissions and keep to access rules of its own (a NAS or a Windows share can be set up
+/// so). Here the Mac's own disk plays one, with temp folders as on a disk that doesn't clone files, and refuses too as a
+/// disk attached to the Mac, which has to take them.
+private func refusedPermissionTests() {
+    let dir = scratchFolder("modes")
+    let fm = FileManager.default
+    let file = dir.appendingPathComponent("x.txt"), folder = dir.appendingPathComponent("Fo"), out = dir.appendingPathComponent("out")
+    func names(_ d: URL) -> [String] { ((try? fm.contentsOfDirectory(atPath: d.path)) ?? []).sorted() }
+    func refusing<T>(remote: Bool, _ body: () throws -> T) rethrows -> T {
+        FileOps.testNoClone = true
+        FileOps.testRefuseModes = true
+        FileOps.testRemoteDisk = remote
+        defer {
+            FileOps.testNoClone = false
+            FileOps.testRefuseModes = false
+            FileOps.testRemoteDisk = false
+        }
+        return try body()
+    }
+    func unlock(_ url: URL) throws -> URL { try FileOps.unlock(url, namespaces: [site], resolveIdentity: { _ in alice }).output }
+    do {
+        try fm.createDirectory(at: folder.appendingPathComponent("sub"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: out, withIntermediateDirectories: true)
+        try bytes("one\n").write(to: file)
+        try bytes("two\n").write(to: folder.appendingPathComponent("sub/run.sh"))
+        chmod(folder.appendingPathComponent("sub/run.sh").path, 0o755)
+        let before = tree(folder), items = names(dir)
+
+        let own = refusing(remote: false) {
+            (fileKeyError { _ = try FileOps.lock(file, identity: alice) }, fileKeyError { _ = try FileOps.lock(folder, identity: alice) })
+        }
+        expect("LK-15", "a disk of the Mac's own that won't take a locked copy's permissions fails the lock, a file's and a folder's, with nothing saved",
+               own.0?.code == "write_failed" && own.0?.message == "can't set permissions: Permission denied"
+                   && own.1?.code == "write_failed" && names(dir) == items)
+        let made = try? refusing(remote: true) { () -> (file: URL, folder: URL) in
+            for url in [file, folder] {
+                let locked = try FileOps.lock(url, identity: alice)
+                try fm.moveItem(at: locked, to: out.appendingPathComponent(locked.lastPathComponent))
+            }
+            return (try unlock(out.appendingPathComponent("x.txt.filekey")), try unlock(out.appendingPathComponent("Fo.zip.filekey")))
+        }
+        expect("LK-41 UL-56", "...while on a network disk whose server refuses, a file and a folder lock and unlock whole, nothing else left",
+               made.flatMap { try? Data(contentsOf: $0.file) } == bytes("one\n") && made.map { tree($0.folder) } == before
+                   && names(out) == ["Fo", "Fo.zip.filekey", "x.txt", "x.txt.filekey"] && names(dir) == items)
+
+        // A temp folder others could open, first by its permissions (0755), then by an access rule that lets everyone in.
+        // On a disk of the Mac's own, at the top of a network one, and beside the result there: what stops it, if anything.
+        let shared = dir.appendingPathComponent("shared")
+        try fm.createDirectory(at: shared, withIntermediateDirectories: true)
+        func refusals() -> [String?] {
+            let fd = open(shared.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            defer { close(fd) }
+            return [(false, true), (true, false), (true, true)].map { remote, besideResult in
+                refusing(remote: remote) { fileKeyError { try FileOps.makePrivate(fd, besideResult: besideResult) } }?.message
+            }
+        }
+        chmod(shared.path, 0o755)
+        let byMode = refusals()
+        chmod(shared.path, 0o700)
+        let rule = Process()
+        rule.executableURL = URL(fileURLWithPath: "/bin/chmod")
+        rule.arguments = ["+a", "everyone allow list,search", shared.path]
+        try rule.run()
+        rule.waitUntilExit()
+        let byRule = refusals()
+        let refused = "can't make a private folder: Permission denied"
+        let inherited = "can't make a private folder because it inherited access rules that couldn't be removed"
+        let modeOK = byMode == [refused, refused, nil], ruleOK = byRule == [inherited, inherited, nil]
+        expect("LK-36", "a temp folder that can't be made private isn't used, whether its permissions or its access rules stay, except beside the result on a network disk",
+               modeOK && ruleOK && rule.terminationStatus == 0 && hasACL(shared))
+    } catch {
+        expect("LK-15", "a disk that refuses permissions can be tried in a temp folder (\(error))", false)
+    }
+}
+
+/// The launch cleanup on a network disk, where others can put things in a temp folder FileKey left, and where a link made on
+/// the server in its place looks like an ordinary folder. Here the Mac's own disk plays one.
+private func networkCleanupTests() {
+    let dir = scratchFolder("leftovers")
+    let ledger = dir.appendingPathComponent("ledger")
+    let fm = FileManager.default
+    func names(_ d: URL) -> [String] { ((try? fm.contentsOfDirectory(atPath: d.path)) ?? []).sorted() }
+    let everything = ["pending", "._pending", "folder.zip", "folder/sub/a.txt"]
+    /// A launch's cleanup.
+    func sweep() -> String {
+        FileOps.scratchLedger = ledger
+        FileOps.testRemoteDisk = true
+        defer {
+            FileOps.scratchLedger = nil
+            FileOps.testRemoteDisk = false
+        }
+        return FileOps.sweepAbandonedScratch().summary
+    }
+    /// Change an item's access rules, with chmod's own words.
+    func rules(_ item: URL, _ change: [String]) throws -> Bool {
+        let chmod = Process()
+        chmod.executableURL = URL(fileURLWithPath: "/bin/chmod")
+        chmod.arguments = change + [item.path]
+        try chmod.run()
+        chmod.waitUntilExit()
+        return chmod.terminationStatus == 0
+    }
+    /// A temp folder as a crash could leave it, holding `items` (`shut` is one that can't be looked at); then a launch's
+    /// cleanup.
+    func cleanUp(_ items: [String], shut: String? = nil) throws -> (folder: URL, summary: String) {
+        let left = dir.appendingPathComponent(".filekey-scratch-\(UUID().uuidString)")
+        for item in items {
+            let file = left.appendingPathComponent(item)
+            try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try bytes("x").write(to: file)
+        }
+        if let shut, try !rules(left.appendingPathComponent(shut), ["+a", "everyone deny readattr"]) { throw FileKeyError("chmod") }
+        // Another launch's entry (process 1 isn't FileKey), for a folder with another number then.
+        let volume = FileOps.volumeIdentity(left.path).map { Data($0.utf8).hex } ?? "-"
+        try bytes("1 1 1 1 \(volume)\n\(left.path)").write(to: ledger.appendingPathComponent(String(repeating: "e", count: 32)))
+        return (left, sweep())
+    }
+    do {
+        try fm.createDirectory(at: ledger, withIntermediateDirectories: true)
+        let own = try cleanUp(everything)
+        expect("UL-61", "a temp folder a crash left on a network disk goes with all FileKey makes in one, whatever number the server gives it now",
+               own.summary == "removed=1" && !fm.fileExists(atPath: own.folder.path) && names(ledger).isEmpty)
+        let shared = try cleanUp(everything + ["done", "notes.txt", "theirs/b.txt"])
+        expect("UL-61", "...but anything else in it stays (what FileKey only makes on this Mac's disks too), and the folder with it, as that's someone else's",
+               shared.summary == "removed=0 refused=1" && names(shared.folder) == ["done", "notes.txt", "theirs"]
+                   && names(shared.folder.appendingPathComponent("theirs")) == ["b.txt"] && names(ledger).isEmpty)
+        // The server won't say what one of them is.
+        let part = try cleanUp(everything, shut: "folder.zip")
+        let kept = names(part.folder) == ["folder.zip"] && names(ledger).count == 1
+        expect("UL-61", "...and one that can't be looked at doesn't keep the rest, unencrypted files included, from going",
+               part.summary == "removed=0 kept=1 errno=13" && kept)
+        let open = try rules(part.folder.appendingPathComponent("folder.zip"), ["-N"])
+        expect("UL-61", "...it goes at a later launch, once it can be, and the folder with it",
+               open && kept && sweep() == "removed=1" && !fm.fileExists(atPath: part.folder.path) && names(ledger).isEmpty)
+        // Someone's own folder in its place, with names FileKey uses for other kinds of items.
+        let alike = try cleanUp(["pending/a.txt", "done/b.txt", "folder.zip/c.txt", "._folder/d.txt", "folder"])
+        expect("UL-61", "...and so does an item with a name of FileKey's that isn't the kind it makes: only what's in a folder named \"folder\" goes",
+               alike.summary == "removed=0 refused=1" && names(alike.folder) == ["._folder", "done", "folder", "folder.zip", "pending"]
+                   && ["pending/a.txt", "done/b.txt", "folder.zip/c.txt", "._folder/d.txt"].allSatisfy {
+                       fm.fileExists(atPath: alike.folder.appendingPathComponent($0).path)
+                   })
+    } catch {
+        expect("UL-61", "a leftover temp folder can be made in a temp folder (\(error))", false)
+    }
+}
+
+/// What the launch cleanup makes of the ledger's own folder: records, named as FileKey names them, and anything else.
+private func ledgerFolderTests() {
+    let dir = scratchFolder("records")
+    let ledger = dir.appendingPathComponent("ledger"), fm = FileManager.default
+    /// A name FileKey gives a record: 32 hex digits.
+    func recordName(_ digit: String) -> URL { ledger.appendingPathComponent(String(repeating: digit, count: 32)) }
+    do {
+        try fm.createDirectory(at: ledger.appendingPathComponent("theirs"), withIntermediateDirectories: true)
+        try bytes("mine").write(to: dir.appendingPathComponent("outside.txt"))
+        try bytes("mine").write(to: ledger.appendingPathComponent("notes.txt"))
+        try bytes("1 1 1 1 -\n/x").write(to: ledger.appendingPathComponent("a copy")) // reads as a record, but isn't one
+        try bytes("mine").write(to: ledger.appendingPathComponent("theirs/a.txt"))
+        try fm.createDirectory(at: recordName("a"), withIntermediateDirectories: false)
+        try bytes("mine").write(to: recordName("a").appendingPathComponent("b.txt"))
+        try fm.createSymbolicLink(at: recordName("b"), withDestinationURL: dir.appendingPathComponent("outside.txt"))
+        try bytes("cut sho").write(to: recordName("c"))
+        let shut = recordName("d")
+        try bytes("1 1 1 1 -\n/x").write(to: shut)
+        chmod(shut.path, 0)
+        FileOps.scratchLedger = ledger
+        defer { FileOps.scratchLedger = nil }
+        let report = FileOps.sweepAbandonedScratch()
+        let left = Set(try fm.contentsOfDirectory(atPath: ledger.path))
+        expect("LK-55", "in the ledger's folder the sweep takes only FileKey's records: files, folders and links that aren't stay as they are",
+               left.isSuperset(of: ["notes.txt", "a copy", "theirs", recordName("a").lastPathComponent, recordName("b").lastPathComponent])
+                   && fm.fileExists(atPath: ledger.appendingPathComponent("theirs/a.txt").path)
+                   && fm.fileExists(atPath: recordName("a").appendingPathComponent("b.txt").path)
+                   && fm.fileExists(atPath: dir.appendingPathComponent("outside.txt").path))
+        expect("LK-55 LK-57", "...one too damaged to read as a record goes, and one that can't be read yet is kept for a later launch",
+               report.summary == "removed=0 refused=1 kept=1" && !left.contains(recordName("c").lastPathComponent)
+                   && left.contains(shut.lastPathComponent))
+    } catch {
+        expect("LK-55", "a ledger folder can be made in a temp folder (\(error))", false)
+    }
+}
+
 private func progressTests() {
     let dir = scratchFolder("progress")
     let file = dir.appendingPathComponent("big.bin")
@@ -1015,4 +1299,22 @@ private func cloudTests() {
     } catch {
         expect("LK-32", "a file that's already here can be opened in a temp folder (\(error))", false)
     }
+}
+
+// MARK: A folder looked at again
+
+/// What counts as a change between two looks at a folder, on made-up states.
+private func folderLookTests() {
+    var first = stat()
+    first.st_ino = 7
+    first.st_size = 4096
+    first.st_mtimespec = timespec(tv_sec: 1_700_000_000, tv_nsec: 5)
+    var resized = first
+    resized.st_size = 0
+    var touched = first
+    touched.st_mtimespec.tv_nsec += 1
+    let line = FileOps.digestLine
+    expect("LK-30", "a folder whose own size is another one on the next look (NTFS-3G does that) hasn't changed, while a file or a link of another size has, and so has a folder with another time",
+           line(.folder, first) == line(.folder, resized) && line(.file, first) != line(.file, resized)
+               && line(.link, first) != line(.link, resized) && line(.folder, first) != line(.folder, touched))
 }

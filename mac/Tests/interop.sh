@@ -6,8 +6,9 @@
 # app's recovery code window reads typed text as it should and checks a code against a file.
 # Locked folders come back as folders, built out of sight and checked against what was locked, or as their zip
 # when that can't be done exactly (Tests/zipcraft.py makes the zips for each case). Also another disk (an APFS
-# disk image), an exFAT one, an HFS+ one and a FAT one.
-# Needs bun, hdiutil and the reference/ checkout next to mac/. Run: bash mac/Tests/interop.sh
+# disk image), an exFAT one, an HFS+ one and a FAT one, and a WebDAV share, served by macOS's own web server to this Mac
+# alone.
+# Needs bun, hdiutil, httpd and the reference/ checkout next to mac/. Run: bash mac/Tests/interop.sh
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 MAC="$(dirname "$HERE")"
@@ -17,8 +18,12 @@ MNT=""
 XMNT=""
 HMNT=""
 FMNT=""
+DMNT=""
+DPID=""
 cleanup() {
   local m
+  if [ -n "$DMNT" ]; then umount -f "$DMNT" > /dev/null 2>&1; fi
+  if [ -n "$DPID" ]; then kill "$DPID" 2> /dev/null; fi
   for m in "$MNT" "$XMNT" "$HMNT" "$FMNT"; do if [ -n "$m" ]; then hdiutil detach -quiet -force "$m" > /dev/null 2>&1; fi; done
   for m in "$W/omnt" "$W/omnt2"; do if [ -d "$m" ]; then hdiutil detach -quiet -force "$m" > /dev/null 2>&1; fi; done
   rm -rf "$W"
@@ -1421,6 +1426,18 @@ PY
       "...and a folder's: the unlocked folder is 'Tree (2)' ($how)"
     rm -rf "$X/pd/Tree" "$X/pd/Tree (2)" "$X/pd/._Tree (2)"
   done
+  # Where that keeps happening (or a disk never shows FileKey its own placeholder again), it ends after a few names, not
+  # with something at every name up to 999.
+  mkdir -p "$X/pa" && cp "$X/fu/x.bin.filekey" "$X/tu/Tree.zip.filekey" "$X/pa/"
+  e1=$(FK_PLACEHOLDER=write-all "$FK" unlock "$ALICE" "$X/pa/x.bin.filekey" 2>&1)
+  e2=$(FK_PLACEHOLDER=write-all "$FK" unlock "$ALICE" "$X/pa/Tree.zip.filekey" 2>&1)
+  check '[ "$(swcode <<< "$e1")" = write_failed ] && [ "$(swcode <<< "$e2")" = write_failed ] && [ "$(names "$X/pa" | tr "|" "\n" | bare | tr "\n" "|")" = "Tree|Tree (2)|Tree (3)|Tree (4)|Tree.zip.filekey|x (2).bin|x (3).bin|x (4).bin|x.bin|x.bin.filekey|" ] && clean "$X/pa"' \
+    "...and one that takes every placeholder gets four names, then the unlock fails, a file's or a folder's"
+  # A server may refuse to put a folder in an empty one's place, as Windows does.
+  mkdir -p "$X/pk" && cp "$X/tu/Tree.zip.filekey" "$X/pk/"
+  out=$(FK_KEEPS_FOLDERS=1 "$FK" unlock "$ALICE" "$X/pk/Tree.zip.filekey" 2>&1)
+  check '[ "$(jget "$out" output)" = "$X/pk/Tree" ] && [ "$(tree "$X/pk/Tree" | bare)" = "$(tree "$X/T/Tree" | bare)" ] && [ "$(names "$X/pk" | tr "|" "\n" | bare | tr "\n" "|")" = "Tree|Tree.zip.filekey|" ] && clean "$X/pk"' \
+    "a folder unlocks even where the disk won't put it in its empty placeholder's place"
   mkdir -p "$X/rf" && printf 'old\n' > "$X/rf/old.txt" && python3 -I "$FORK" "$X/rf/old.txt" TEXT:128 \
     && printf 'pic\n' > "$X/rf/icon.txt" && python3 -I "$FORK" "$X/rf/icon.txt" icns:-16455
   e1=$("$FK" lock "$ALICE" "$X/rf/old.txt" 2>&1); f2=$("$FK" lock "$ALICE" "$X/rf/icon.txt" 2>&1)
@@ -1469,6 +1486,27 @@ PY
   out=$("$FK" unlock "$ALICE" "$HMNT/w/Wide.zip.filekey" 2>&1)
   check '[ "$(jget "$out" zip_reason)" = disk_name ] && [ "$(names "$HMNT/w")" = "Wide.zip|Wide.zip.filekey|" ] && clean "$HMNT/w"' \
     "...and one locked elsewhere with a name HFS+ can't hold (130 é: 260 units once decomposed) comes back there as its zip (disk_name)"
+  # Where macOS can't keep its temp folders out of sight at the top of a disk (here a file has their place), it gives one
+  # in plain sight, named in a way the sweep doesn't know. FileKey works in a hidden one of its own beside the file
+  # instead, and what a force-quit unlock leaves in it goes at the next launch's sweep.
+  mkdir -p "$HMNT/team/Fo" "$HMNT/team/u" && head -c 2000000 /dev/urandom > "$HMNT/team/x.bin" && printf hi > "$HMNT/team/Fo/a.txt"
+  # macOS has made its own there by now, which can't be listed, and so not removed, before a chmod.
+  chmod 700 "$HMNT/.TemporaryItems" 2> /dev/null; rm -rf "$HMNT/.TemporaryItems" && : > "$HMNT/.TemporaryItems"
+  f1=$(FK_PROBE=1 "$FK" lock "$ALICE" "$HMNT/team/x.bin" 2> "$W/probe-team.txt"); f2=$(FK_PROBE=1 "$FK" lock "$ALICE" "$HMNT/team/Fo" 2>> "$W/probe-team.txt")
+  mv "$f1" "$f2" "$HMNT/team/u/" 2> /dev/null
+  out=$(FK_PROBE=1 "$FK" unlock "$ALICE" "$HMNT/team/u/Fo.zip.filekey" 2>> "$W/probe-team.txt")
+  FK_SLOW_MS=50 FK_PROGRESS=1 "$FK" unlock "$ALICE" "$HMNT/team/u/x.bin.filekey" > /dev/null 2> "$W/team.txt" &
+  pid=$!
+  for _ in $(seq 1 200); do grep -q "^progress working [1-9]" "$W/team.txt" 2> /dev/null && break; sleep 0.05; done
+  during=$(LC_ALL=C ls "$HMNT/team/u" | tr '\n' '|'); entry=$(ls "$FK_SCRATCH_LEDGER" | head -1)
+  left=""; if [ -n "$entry" ]; then left=$(tail -n +2 "$FK_SCRATCH_LEDGER/$entry"); fi
+  kill -9 "$pid"; wait "$pid" 2> /dev/null
+  partial=$([ -s "$left/pending" ] && echo yes); n=$("$FK" sweep)
+  check '[ "$(jget "$out" folder)" = True ] && [ "$(cat "$HMNT/team/u/Fo/a.txt")" = hi ] && allmatch "$W/probe-team.txt" "new-visible=0$" && [ "$during" = "Fo|Fo.zip.filekey|x.bin.filekey|" ] && [[ "$left" == */team/u/.filekey-scratch-* ]] && [ "$partial" = yes ]' \
+    "where macOS can't keep a temp folder at the top of the disk, a file and a folder lock and unlock with nothing in sight but the result: FileKey works in a hidden folder of its own there"
+  check '[ "$n" = "removed=1" ] && [ ! -e "$left" ] && [ "$(names "$HMNT/team/u")" = "Fo|Fo.zip.filekey|x.bin.filekey|" ] && [ "$(names "$HMNT/team")" = "Fo|u|x.bin|" ] && clean "$HMNT/team" "$HMNT/team/u"' \
+    "...and what a force-quit unlock leaves in it, the next launch's sweep removes ($n)"
+  rm -rf "$HMNT/team" "$HMNT/.TemporaryItems"
   # HFS+ keeps a status-change time to the second, so a file changed again in the same second as its last change keeps
   # its times. Here a file whose status-change time is this second (its modification time set by hand, to a date past or
   # ahead) is written again while it's read, the same size, with that date put back: before reading it, the lock waits
@@ -1602,6 +1640,88 @@ PY
 else
   fail "couldn't create or attach a FAT disk image (hdiutil)"
 fi
+
+echo "== a WebDAV share, a network disk with no rename that refuses to replace, and no hard links"
+# macOS's own web server serves a folder over WebDAV, and the Mac mounts it. Such a share gives a file just made another
+# creation time once it's closed, needn't say how much room it has, has no place at its top for macOS's temp folders, and
+# numbers its folders anew each time it's connected. What's left there is looked for on the server's side.
+D="$W/dav" && mkdir -p "$D/root" "$W/dmnt"
+port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+{
+  printf '%s\n' "ServerRoot \"$D\"" "ServerName localhost" "Listen 127.0.0.1:$port" "DefaultRuntimeDir \"$D\"" "PidFile \"$D/pid\"" "ErrorLog \"$D/log\""
+  for m in mpm_prefork unixd authz_core dav dav_fs; do echo "LoadModule ${m}_module /usr/libexec/apache2/mod_$m.so"; done
+  printf '%s\n' "DavLockDB \"$D/locks\"" "DocumentRoot \"$D/root\"" "<Directory \"$D/root\">" "Dav On" "</Directory>"
+} > "$D/conf"
+# Told to stop, httpd passes that on to its whole process group, which would be this script's: it gets a session of its own.
+python3 -I -c 'import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' /usr/sbin/httpd -f "$D/conf" -DFOREGROUND > "$D/out" 2>&1 &
+DPID=$!
+for _ in $(seq 1 100); do curl -s --noproxy '*' -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.05; done
+share_up() { mount_webdav -S -o nobrowse "http://127.0.0.1:$port/" "$W/dmnt" 2>> "$D/out" && DMNT="$W/dmnt"; }
+share_down() { for _ in $(seq 1 20); do umount "$W/dmnt" 2>> "$D/out" && DMNT="" && return; sleep 0.25; done; return 1; }
+# there <dir>: the names in it on the server, without the "._" files that hold xattrs and the server's own .DAV
+there() { names "$1" | tr '|' '\n' | bare | grep -vx '\.DAV' | tr '\n' '|'; }
+if share_up; then
+  S="$DMNT/work"; R="$D/root/work" # the share as the Mac sees it, and as the server does
+  mkdir -p "$S/f" "$S/fu" "$S/T/Tree/sub" "$S/tu" "$S/q"
+  head -c 300000 /dev/urandom > "$S/f/x.bin"
+  f1=$("$FK" lock "$ALICE" "$S/f/x.bin" 2>&1); f2=$("$FK" lock "$ALICE" "$S/f/x.bin" 2>&1)
+  check '[ "$(there "$R/f")" = "x (2).bin.filekey|x.bin|x.bin.filekey|" ] && hasheq "$(jget "$(TS open "$ALICE" "$R/f/x.bin.filekey")" sha256)" "$(TS sha "$R/f/x.bin")" && hasheq "$(jget "$(TS open "$ALICE" "$R/f/x (2).bin.filekey")" sha256)" "$(TS sha "$R/f/x.bin")" && clean "$R/f"' \
+    "on a WebDAV share a file locks, and again beside the first ('x (2).bin.filekey'), both whole, nothing else left on the server"
+  mv "$f1" "$S/fu/"
+  o1=$("$FK" unlock "$ALICE" "$S/fu/x.bin.filekey" 2>&1); o2=$(FK_PROBE=1 "$FK" unlock "$ALICE" "$S/fu/x.bin.filekey" 2> "$W/probe-dav.txt")
+  check '[ "$(jget "$o1" output)" = "$S/fu/x.bin" ] && [ "$(jget "$o2" output)" = "$S/fu/x (2).bin" ] && cmp -s "$R/fu/x.bin" "$R/f/x.bin" && cmp -s "$R/fu/x (2).bin" "$R/f/x.bin" && [ "$(jget "$o1" quarantined)" = True ] && [ -n "$(xattr -p com.apple.quarantine "$S/fu/x.bin" 2> /dev/null)" ] && allmatch "$W/probe-dav.txt" "^probe publish quarantine=yes new-visible=0$" && [ "$(there "$R/fu")" = "x (2).bin|x.bin|x.bin.filekey|" ] && clean "$R/fu"' \
+    "...and unlocks there, twice, marked as downloaded, with nothing in sight before the file itself"
+  printf a > "$S/T/Tree/a.txt" && printf b > "$S/T/Tree/sub/b.txt" && head -c 3000000 /dev/urandom > "$S/T/Tree/sub/big.bin"
+  f=$("$FK" lock "$ALICE" "$S/T/Tree" 2>&1) && mv "$f" "$S/tu/"
+  o1=$("$FK" unlock "$ALICE" "$S/tu/Tree.zip.filekey" 2>&1); o2=$("$FK" unlock "$ALICE" "$S/tu/Tree.zip.filekey" 2>&1)
+  room=$(df -k "$S" | awk 'NR == 2 { print $4 }')
+  check '[ "$(jget "$o1" folder)" = True ] && [ "$(jget "$o1" output)" = "$S/tu/Tree" ] && [ "$(jget "$o2" output)" = "$S/tu/Tree (2)" ] && [ "$(tree "$S/tu/Tree" | bare)" = "$(tree "$S/T/Tree" | bare)" ] && [ "$(tree "$S/tu/Tree (2)" | bare)" = "$(tree "$S/T/Tree" | bare)" ] && [ "$(unmarked "$S/tu/Tree")" = 0 ] && [ "$(there "$R/tu")" = "Tree|Tree (2)|Tree.zip.filekey|" ] && clean "$R/tu"' \
+    "a folder locks there, and unlocks to the folder, marked as downloaded, and again as 'Tree (2)', whatever room the share says it has ($room KB)"
+  # A server that keeps to access rules of its own and refuses to change permissions (FK_REFUSE_MODES plays it).
+  mkdir -p "$S/ru" && head -c 300000 /dev/urandom > "$S/f/z.bin"
+  f1=$(FK_REFUSE_MODES=1 "$FK" lock "$ALICE" "$S/f/z.bin" 2>&1); f2=$(FK_REFUSE_MODES=1 "$FK" lock "$ALICE" "$S/T/Tree" 2>&1)
+  mv "$f1" "$f2" "$S/ru/"
+  o1=$(FK_REFUSE_MODES=1 "$FK" unlock "$ALICE" "$S/ru/z.bin.filekey" 2>&1); o2=$(FK_REFUSE_MODES=1 "$FK" unlock "$ALICE" "$S/ru/Tree.zip.filekey" 2>&1)
+  check '[ "$(jget "$o1" output)" = "$S/ru/z.bin" ] && cmp -s "$R/ru/z.bin" "$R/f/z.bin" && [ "$(jget "$o2" output)" = "$S/ru/Tree" ] && [ "$(tree "$S/ru/Tree" | bare)" = "$(tree "$S/T/Tree" | bare)" ] && [ "$(there "$R/ru")" = "Tree|Tree.zip.filekey|z.bin|z.bin.filekey|" ] && clean "$R/ru"' \
+    "...and where the share refuses to change permissions, a file and a folder lock and unlock all the same"
+  # A force quit in the middle of an unlock, then the share disconnected and connected again before the next launch.
+  head -c 4000000 /dev/urandom > "$S/f/y.bin" && f=$("$FK" lock "$ALICE" "$S/f/y.bin" 2>&1) && mv "$f" "$S/q/"
+  FK_SLOW_MS=50 FK_PROGRESS=1 "$FK" unlock "$ALICE" "$S/q/y.bin.filekey" > /dev/null 2> "$W/dav.txt" &
+  pid=$!
+  for _ in $(seq 1 200); do grep -q "^progress working [1-9]" "$W/dav.txt" 2> /dev/null && break; sleep 0.05; done
+  entry=$(ls "$FK_SCRATCH_LEDGER" | head -1)
+  left=""; if [ -n "$entry" ]; then left=$(tail -n +2 "$FK_SCRATCH_LEDGER/$entry"); fi
+  kill -9 "$pid"; wait "$pid" 2> /dev/null
+  partial=$([ -s "$left/pending" ] && echo yes); seen=$(there "$R/q")
+  share_down && share_up; again=$?
+  n=$("$FK" sweep)
+  check '[[ "$left" == "$S/q/.filekey-scratch-"* ]] && [ "$partial" = yes ] && [ "$seen" = "${left##*/}|y.bin.filekey|" ] && [ $again = 0 ]' \
+    "a force-quit unlock there leaves part of the file in a hidden temp folder of FileKey's own, recorded in the ledger"
+  check '[ "$n" = "removed=1" ] && [ "$(there "$R/q")" = "y.bin.filekey|" ] && clean "$R/q"' \
+    "...which the next launch's sweep removes, also once the share was disconnected and connected again ($n)"
+  # Such a folder replaced on the server by a link to one of someone's own, which the Mac takes for an ordinary folder.
+  left=$("$FK" scratch-leave "$S/q"); swapped="$R/q/${left##*/}"; share_down
+  mkdir -p "$D/root/theirs/sub" && printf keep > "$D/root/theirs/a.txt" && printf keep > "$D/root/theirs/sub/b.txt"
+  rm -rf "$swapped" && ln -s "$D/root/theirs" "$swapped"; share_up
+  seen=$(ls "$left" | tr '\n' '|'); n=$("$FK" sweep)
+  check '[ "$seen" = "a.txt|sub|" ] && [ "$n" = "removed=0 refused=1" ] && [ "$(cat "$D/root/theirs/a.txt" "$D/root/theirs/sub/b.txt")" = keepkeep ]' \
+    "...while a link made on the server in such a folder's place, which looks like an ordinary folder from the Mac, costs nothing where it leads ($n)"
+  rm -f "$swapped"
+  share_down
+else
+  fail "couldn't serve or mount a WebDAV share (httpd, mount_webdav)"
+fi
+kill "$DPID" 2> /dev/null; wait "$DPID" 2> /dev/null; DPID=""
+
+echo "== a folder's listing, read no further than its names"
+# Guard Malloc puts each piece of memory right before some that can't be read, so reading past what a listing gave ends in
+# a crash. Here for the folder being locked, and for the temp folder a stopped unlock takes away again.
+mkdir -p "$W/gm/Many" "$W/gm/u" && for i in $(seq 1 60); do echo "$i" > "$W/gm/Many/file-$i.txt"; done
+f=$(DYLD_INSERT_LIBRARIES=/usr/lib/libgmalloc.dylib "$FK" lock "$ALICE" "$W/gm/Many" 2> "$W/gm/lock.txt"); rc=$?
+mv "$f" "$W/gm/u/" 2> /dev/null
+err=$(DYLD_INSERT_LIBRARIES=/usr/lib/libgmalloc.dylib FK_CANCEL_AT=publish "$FK" unlock "$ALICE" "$W/gm/u/Many.zip.filekey" 2>&1)
+check '[ $rc = 0 ] && grep -q GuardMalloc "$W/gm/lock.txt" && [ "$f" = "$W/gm/Many.zip.filekey" ] && grep -q GuardMalloc <<< "$err" && [ "$(swcode <<< "$err")" = cancelled ] && [ "$(names "$W/gm/u")" = "Many.zip.filekey|" ] && clean "$W/gm" "$W/gm/u"' \
+  "listing a folder of 60 files reads no further than its names, to lock it and to take a temp folder away (under Guard Malloc)"
 
 echo "== classification (same routing as the web drop zone)"
 mkdir -p "$W/cls"

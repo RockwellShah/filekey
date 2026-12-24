@@ -66,7 +66,7 @@ extension FileOps {
     /// Read a marked file's contents into memory and check them, before anything is written: at most 4 KiB,
     /// authenticated to the end; UTF-8 with LF line endings and no carriage return anywhere; the extra a strict fkeyrec1
     /// code (version 1) for this file's own site; and exactly one line of the contents that code's 24 words. Anything
-    /// else: recovery_damaged. A stop still stops it.
+    /// else: recovery_damaged. A stop still stops it, and a disk that can't read it says so (read_failed).
     static func readRecoveryFile(_ src: ByteSource, _ opened: OpenedFile, namespaces: [Namespace], cancel: CancelFlag?) throws -> RecoveryFileContents {
         guard let value = opened.metadata.extras.first(where: { $0.key.utf8.elementsEqual(recoveryCodeKey.utf8) })?.value,
               opened.metadata.originalSize <= UInt64(recoveryFileLimit),
@@ -90,7 +90,7 @@ extension FileOps {
                 guard text.count + chunk.count <= recoveryFileLimit else { throw recoveryDamaged }
                 text.append(chunk)
             })
-        } catch let e as FileKeyError where e.code == "cancelled" {
+        } catch let e as FileKeyError where e.code == "cancelled" || e.code == "read_failed" {
             throw e
         } catch {
             throw recoveryDamaged
@@ -138,7 +138,8 @@ extension FileOps {
         }
 
         /// Read the file back from disk and open it with `identity` (the backup key's fresh answer): it must be a
-        /// recovery file whose code restores `main`. Throws recovery_check otherwise (another key, a damaged write).
+        /// recovery file whose code restores `main`. Throws recovery_check otherwise (another key, a damaged write), or
+        /// read_failed when the disk can't read it back, which says nothing about the key.
         public func check(with identity: Identity, holds main: Identity, namespaces: [Namespace]) throws {
             let src = try FileSource(fd: staged.fd)
             let contents: RecoveryFileContents
@@ -146,6 +147,8 @@ extension FileOps {
                 let opened = try openHead(source: src, namespaces: namespaces, resolveIdentity: { _ in identity })
                 guard FileOps.isRecoveryFile(opened) else { throw FileOps.recoveryDamaged }
                 contents = try FileOps.readRecoveryFile(src, opened, namespaces: namespaces, cancel: nil)
+            } catch let e as FileKeyError where e.code == "read_failed" {
+                throw e
             } catch {
                 throw FileKeyError("recovery_check", "the backup key's answer doesn't open the file just written (\((error as? FileKeyError)?.code ?? "other"))")
             }

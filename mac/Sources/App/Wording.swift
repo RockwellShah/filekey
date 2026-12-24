@@ -57,9 +57,10 @@ enum Wording {
     }
 
     /// One request's row: the file (and which of its files it is), what's being done to it, and how far that
-    /// has got.
-    static func progressRow(_ s: WorkProgress.Snapshot, mode: Mode) -> ProgressWindow.Row {
-        let file = "“\(s.name)”" + (s.count > 1 ? " (\(s.index) of \(s.count))" : "")
+    /// has got. `named` is false once the screen has locked: then it says all that without the file's name.
+    static func progressRow(_ s: WorkProgress.Snapshot, mode: Mode, named: Bool = true) -> ProgressWindow.Row {
+        let unnamed = s.stage == .zipping || s.stage == .unpacking ? "a folder" : "a file"
+        let file = (named ? "“\(s.name)”" : unnamed) + (s.count > 1 ? " (\(s.index) of \(s.count))" : "")
         let verb = mode == .lock ? "Encrypting" : "Decrypting"
         let size = { (n: UInt64) in ByteCountFormatter.string(fromByteCount: Int64(clamping: n), countStyle: .file) }
         switch s.stage {
@@ -140,6 +141,15 @@ enum Wording {
     /// setup window), otherwise the lock. Its Accessibility label says which, and whether work is under way.
     static func statusIcon(waiting: Bool, busy: Bool) -> (symbol: String, label: String) {
         waiting ? ("touchid", "FileKey, waiting for your passkey") : ("lock.fill", busy ? "FileKey, working" : "FileKey")
+    }
+
+    /// What a stop says of something that isn't a job ("creating a passkey", say), which `stopLine` doesn't count.
+    static func stoppedLine(_ reason: AppController.StopReason, _ what: String) -> String {
+        switch reason {
+        case .sleep: "The Mac went to sleep, so \(what) stopped."
+        case .screen: "The screen locked, so \(what) stopped."
+        case .stop, .quit, .test: "\(what.prefix(1).uppercased())\(what.dropFirst()) stopped."
+        }
     }
 
     /// What a stop stopped, as its line in the Logs window (and, for sleep and a screen lock, the report): "The

@@ -171,6 +171,31 @@ private func recoveryDamagedTests() {
         expect("BK-11", "a recovery file cut short is refused, and nothing is written", false)
     }
     // The extra in a file someone else could have made (suite 0x01) isn't looked at; that's checked in interop.
+
+    // A disk that stops answering partway says nothing about the file.
+    if let bytes = try? FileOps.recoveryFileBytes(main: main, backup: backup) {
+        let source = FailingSource(data: bytes)
+        let code = errorCode {
+            let opened = try openHead(source: source, namespaces: [site], resolveIdentity: { _ in backup })
+            source.fails = true
+            _ = try FileOps.readRecoveryFile(source, opened, namespaces: [site], cancel: nil)
+        }
+        expect("BK-11", "a recovery file its disk can't read isn't called damaged", code == "read_failed")
+    } else {
+        expect("BK-11", "a recovery file its disk can't read isn't called damaged", false)
+    }
+}
+
+/// A file whose disk stops answering once `fails` is set.
+private final class FailingSource: ByteSource {
+    let data: Data
+    var fails = false
+    init(data: Data) { self.data = data }
+    var size: UInt64 { UInt64(data.count) }
+    func read(at offset: UInt64, count: Int) throws -> Data {
+        if fails { throw FileKeyError("read_failed", "can't read it: Input/output error") }
+        return try DataSource(data).read(at: offset, count: count)
+    }
 }
 
 // MARK: Where one is saved
@@ -209,6 +234,18 @@ private func recoveryStagingTests() {
         expect("BK-06 BK-09", "...and decrypting it gives the main passkey's code", c.identity.staticPk == main.staticPk)
     } else {
         expect("BK-06 BK-09", "...and decrypting it gives the main passkey's code", false)
+    }
+    let unreadable = scratchFolder("recovery-unreadable")
+    if let f = try? FileOps.recoveryFolder(unreadable), let s = try? FileOps.stageRecoveryFile(in: f, main: main, backup: backup) {
+        // Open only to write from here on, so reading it back fails, as on a disk that stops answering.
+        let other = open(unreadable.appendingPathComponent("other").path, O_WRONLY | O_CREAT, 0o600)
+        ftruncate(other, 1000)
+        dup2(other, s.staged.fd)
+        close(other)
+        expect("BK-07", "...while a disk that can't read it back says so: that's not the key's doing",
+               errorCode { try s.check(with: backup, holds: main, namespaces: [site]) } == "read_failed")
+    } else {
+        expect("BK-07", "...while a disk that can't read it back says so: that's not the key's doing", false)
     }
     let firstBytes = published.flatMap { try? Data(contentsOf: $0) }
     if let again = try? FileOps.stageRecoveryFile(in: folder, main: main, backup: backup) {

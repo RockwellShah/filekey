@@ -156,7 +156,7 @@ As someone who has a file with a very long name, I can still lock it so that the
 ### LK-14 The name stored inside
 As someone who locks a file and later unlocks it somewhere else, I can count on the name inside being one other systems read the same way so that it comes back with the name I gave it.
 - Accept: The name is stored composed (NFC), as browsers send names.
-- Accept: Control characters, "/" and "\" are stored as "_", spaces at the ends are trimmed, and a name of nothing, "." or ".." is stored as "file".
+- Accept: Control characters, "/" and "\" are stored as "_", spaces at the ends are trimmed (one with an accent on it too), and a name of nothing, "." or ".." is stored as "file".
 - Accept: The .filekey's own name is made from that stored name.
 - Tests: interop: "names are stored composed (NFC), like browsers send them" | unit
 - Gaps: The replacing and trimming are checked only in Tests/Unit (G-03), and no lock checks that the .filekey's own name follows them. Test idea: fkcli lock "a<tab>b.txt " and check both names.
@@ -167,6 +167,7 @@ As someone who locks a private file or folder, I can count on the locked copy be
 - Accept: Execute, setuid, setgid and sticky bits are never kept (0755 gives 0644).
 - Accept: A folder's .filekey takes the folder's read and write bits (a 0700 folder gives 0600).
 - Accept: The .filekey doesn't take on access rules (ACLs) that its folder passes to new items.
+- Accept: A disk of the Mac's own that won't take the permissions fails the lock ("can't set permissions: ..."). On a network disk the server may refuse and keep to rules of its own (LK-41).
 - Tests: interop: "a private (0600) file locks to a private .filekey" | unit
 - Gaps: 0644 is checked only in Tests/Unit (G-11); the dropped execute and special bits, a folder's .filekey mode and inherited ACLs on a locked copy aren't tested (ACLs only for unlocks). Test idea: lock a 4755 file and a 0700 folder in a folder with an inherited ACL, expecting 0644 and 0600 and no ACL entries.
 
@@ -178,7 +179,7 @@ As someone who has a folder to keep private, I can lock it in one go so that I g
 - Accept: The folder locks to "Name.zip.filekey" beside it, as filekey.app names bundles, and no temp folders are left.
 - Accept: The locked file is marked as a folder's (the extra app.filekey.bundle = folder), so FileKey for Mac unlocks it to the folder; filekey.app gives the zip.
 - Accept: The zip holds the folder under its own name, with no __MACOSX entries, every file byte for byte.
-- Tests: interop: "folder locks to 'My Folder.zip.filekey' (web bundle naming), no temp folders left" | interop: "a folder's lock marks it as a folder (the extra app.filekey.bundle = folder), which TS reads like any extra" | interop: "TS opens it to a zip with My Folder/a.txt, sub/b.bin, empty/ (no __MACOSX)" | interop: "...and every file in it matches the original byte for byte" | services: "a folder shows that it's being looked through (a moving bar), then how much of it is zipped (Zero KB of 100 KB), then how far its lock has got (" | checklist: 6 | unit
+- Tests: interop: "folder locks to 'My Folder.zip.filekey' (web bundle naming), no temp folders left" | interop: "a folder's lock marks it as a folder (the extra app.filekey.bundle = folder), which TS reads like any extra" | interop: "TS opens it to a zip with My Folder/a.txt, sub/b.bin, empty/ (no __MACOSX)" | interop: "...and every file in it matches the original byte for byte" | interop: "listing a folder of 60 files reads no further than its names, to lock it and to take a temp folder away (under Guard Malloc)" | services: "a folder shows that it's being looked through (a moving bar), then how much of it is zipped (Zero KB of 100 KB), then how far its lock has got (" | checklist: 6 | unit
 - Gaps: none
 
 ### LK-17 What goes into a folder's zip
@@ -262,7 +263,7 @@ As someone who selects a link that sits in the folder it leads to (or in a folde
 - Accept: The folder locks, and the .filekey lands in it.
 - Accept: FileKey's own work there doesn't count as the folder changing.
 - Tests: interop: "a link to the folder it's in (or to the one above that) locks that folder, the locked file landing in it"
-- Gaps: none
+- Gaps: On a network disk that keeps links, FileKey's own temp folder there counts as the folder changing, so the lock is refused.
 
 ### LK-27 A link or alias to a file
 As someone who selects a link to a file, I can lock the file it leads to so that the locked copy holds that file's contents.
@@ -292,6 +293,7 @@ As someone who renames or moves the folder a file is in while it's being locked,
 ### LK-30 A folder that changes while it's zipped
 As someone who locks a folder that's still changing, I can have the lock refused so that the locked folder is never a mix of before and after.
 - Accept: Anything inside added, removed, renamed, resized, re-dated, saved over or given other permissions between FileKey's first look and the end of zipping, or the folder itself replaced, refuses the lock: "<folder> changed while it was being encrypted. Try again once it's finished changing".
+- Accept: The size a disk gives for a folder itself doesn't count, only what's in it: NTFS-3G gives another one on the next look, with nothing changed.
 - Accept: A file inside written over in place, the same size with its times put back, is caught, both while it's read and once it's read while the rest is zipped.
 - Accept: A file inside written over in place before FileKey reaches it (while earlier ones are zipped), the same size with its times put back, isn't caught: it's zipped as it is when read (README known gap).
 - Accept: Nothing is saved.
@@ -343,16 +345,18 @@ As someone who locks on a disk that clones files (APFS), I can count on nothing 
 As someone who locks anything, I can count on FileKey's temp folders being private so that nobody else can read what's in them.
 - Accept: Every temp folder is 0700, with any access rules (ACL entries) it inherits removed.
 - Accept: If those can't be removed, the work fails: "can't make a private folder because it inherited access rules that couldn't be removed".
+- Accept: On a network disk whose server refuses either, macOS's temp folder at the top of the disk isn't used: the work goes on in a hidden one of FileKey's own (.filekey-scratch-...) next to where the result goes, which is then as open as the server makes the result.
 - Accept: A temp folder is removed once the work is done, and its ledger entry with it.
-- Tests: selftest: "a temp folder made where access rules are inherited drops them (0700, no ACL entries)" | selftest: "...and once removed, its ledger entry goes too"
-- Gaps: Access rules that can't be removed aren't tested. Test idea: a stand-in that makes removing them fail, expecting write_failed and nothing left.
+- Tests: selftest: "a temp folder made where access rules are inherited drops them (0700, no ACL entries)" | selftest: "...and once removed, its ledger entry goes too" | unit
+- Gaps: A server that refuses is played by a test switch; no real one is tried.
 
 ### LK-37 Temp folders are recorded first
 As someone who might have FileKey crash mid-lock, I can count on every temp folder being recorded before anything goes in it so that a crash never leaves one that nobody will clean up.
 - Accept: Each temp folder is recorded in the ledger (~/Library/Application Support/app.filekey.mac/Scratch) before anything is written in it.
 - Accept: One that can't be recorded isn't used: the lock is refused ("FileKey can't write to its Application Support folder. ..."), and nothing is written or left.
+- Accept: If the ledger's own folder was cleared away while FileKey runs (it's empty most of the time), it's made again and the lock goes on.
 - Accept: If that folder can't be made at launch, the Logs window says "FileKey can't write to its folder in Application Support, so it can't encrypt or decrypt files."
-- Tests: interop: "a temp folder that can't be recorded in the ledger isn't used: refused, nothing written, no temp folder left" | selftest: "a temp folder that can't be recorded in the ledger is removed and the work refused"
+- Tests: interop: "a temp folder that can't be recorded in the ledger isn't used: refused, nothing written, no temp folder left" | selftest: "a temp folder that can't be recorded in the ledger is removed and the work refused" | selftest: "a ledger folder that was cleared away since FileKey opened is made again, and the work goes on, recorded"
 - Gaps: The launch line and the refusal's words aren't read. Test idea: start the test build with an unwritable ledger folder and read the Logs window.
 
 ### LK-38 A drop folder
@@ -380,16 +384,20 @@ As someone who locks something in a folder I can't write to, I can get a clear r
 ### LK-41 A disk that doesn't clone files
 As someone who locks on a disk that doesn't clone files (HFS+, exFAT, FAT, a network disk), I can still get a locked copy that appears whole so that nothing partial shows there.
 - Accept: The locked copy is written as a private (0600) file in a private folder in macOS's temp folder for that disk, then renamed into place.
+- Accept: Where macOS doesn't keep its temp folders at the top of the disk (a WebDAV share, say), the private folder is FileKey's own, hidden next to where the locked copy goes (.filekey-scratch-...), never one in plain sight.
 - Accept: When that temp folder can't be on the same disk, it's on the boot disk, and the locked copy is copied 1 MiB at a time into a hidden private folder (.filekey-scratch-...) next to where it goes, then renamed; nothing shows before that rename.
 - Accept: No temp folder is left on either disk.
-- Tests: interop: "staged on the boot disk, published on another: lands whole, no temp folder left on either" | interop: "...copied into a hidden folder there first, chunk by chunk, and nothing visible until the final rename"
-- Gaps: That nothing shows during an ordinary lock on such a disk (temp folder on the same disk) isn't checked. Test idea: an FK_PROBE run of a lock on the HFS+ image.
+- Accept: On a network disk, a folder's lock isn't refused as changed because the server settles the time of its zip's last write seconds later, while FileKey reads the zip back: there FileKey goes by its own zip's size alone.
+- Accept: On a network disk whose server refuses to change permissions (a NAS or a Windows share can be set up so), files and folders still lock and unlock: the server's own rules say who can open them.
+- Tests: interop: "staged on the boot disk, published on another: lands whole, no temp folder left on either" | interop: "...copied into a hidden folder there first, chunk by chunk, and nothing visible until the final rename" | interop: "where macOS can't keep a temp folder at the top of the disk, a file and a folder lock and unlock with nothing in sight but the result: FileKey works in a hidden folder of its own there" | interop: "on a WebDAV share a file locks, and again beside the first ('x (2).bin.filekey'), both whole, nothing else left on the server" | interop: "...and where the share refuses to change permissions, a file and a folder lock and unlock all the same" | unit
+- Gaps: That nothing shows during an ordinary lock on such a disk (temp folder on the same disk) isn't checked. Test idea: an FK_PROBE run of a lock on the HFS+ image. The only network disk tried is a WebDAV share (see UL-56), which doesn't move the zip's time: the unit test does, on the Mac's own disk, as a server would.
 
-### LK-42 exFAT and FAT: taking the name first
-As someone who locks on an exFAT or FAT disk, which can't rename without replacing, I can count on FileKey still never replacing a file so that one already there is safe.
+### LK-42 exFAT, FAT and network shares: taking the name first
+As someone who locks on an exFAT or FAT disk or a network share, which can't rename without replacing, I can count on FileKey still never replacing a file so that one already there is safe.
 - Accept: FileKey first takes the name with an empty file of its own (made only if the name is free), checks it's still its own, then renames the locked copy over it.
+- Accept: On a network share, which may give a file just made another creation time once it's closed, FileKey goes by the empty file still being there and still empty.
 - Accept: A second lock lands beside the first as "x (2).bin.filekey", and no placeholder is left.
-- Tests: interop: "a file locks there, and again beside the first ('x (2).bin.filekey'), both whole, no placeholder left" | interop: "...and locking FileKey while its placeholder is being made stops a file's unlock, a folder's, and a lock: the placeholder goes, nothing is left"
+- Tests: interop: "a file locks there, and again beside the first ('x (2).bin.filekey'), both whole, no placeholder left" | interop: "...and locking FileKey while its placeholder is being made stops a file's unlock, a folder's, and a lock: the placeholder goes, nothing is left" | interop: "on a WebDAV share a file locks, and again beside the first ('x (2).bin.filekey'), both whole, nothing else left on the server"
 - Gaps: Another program can still get in between the check and the rename (README known gap). The cases where another program writes into the placeholder or swaps it are tried only for unlocks ("a placeholder that another program then "), and FAT isn't tried. Test idea: run the FK_PLACEHOLDER cases for a lock.
 
 ### LK-43 A full disk
@@ -409,7 +417,7 @@ As someone who locks the same file twice at the same moment, I can get two whole
 ## Locking: Stopping a lock
 
 ### LK-45 Stop a lock partway
-As someone who stops a lock (Stop, sleep, a screen lock or Quit), I can count on it stopping soon and leaving nothing so that a stop means nothing was saved.
+As someone who stops a lock (Stop, sleep or Quit), I can count on it stopping soon and leaving nothing so that a stop means nothing was saved.
 - Accept: A stop while a file is encrypted takes effect at the next 64 KiB chunk.
 - Accept: A stop after the last chunk, before the locked copy is renamed into place, still stops it.
 - Accept: Nothing is left beside the file, and the key is freed.
@@ -421,8 +429,8 @@ As someone who stops a lock (Stop, sleep, a screen lock or Quit), I can count on
 As someone who stops a lock just as the locked copy is renamed into place, I can see that it finished anyway so that I'm not surprised to find it.
 - Accept: The locked copy stays, whole, and the next item in the request never starts.
 - Accept: The progress window says "Encrypted <name> anyway, since it was almost done."; the Logs line adds "(finished anyway, since it was almost done)".
-- Accept: After a screen lock, it says so without the file's name: "Encrypted a file anyway, since it was almost done when the screen locked."
-- Tests: services: "a Stop just after a file is renamed into place: it stays, whole, the next file never starts, and the progress window says it finished anyway" | services: "...and a screen lock then: the same, said without the file's name (in the report, after the note about what the lock stopped, and in the Logs window)"
+- Accept: Once the screen has locked, it says so without the file's name: "Encrypted a file anyway, since it was almost done."
+- Tests: services: "a Stop just after a file is renamed into place: it stays, whole, the next file never starts, and the progress window says it finished anyway" | services: "...and once the screen has locked: the same, said without the file's name in the progress window and the Logs window"
 - Gaps: none
 
 ### LK-47 Stop while a folder is listed or zipped
@@ -442,11 +450,11 @@ As someone who stops a request while FileKey is still checking its items, I can 
 - Gaps: The 256-item step while a folder is looked through before the sheet isn't tested (the listing stop is tried only during the lock). Test idea: Stop during a slowed check of a big folder.
 
 ### LK-49 A screen lock or sleep during a lock
-As someone who locks the screen, or lets the Mac sleep, during a lock, I can count on the lock stopping and the window saying why so that nothing goes on with my files while I'm away.
-- Accept: The lock stops: no output, nothing left beside the file, and the key is freed.
-- Accept: The progress window says "The screen locked, so FileKey stopped 1 job in progress." (or "The Mac went to sleep, so FileKey stopped ..."), with OK.
-- Accept: A screen lock clears the Logs window down to that note, keeping one about what sleep stopped just before.
-- Tests: services: "a screen lock during a lock stops it (no output, nothing left beside the file, key freed) and clears the Logs window down to the note about what it stopped, which the progress window shows with OK" | services: "sleep and then a screen lock (a lid closed mid-job): the lock clears the logs but keeps the note about what sleep stopped" | checklist: 12
+As someone who leaves a big lock running, I can count on it going on when the screen locks, and on being told when sleep stopped it, so that it's done when I'm back, or I know to start it again.
+- Accept: A screen lock leaves the lock going: the locked copy appears, whole, and the key is freed once it's done.
+- Accept: From the screen lock on, nothing names the file: its row says "Encrypting a file: 1.2 GB of 4 GB", and the Logs window, cleared, "Encrypted a file (12.3s)" once it's done.
+- Accept: Sleep stops the lock: no output, nothing left beside the file, and the key is freed. The progress window says "The Mac went to sleep, so FileKey stopped 1 job in progress.", with OK, and a screen lock just after keeps that note.
+- Tests: services: "a screen lock during a lock leaves it going: the locked copy appears, whole, and the key is freed" | services: "...and names nothing from then on: its row says only that a file is being encrypted, and the Logs window, cleared, that one was" | services: "sleep and then a screen lock (a lid closed mid-job): the lock clears the logs but keeps the note about what sleep stopped" | checklist: 12 | unit
 - Gaps: The suite uses the test build's stand-ins for the system's sleep and screen-lock notices; a real screen lock is checklist 12 only. Test idea: none beyond check 12.
 
 ### LK-50 "Stopping…" while stopped work finishes
@@ -489,9 +497,10 @@ As someone who has FileKey crash during a lock on a disk that doesn't clone file
 As someone who had FileKey crash, I can count on the next launch removing only FileKey's own leftovers so that nothing of mine is ever deleted.
 - Accept: The next launch removes each recorded temp folder, off the main thread, and the Logs window says how many.
 - Accept: It removes only the very folder recorded (the same disk and inode), not another made at that path since, and only paths named the way FileKey names its temp folders; a broken ledger entry is refused.
+- Accept: Anything else in the folder FileKey keeps those entries in (another file, even one that reads like an entry, a folder, a link) stays as it is.
 - Accept: A recorded folder that was moved is found and removed where it went (APFS and Mac OS Extended), and another folder put at its old path is left alone.
 - Accept: A link inside is removed without being followed; what it leads to is left as it was.
-- Tests: interop: "the next launch's sweep removes it (and nothing was published)" | services: "the next launch removes it (in the background), and nothing was published" | selftest: "the sweep removes only the very folder that was recorded (same inode), not another one made at that path since" | selftest: "the sweep only touches paths named the way FileKey names its scratch folders" | selftest: "ledger entries name the folder's disk, or don't ("-", or entries from before), and a broken one is refused" | selftest: "a temp folder moved away while in use is removed where it went, and another folder put at its path is left alone" | interop: "...and when the folder it was unpacked in was moved before the force-quit, the sweep finds the hidden temp folder where it went (" | interop: "a link in a temp folder is removed with it, and the folder it leads to is left as it was" | interop: "...and when a copy of that folder has been put back where it was, the sweep still finds the moved temp folder and removes it, and leaves the copy alone ("
+- Tests: interop: "the next launch's sweep removes it (and nothing was published)" | services: "the next launch removes it (in the background), and nothing was published" | selftest: "the sweep removes only the very folder that was recorded (same inode), not another one made at that path since" | selftest: "the sweep only touches paths named the way FileKey names its scratch folders" | selftest: "ledger entries name the folder's disk, or don't ("-", or entries from before), and a broken one is refused" | selftest: "a temp folder moved away while in use is removed where it went, and another folder put at its path is left alone" | interop: "...and when the folder it was unpacked in was moved before the force-quit, the sweep finds the hidden temp folder where it went (" | interop: "a link in a temp folder is removed with it, and the folder it leads to is left as it was" | interop: "...and when a copy of that folder has been put back where it was, the sweep still finds the moved temp folder and removes it, and leaves the copy alone (" | unit
 - Gaps: none
 
 ### LK-56 The sweep leaves alone what a running FileKey uses
@@ -506,9 +515,9 @@ As someone who starts another copy of FileKey while a lock is running, I can cou
 As someone who has a temp folder left by a crash on a disk that's now unplugged (or one that can't be emptied yet), I can count on FileKey trying again at each launch so that it's removed once it can be.
 - Accept: A folder the sweep can't empty yet stays in the ledger, and a later sweep removes it.
 - Accept: A folder on a disk that isn't connected stays in the ledger with no time limit, the folder that disk was mounted on isn't taken for it, and it's removed once the disk is back, even as another device.
-- Accept: An entry whose disk is there but whose folder isn't is dropped.
+- Accept: An entry whose disk is there but whose folder isn't is dropped. One that can't be read yet stays.
 - Accept: The Logs window says "Couldn't remove 1 leftover temporary folder. A disk may be disconnected. FileKey will try again next time it opens."
-- Tests: interop: "a temp folder the sweep can't empty yet stays in the ledger (" | interop: "a temp folder a crash left on another disk is kept track of while that disk is away (the folder it was mounted on isn't taken for it), and removed once it's back as another device (" | interop: "...and one made after the folder it went in was moved, then force-quit, still names its disk: removed once that disk is back as another device (" | selftest: "the sweep keeps an entry whose folder's disk isn't the one there now, folder untouched, and removes the folder once its disk is back, as another device" | selftest: "...an entry whose folder's disk is there and the folder isn't (nor some of its path) is dropped, and one whose disk isn't connected is kept"
+- Tests: interop: "a temp folder the sweep can't empty yet stays in the ledger (" | interop: "a temp folder a crash left on another disk is kept track of while that disk is away (the folder it was mounted on isn't taken for it), and removed once it's back as another device (" | interop: "...and one made after the folder it went in was moved, then force-quit, still names its disk: removed once that disk is back as another device (" | selftest: "the sweep keeps an entry whose folder's disk isn't the one there now, folder untouched, and removes the folder once its disk is back, as another device" | selftest: "...an entry whose folder's disk is there and the folder isn't (nor some of its path) is dropped, and one whose disk isn't connected is kept" | unit
 - Gaps: The Logs line isn't read. Test idea: launch the test build with a ledger entry for a disk that's away and read the Logs window.
 
 ## Locking: Progress and what the app says
@@ -819,7 +828,7 @@ As someone who unlocks a private file, I can count on the copy being readable on
 - Accept: an unlocked file is 0600 (only my account can read or change it), even when the .filekey could be read by anyone.
 - Accept: in an unlocked folder, folders are 0700 and files 0600, or 0700 when their owner could run them.
 - Accept: access rules (ACLs) that the destination folder passes to new items aren't taken on.
-- Accept: on a disk that keeps no owners or permissions (exFAT and FAT, as most USB sticks and camera cards are), none of this holds: any account on the Mac can read the copy there (README known gap).
+- Accept: on a disk that keeps no owners or permissions (exFAT and FAT, as most USB sticks and camera cards are), none of this holds: any account on the Mac can read the copy there (README known gap). On a network share, the server decides who can.
 - Tests: interop: "...and unlocks to a private file" | interop: "a .filekey anyone can read still unlocks to a file only you can read (0600)" | interop: "...private: folders 0700, files 0600, or 0700 when their owner could run them" | interop: "in a folder whose access rules pass to new items, nothing an unlock makes on a disk that clones files takes them on" | interop: "...built out of sight in a private folder there, so the destination's inherited ACL never reached it (" | selftest: "a temp folder made where access rules are inherited drops them (0700, no ACL entries)" | unit
 - Gaps: On a disk that doesn't clone files, inherited access rules are tried only for a folder unlocked through a temp folder on another disk, not for a single file. Whether FileKey should warn, or refuse, before unlocking onto exFAT or FAT is an open question.
 
@@ -960,8 +969,9 @@ As someone who unlocks a folder with a name this disk can't hold, I can get the 
 As someone who unlocks a big folder on a nearly full disk, I can get the zip back when there's room for it but not the folder so that I still have my files.
 - Accept: a disk that fills up while a folder is unpacked gives the zip back instead, whole, and no part of the folder.
 - Accept: a disk with room for the zip but not the folder too gives the zip back, and nothing else is left.
+- Accept: a network share that says it has no room at all may only not know, so the folder is unpacked there anyway.
 - Accept: the message reads "“Name” came back as a zip because there isn't room on this disk to unpack it."
-- Tests: interop: "a disk that fills up while a folder is unpacked gives the zip back instead (no_space), whole, and no part of the folder" | interop: "a folder with room on its disk for its zip but not the folder too comes back as the zip (no_space), nothing else left"
+- Tests: interop: "a disk that fills up while a folder is unpacked gives the zip back instead (no_space), whole, and no part of the folder" | interop: "a folder with room on its disk for its zip but not the folder too comes back as the zip (no_space), nothing else left" | interop: "a folder locks there, and unlocks to the folder, marked as downloaded, and again as 'Tree (2)', whatever room the share says it has ("
 - Gaps: The app's line is read back only for unsafe_name. A disk too full for even the zip fails the unlock, as a file's does (UL-66); untested for a folder.
 
 ### UL-47 A folder that takes files but not folders brings the zip back (no_folders)
@@ -1021,8 +1031,9 @@ As someone who unlocks on an exFAT disk (a USB stick or a camera card, say), I c
 ### UL-54 exFAT: another program's file is never replaced
 As someone who unlocks on exFAT while another program writes there, I can count on its file being kept so that FileKey's stand-in never costs anyone a file.
 - Accept: exFAT can't rename without replacing, so FileKey first takes the name with an empty file or folder of its own; if another program then writes into it or puts its own in its place, that one is left as theirs, and the copy is "x (2).bin" (a folder: "Tree (2)").
+- Accept: a program that keeps doing that gets four names, and then the unlock fails (write_failed), so FileKey never leaves something at every name there is.
 - Accept: stopped just before the copy would appear, nothing is left there, no stand-in either.
-- Tests: interop: "a placeholder that another program then " | interop: "...and a folder's: the unlocked folder is 'Tree (2)' (" | interop: "...and locking FileKey just before it would appear leaves nothing there, no placeholder either"
+- Tests: interop: "a placeholder that another program then " | interop: "...and a folder's: the unlocked folder is 'Tree (2)' (" | interop: "...and one that takes every placeholder gets four names, then the unlock fails, a file's or a folder's" | interop: "...and locking FileKey just before it would appear leaves nothing there, no placeholder either"
 - Gaps: A known gap in the README: another program could still change the stand-in in the instant between FileKey's check and its rename.
 
 ### UL-55 An HFS+ disk
@@ -1036,14 +1047,16 @@ As someone who unlocks on a Mac OS Extended (HFS+) disk, I can get my folders ba
 As someone who unlocks on a FAT disk or a network share, I can get the copy there as on other disks so that the kind of disk doesn't matter.
 - Accept: on FAT, as on exFAT, an empty file of FileKey's own takes the name first, for a moment (UL-34), and nothing else visible comes before the copy.
 - Accept: on a network share, the copy likewise appears only once it's whole and never replaces anything, and something from someone else is refused if the share can't mark it as downloaded.
-- Tests: interop: "a file and a folder unlock there, marked as downloaded, nothing visible before the copy"
-- Gaps: No test unlocks on a network share: macOS can't share a folder over SMB to itself without File Sharing turned on in System Settings.
+- Accept: a share that won't put a folder in an empty one's place, as Windows won't, takes the folder once FileKey's empty one is out of the way.
+- Accept: a share that refuses to change permissions doesn't stop an unlock (LK-41).
+- Tests: interop: "a file and a folder unlock there, marked as downloaded, nothing visible before the copy" | interop: "...and unlocks there, twice, marked as downloaded, with nothing in sight before the file itself" | interop: "a folder locks there, and unlocks to the folder, marked as downloaded, and again as 'Tree (2)', whatever room the share says it has (" | interop: "a folder unlocks even where the disk won't put it in its empty placeholder's place" | interop: "...and where the share refuses to change permissions, a file and a folder lock and unlock all the same" | unit
+- Gaps: The only network share tried is a WebDAV one, which the Mac serves to itself: macOS can't share a folder over SMB to itself without File Sharing turned on in System Settings, so SMB, NFS and AFP aren't tried. The share that won't put a folder in an empty one's place is played by a test switch, on exFAT, and so is the one that refuses to change permissions, on the WebDAV share.
 
 ## Unlocking: Stop, crashes and cleanup
 
 ### UL-57 Stop partway through leaves nothing
 As someone who stops an unlock partway, I can count on nothing being left so that no half-unlocked file or folder is lying around.
-- Accept: a stop (Stop, sleep or a screen lock) partway through decrypting a file stops it at its next chunk, and no plaintext appears; one just before the copy would appear still stops it.
+- Accept: a stop (Stop or sleep) partway through decrypting a file stops it at its next chunk, and no plaintext appears; one just before the copy would appear still stops it.
 - Accept: a stop during a copy onto another disk leaves nothing, and both temp folders are removed.
 - Accept: Stop while a folder is unpacked stops it after the file it's on (inside a big file, at its next MiB): no folder appears, the temp folder is removed, and the key is freed; a stop just before the folder would appear still leaves nothing.
 - Tests: interop: "locking FileKey partway through decrypting a file stops it at its next chunk (" | interop: "...the same for an unlock: no plaintext appears" | interop: "locking FileKey during that copy stops it: no plaintext appears, both temp folders removed" | services: "Stop while a folder is unpacked stops it after the file it's on: no folder appears, temp folder removed, key freed" | interop: "locking FileKey while a folder is unpacked stops it after the file it's on: nothing appears" | interop: "...and partway through unpacking a folder's one big file, at its next MiB (" | interop: "...and just before the finished folder would appear: still nothing" | services: "Stop during a file's unlock stops it at the next chunk" | interop: "...and locking FileKey while its placeholder is being made stops a file's unlock, a folder's, and a lock: the placeholder goes, nothing is left" | unit
@@ -1052,16 +1065,17 @@ As someone who stops an unlock partway, I can count on nothing being left so tha
 ### UL-58 A stop that comes too late
 As someone who presses Stop just as an unlock finishes, I can be told it finished anyway so that I'm not surprised to find the copy.
 - Accept: a stop that comes once the copy is renamed into place is too late: the copy stays, whole, the next file never starts, and the progress window says "Decrypted x.filekey anyway, since it was almost done."
-- Accept: after a screen lock it says "Decrypted a file anyway, since it was almost done when the screen locked.", naming no file.
-- Tests: services: "a Stop just after an unlocked file is renamed into place" | services: "...and an unlock the same, after a Stop or a screen lock"
+- Accept: once the screen has locked it says "Decrypted a file anyway, since it was almost done.", naming no file.
+- Tests: services: "a Stop just after an unlocked file is renamed into place" | services: "...and an unlock the same, once the screen has locked too"
 - Gaps: None.
 
 ### UL-59 Screen lock, sleep or Quit during an unlock
-As someone who locks the screen, closes the lid or quits while an unlock runs, I can count on it stopping with nothing left so that no plaintext waits on a locked Mac.
-- Accept: a screen lock or sleep stops an unlock at its next chunk and writes nothing, and the progress window says "The screen locked, so FileKey stopped 1 job in progress." (or "The Mac went to sleep, so FileKey stopped 1 job in progress."), with OK.
+As someone who leaves a big unlock running, I can count on it going on when only the screen locks, and on nothing being left when the lid closes or I quit, so that it's done when I'm back, or never half done.
+- Accept: a screen lock leaves an unlock going: its copy comes out whole, and nothing names it from then on (its row says "Decrypting a file: 1.2 GB of 4 GB").
+- Accept: sleep stops an unlock at its next chunk and writes nothing, and the progress window says "The Mac went to sleep, so FileKey stopped 1 job in progress.", with OK.
 - Accept: a screen lock also clears whatever names files: the Logs window, but for the line saying what it stopped, and any report nobody has seen, with its badge and Dock icon.
 - Accept: Quit stops the unlock and waits up to 5 seconds for what it wrote to be removed, then quits; anything still left is removed at the next launch.
-- Tests: services: "a screen lock clears what nobody has seen yet: the report naming the file goes, and its badge and Dock icon with it, and the Logs window is empty" | services: "...and a screen lock during a file's unlock" | services: "...and sleep during a file's unlock" | services: "Quit during a file's unlock stops it" | services: "Quit while stopped work can't finish in time waits 5 seconds, then quits anyway: what it wrote is left in its recorded temp folder, and nothing is published" | services: "...and the next launch removes it"
+- Tests: unit | services: "a screen lock clears what nobody has seen yet: the report naming the file goes, and its badge and Dock icon with it, and the Logs window is empty" | services: "...while a screen lock during a file's unlock leaves it going" | services: "...and sleep during a file's unlock" | services: "Quit during a file's unlock stops it" | services: "Quit while stopped work can't finish in time waits 5 seconds, then quits anyway: what it wrote is left in its recorded temp folder, and nothing is published" | services: "...and the next launch removes it"
 - Gaps: Only the test build's stand-ins for the system's sleep and screen lock notices are tested (a real screen lock is checklist 12, during a lock).
 
 ### UL-60 A crash leaves no plaintext once FileKey starts again
@@ -1069,16 +1083,18 @@ As someone who has FileKey crash or force quit mid-unlock, I can count on no pla
 - Accept: on a disk that clones files, a crash mid-unlock leaves nothing, since what it wrote had no name yet, and the ledger stays empty.
 - Accept: on a disk that doesn't clone files, it leaves half-written plaintext in a temp folder recorded in the ledger, and nothing in place, until the next launch removes it in the background and the Logs window says "Removed 1 leftover temporary folder."
 - Accept: a force quit while a folder is unpacked leaves the part built in a hidden temp folder beside it, recorded in the ledger, which the next launch removes, also when the folder it was unpacked in had been moved.
-- Tests: services: "a crash in the middle of an unlock on a disk that clones files leaves nothing: what it wrote had no name yet, and the ledger is empty" | services: "...and the next launch's sweep has nothing to remove (" | services: "a crash in the middle of an unlock on a disk that doesn't clone files leaves half-written plaintext in a temp folder, recorded in the ledger" | services: "the next launch removes it (in the background), and nothing was published" | services: "...and the Logs window says it removed a leftover temporary folder" | interop: "on a disk that clones files, an unlock partway through shows nothing and records nothing, and a force-quit then leaves nothing" | interop: "on a disk that doesn't clone files, a force-quit unlock leaves partial plaintext in its temp folder, recorded in the ledger" | interop: "the next launch's sweep removes it (and nothing was published)" | interop: "a force-quit while a folder is unpacked leaves the part built in a hidden temp folder beside it, recorded in the ledger, and nothing in place" | interop: "...which the next launch's sweep removes" | interop: "...and when the folder it was unpacked in was moved before the force-quit, the sweep finds the hidden temp folder where it went ("
+- Accept: so does a force quit during any unlock where macOS doesn't keep its temp folders at the top of the disk (a WebDAV share, say), and the next launch removes that one too, also when the share was disconnected and connected again in between.
+- Tests: services: "a crash in the middle of an unlock on a disk that clones files leaves nothing: what it wrote had no name yet, and the ledger is empty" | services: "...and the next launch's sweep has nothing to remove (" | services: "a crash in the middle of an unlock on a disk that doesn't clone files leaves half-written plaintext in a temp folder, recorded in the ledger" | services: "the next launch removes it (in the background), and nothing was published" | services: "...and the Logs window says it removed a leftover temporary folder" | interop: "on a disk that clones files, an unlock partway through shows nothing and records nothing, and a force-quit then leaves nothing" | interop: "on a disk that doesn't clone files, a force-quit unlock leaves partial plaintext in its temp folder, recorded in the ledger" | interop: "the next launch's sweep removes it (and nothing was published)" | interop: "a force-quit while a folder is unpacked leaves the part built in a hidden temp folder beside it, recorded in the ledger, and nothing in place" | interop: "...which the next launch's sweep removes" | interop: "...and when the folder it was unpacked in was moved before the force-quit, the sweep finds the hidden temp folder where it went (" | interop: "...and what a force-quit unlock leaves in it, the next launch's sweep removes (" | interop: "a force-quit unlock there leaves part of the file in a hidden temp folder of FileKey's own, recorded in the ledger" | interop: "...which the next launch's sweep removes, also once the share was disconnected and connected again ("
 - Gaps: none
 
 ### UL-61 The launch cleanup removes only FileKey's own temp folders
 As someone who starts FileKey after a crash, I can trust its cleanup so that it removes FileKey's leftovers and never anything of mine.
-- Accept: it touches only paths named the way FileKey names its temp folders, and only the very folder that was recorded (same disk and inode), not another made at that path since.
+- Accept: it touches only paths named the way FileKey names its temp folders, and only the very folder that was recorded (same disk and inode), not another made at that path since. A network disk may number its folders anew when it comes back, or say they're someone else's, so there it's the same disk and path, which ends in a random name.
+- Accept: on a network disk, only what FileKey makes in its temp folders goes, by name and kind, and if there's anything else in one, that stays and the folder with it: others can put things there, and a link made on the server looks like an ordinary folder from the Mac. An item the server won't tell about yet never keeps the others from going, and is tried again at the next launch.
 - Accept: a temp folder moved while in use is removed where it went, and another folder put at its path is left alone; a link inside one is removed, not followed.
 - Accept: a temp folder a running FileKey still uses is left alone; one it can't empty yet, or one on a disk that isn't connected, stays in the ledger and is tried again at each launch, and is removed once its disk is back, even as another device.
 - Accept: when one is kept that way, the Logs window says "Couldn't remove 1 leftover temporary folder. A disk may be disconnected. FileKey will try again next time it opens."
-- Tests: selftest: "the sweep only touches paths named the way FileKey names its scratch folders" | selftest: "the sweep removes only the very folder that was recorded (same inode), not another one made at that path since" | selftest: "a temp folder moved away while in use is removed where it went, and another folder put at its path is left alone" | selftest: "a ledger entry is in use only while its pid runs with the same start time (a reused pid doesn't count)" | selftest: "...a finished process's entries are abandoned, and entries in another format are refused" | selftest: "ledger entries name the folder's disk, or don't" | selftest: "the sweep keeps an entry whose folder's disk isn't the one there now, folder untouched, and removes the folder once its disk is back, as another device" | selftest: "...an entry whose folder's disk is there and the folder isn't (nor some of its path) is dropped, and one whose disk isn't connected is kept" | selftest: "...and once removed, its ledger entry goes too" | interop: "a link in a temp folder is removed with it, and the folder it leads to is left as it was" | interop: "a temp folder a running FileKey still uses is left alone by another one's sweep (" | interop: "a temp folder the sweep can't empty yet stays in the ledger (" | interop: "a temp folder a crash left on another disk is kept track of while that disk is away (the folder it was mounted on isn't taken for it), and removed once it's back as another device (" | interop: "...and one made after the folder it went in was moved, then force-quit, still names its disk: removed once that disk is back as another device ("
+- Tests: selftest: "the sweep only touches paths named the way FileKey names its scratch folders" | selftest: "the sweep removes only the very folder that was recorded (same inode), not another one made at that path since" | selftest: "a temp folder moved away while in use is removed where it went, and another folder put at its path is left alone" | selftest: "a ledger entry is in use only while its pid runs with the same start time (a reused pid doesn't count)" | selftest: "...a finished process's entries are abandoned, and entries in another format are refused" | selftest: "ledger entries name the folder's disk, or don't" | selftest: "the sweep keeps an entry whose folder's disk isn't the one there now, folder untouched, and removes the folder once its disk is back, as another device" | selftest: "...an entry whose folder's disk is there and the folder isn't (nor some of its path) is dropped, and one whose disk isn't connected is kept" | selftest: "...and once removed, its ledger entry goes too" | interop: "...while a link made on the server in such a folder's place, which looks like an ordinary folder from the Mac, costs nothing where it leads (" | interop: "a link in a temp folder is removed with it, and the folder it leads to is left as it was" | interop: "a temp folder a running FileKey still uses is left alone by another one's sweep (" | interop: "a temp folder the sweep can't empty yet stays in the ledger (" | interop: "a temp folder a crash left on another disk is kept track of while that disk is away (the folder it was mounted on isn't taken for it), and removed once it's back as another device (" | interop: "...and one made after the folder it went in was moved, then force-quit, still names its disk: removed once that disk is back as another device (" | unit
 - Gaps: The "Couldn't remove" line in the Logs window is never read back. Idea: a services launch with a ledger entry whose disk is away, reading the Logs window.
 
 ### UL-62 Work FileKey can't keep track of is refused
@@ -1230,8 +1246,8 @@ As someone who has something in progress, I can see at the top of the menu what 
 As someone who is at the sheet for Check Passkey Match…, Show Recovery Code… or Create Passkey… with nothing else going on, I can get back to it with Show Passkey Prompt (Show Passkey Setup for Create Passkey…) at the top of the menu so that I can answer or cancel it, since the menu has no Working… or Stop for it.
 - Accept: None of them counts as a job in progress, so the menu has Show Passkey Prompt or Show Passkey Setup, a line and the usual items only.
 - Accept: Sleep, a screen lock and quitting still end them, and so does Stop in the progress window when that's up (for Continue, say).
-- Accept: A match check or a new passkey that sleep or a screen lock ended says so in the progress window, such as "The screen locked, so the passkey match check stopped." or "The Mac went to sleep, so creating a passkey stopped."
-- Tests: services: "a passkey match check at its sheet with nothing else going on: the menu leads with Show Passkey Prompt, with no Working… or Stop, and a screen lock ends it, saying so in the progress window and the Logs window" | services: "a screen lock while Show Recovery Code…'s sheet is up ends it with nothing shown, and the progress window and the Logs window say the recovery code wasn't shown"
+- Accept: A match check or a new passkey that sleep or a screen lock ended says so in the progress window, such as "The screen locked, so the passkey match check stopped." or "The Mac went to sleep, so creating a passkey stopped." A passkey saved just as that came is there all the same, so the window says what losing it means instead (PK-25).
+- Tests: unit | services: "a passkey match check at its sheet with nothing else going on: the menu leads with Show Passkey Prompt, with no Working… or Stop, and a screen lock ends it, saying so in the progress window and the Logs window" | services: "...and one saved from Create Passkey… in the menu just as the screen locks: the progress window says what losing it means, not that creating one stopped" | services: "a screen lock while Show Recovery Code…'s sheet is up ends it with nothing shown, and the progress window and the Logs window say the recovery code wasn't shown"
 - Gaps: Create Passkey… (Show Passkey Setup) and sleep aren't tried this way, nor Stop in the progress window for one of these.
 
 ### AP-17 Open filekey.app
@@ -1412,8 +1428,9 @@ As someone who is writing to FileKey about a problem, I can press Copy All so th
 ### AP-40 A screen lock clears the log
 As someone who locks the screen, I can trust FileKey's windows to forget my file names so that whoever comes to my Mac can't read them.
 - Accept: A screen lock empties the Logs window and the progress window's report, including a report nobody had seen, with its badge and Dock icon.
-- Accept: Only the notes about what the lock (or sleep just before it) stopped stay, and they name no file, such as "The screen locked, so FileKey stopped 1 job in progress."
-- Tests: services: "a screen lock clears what nobody has seen yet: the report naming the file goes, and its badge and Dock icon with it, and the Logs window is empty" | services: "a screen lock during a lock stops it (no output, nothing left beside the file, key freed) and clears the Logs window down to the note about what it stopped, which the progress window shows with OK" | services: "sleep and then a screen lock (a lid closed mid-job): the lock clears the logs but keeps the note about what sleep stopped" | checklist: 12
+- Accept: Only the notes about what the lock (or sleep just before it) stopped stay, and they name no file, such as "The screen locked, so FileKey stopped 1 job waiting for your passkey." What's said from then on about work still going names none either.
+- Accept: What already didn't happen in work that goes on stays too, without the name, such as "Couldn't decrypt a file (auth_failed).": the rest of that work can end without a word, so nothing else would say it.
+- Tests: services: "a screen lock clears what nobody has seen yet: the report naming the file goes, and its badge and Dock icon with it, and the Logs window is empty" | services: "...and names nothing from then on: its row says only that a file is being encrypted, and the Logs window, cleared, that one was" | services: "sleep and then a screen lock (a lid closed mid-job): the lock clears the logs but keeps the note about what sleep stopped" | services: "a file that failed before a screen lock, in a request that goes on past it: the progress window and the Logs window still say one wasn't decrypted, without its name" | unit | checklist: 12
 - Gaps: The services checks send the test build's stand-in, not macOS's own notice, and checklist 12 wants a run on the current build (README).
 
 ## The app: The welcome window
@@ -1620,30 +1637,35 @@ As someone who stops slow work, I can count on nothing half-done being left so t
 ### AP-56 A stop that comes too late
 As someone who pressed Stop just as a file was saved, I can read that it finished anyway so that I'm not surprised to find it.
 - Accept: The file stays whole, the next file never starts, and the report says "Encrypted a.txt anyway, since it was almost done."; the file's line in the Logs window ends "(finished anyway, since it was almost done)".
-- Tests: services: "a Stop just after a file is renamed into place: it stays, whole, the next file never starts, and the progress window says it finished anyway"
+- Accept: A screen lock after that leaves the report's line, without the name: "Encrypted a file anyway, since it was almost done."
+- Tests: services: "a Stop just after a file is renamed into place: it stays, whole, the next file never starts, and the progress window says it finished anyway" | services: "sleep just after an unlocked file is renamed into place, then a screen lock: both windows still say that a file was decrypted anyway, without its name" | unit
 - Gaps: none
 
 ### AP-57 Sleep stops everything and says so
 As someone who puts the Mac to sleep mid-job, I can find out what was stopped so that I know to start it again.
 - Accept: Sleep stops everything as Stop does, and the report says "The Mac went to sleep, so FileKey stopped 1 job in progress." (the counts can also be "waiting for your passkey" and "waiting for a recovery code").
 - Accept: Nothing is said when nothing was stopped.
-- Tests: services: "sleep and then a screen lock (a lid closed mid-job): the lock clears the logs but keeps the note about what sleep stopped" | unit
+- Accept: While FileKey works on files, a Mac left alone doesn't go to sleep by itself, so a long job isn't lost that way. The screen can still go dark, and a closed lid or Sleep in the Apple menu still puts the Mac to sleep. A stop takes this back at once, even while a disk that went away holds up the stopped work.
+- Tests: services: "sleep and then a screen lock (a lid closed mid-job): the lock clears the logs but keeps the note about what sleep stopped" | services: "...and until then macOS was told not to put the Mac to sleep when it's left alone, in words that name no file" | unit
 - Gaps: Only the test build's stand-in is sent, never macOS's own sleep notice (README), and the app's line isn't read back; its words are pinned by Tests/Unit's G-25 checks (Wording.stopLine), which aren't tagged AP-57 yet; a by-hand sleep in the checklist would cover the real notice.
 
-### AP-58 A screen lock stops everything and says so
-As someone who locks the screen mid-job, I can find out what was stopped so that I know nothing half-done was kept.
-- Accept: A screen lock stops everything as Stop does, closing the open sheet and the setup window, and no locked file appears.
-- Accept: The progress window then says "The screen locked, so FileKey stopped 1 job in progress.", with OK.
-- Tests: services: "a screen lock during a lock stops it (no output, nothing left beside the file, key freed) and clears the Logs window down to the note about what it stopped, which the progress window shows with OK" | services: "a screen lock closes the setup window and ends its request: nothing is written, and the progress window says what the lock stopped" | checklist: 12 | unit
-- Gaps: The services checks send the stand-in, not macOS's own screen lock notice, and checklist 12 wants a run on the current build (README).
+### AP-58 A screen lock stops what still needs me, and says so
+As someone who locks the screen with a request still waiting for me, I can find out that it was stopped so that I know to ask again.
+- Accept: A screen lock closes the open sheet, the setup window and the recovery code window, and ends every request that waits for a passkey or a code or is still checking its files; nothing is written for those.
+- Accept: The progress window then says "The screen locked, so FileKey stopped 1 job waiting for your passkey.", with OK (the counts can also be "in progress", for a request still checking its files, and "waiting for a recovery code").
+- Accept: Work that has its key already goes on (LK-49, UL-59), and isn't counted.
+- Tests: services: "...while a request at its passkey sheet then is stopped, and the progress window and the Logs window say so" | services: "a screen lock closes the setup window and ends its request: nothing is written, and the progress window says what the lock stopped" | services: "a screen lock while the passkey sheet is up closes it and writes nothing, and the progress window and the Logs window say it stopped a job waiting for the passkey" | services: "...a screen lock while Decrypt Files with This Code… is still checking its files stops it" | unit
+- Gaps: The services checks send the stand-in, not macOS's own screen lock notice (README).
 
 ### AP-59 After a screen lock, nothing names a file
 As someone who locked the screen while work was finishing, I can trust what FileKey shows afterwards so that no file is named on screen.
-- Accept: A file that was almost done when the screen locked is reported, in both windows, as "Encrypted a file anyway, since it was almost done when the screen locked."
-- Accept: A row still up while stopped work finishes says only "Stopping…".
+- Accept: Work still going shows how far it has got without a name, such as "Encrypting a file (2 of 3): 1.2 GB of 4 GB", and each file done is "Encrypted a file (12.3s)" in the Logs window.
+- Accept: A file that was almost done when its work was stopped is reported then, in both windows, as "Encrypted a file anyway, since it was almost done."
+- Accept: A row still up while stopped work finishes says only "Stopping…", and the progress window's title and its line about a request at its passkey go at once.
+- Accept: A recovery file opened then never shows its code, and both windows say "A recovery file's code wasn't shown, since the screen locked. Decrypt the file again to see it."
 - Accept: A folder that came back as its zip, or a file its disk couldn't mark as downloaded, is reported then as "A folder came back as a zip because <reason>." or "That file's disk can't mark it as downloaded, so macOS won't warn before it's opened."
-- Tests: services: "...and a screen lock then: the same, said without the file's name (in the report, after the note about what the lock stopped, and in the Logs window)" | services: "a screen lock while stopped work is still finishing (held just before its rename): its row names nothing from then on, it goes once the work ends, and nothing is written"
-- Gaps: The nameless zip and quarantine lines aren't tried; the same held rename on an unlock with FKTestFailQuarantine set, then report_has for the line (needs the app).
+- Tests: unit | services: "...and names nothing from then on: its row says only that a file is being encrypted, and the Logs window, cleared, that one was" | services: "...and once the screen has locked: the same, said without the file's name in the progress window and the Logs window" | services: "a screen lock while stopped work is still finishing (held just before its rename): its row names nothing from then on, it goes once the work ends, and nothing is written" | services: "a screen lock while a stopped request is still letting go of its passkey: the progress window's title and its line about the request go at once, and the lock it's up for goes on"
+- Gaps: The nameless zip, quarantine and recovery file lines aren't tried; the same held rename on an unlock with FKTestFailQuarantine set, then report_has for the line (needs the app).
 
 ### AP-60 Quitting stops work and cleans up first
 As someone who quits FileKey mid-job, I can count on it to clean up before it goes so that no partial file is left.
@@ -1936,10 +1958,10 @@ As someone who wants everything to stop, I can choose Stop so that the open shee
 As someone who lets the Mac sleep or lock while a sheet is up, I can count on FileKey closing it so that nobody can answer it later for a request I walked away from.
 - Accept: Sleep or a screen lock closes the open sheet (or the setup window) and ends every request waiting for a passkey: nothing is written.
 - Accept: The progress window then says so, with OK, such as "The screen locked, so FileKey stopped 1 job waiting for your passkey." or "The Mac went to sleep, so FileKey stopped 1 job waiting for your passkey."
-- Accept: For a match check, Show Recovery Code… or Create Passkey…, the line names that one instead, such as "The screen locked, so the passkey match check stopped." or "The Mac went to sleep, so creating a passkey stopped."
+- Accept: For a match check, Show Recovery Code…, Create Passkey… or Set Up a Backup Key…, the line names that one instead, such as "The screen locked, so the passkey match check stopped." or "The Mac went to sleep, so creating a passkey stopped."
 - Accept: Quitting closes the sheet and the setup window too, writing nothing.
 - Tests: services: "a screen lock closes the setup window and ends its request: nothing is written, and the progress window says what the lock stopped" | services: "a screen lock while the passkey sheet is up closes it and writes nothing, and the progress window and the Logs window say it stopped a job waiting for the passkey" | services: "...and so does sleep, saying the Mac went to sleep" | services: "a screen lock while Show Recovery Code…'s sheet is up ends it with nothing shown, and the progress window and the Logs window say the recovery code wasn't shown"
-- Gaps: Not checked: a match check's or Create Passkey…'s sheet ended by sleep or a screen lock, quitting with a sheet open, and the real system notices (README).
+- Gaps: Not checked: a match check's sheet ended by sleep, Create Passkey…'s ended by either before anything is saved, quitting with a sheet open, and the real system notices (README).
 
 ## Passkey and recovery codes: The first lock on a Mac
 
@@ -1969,7 +1991,8 @@ As someone who just created a passkey for my first lock, I can read in the setup
 - Accept: Cancel on the new passkey's sheet: "Your passkey is ready", saying the new passkey is saved but the file wasn't locked, and nothing for the progress window.
 - Accept: Any other way that sheet ends without a key (it runs out of time, the passkey can't give FileKey its key, an error) shows on the same screen, saying why, again with nothing for the progress window.
 - Accept: Each of these has one short note, "If you lose this passkey, you'll need a backup key or its recovery code to open your files.", which names no button (a sentence never names one with its "…"), then Set Up a Backup Key…, Show Recovery Code… and Done; Done closes the window and gives the keyboard back to the app that was in front when the lock came.
-- Tests: services: "Create Passkey: the save sheet, then the new passkey's own sheet locks the file (" | services: "a first lock where only some items lock (one changed while it was being locked): the setup window says how many and nothing about deleting originals, and the progress window says why the other didn't" | services: "a passkey made, then Cancel on its sheet for the lock: nothing is written, and the setup window says the passkey is ready but the file wasn't encrypted (nothing for the progress window)" | services: "...and Done gives the keyboard back to the app that was in front when the lock came" | services: "...and one whose sheet for the lock goes unanswered: the same screen, saying the passkey prompt closed with no answer (nothing for the progress window)"
+- Accept: Sleep or a screen lock closes this window even while the lock itself goes on (LK-49). Once the new passkey is made (one saved just as the window closed too, or as its time ran out), the progress window then says "If you lose your new passkey, you'll need a backup key or its recovery code to open your files. Both are under Recovery in the FileKey menu.", with OK, and stays until that's pressed.
+- Tests: services: "Create Passkey: the save sheet, then the new passkey's own sheet locks the file (" | services: "a first lock where only some items lock (one changed while it was being locked): the setup window says how many and nothing about deleting originals, and the progress window says why the other didn't" | services: "a passkey made, then Cancel on its sheet for the lock: nothing is written, and the setup window says the passkey is ready but the file wasn't encrypted (nothing for the progress window)" | services: "...and Done gives the keyboard back to the app that was in front when the lock came" | services: "...and one whose sheet for the lock goes unanswered: the same screen, saying the passkey prompt closed with no answer (nothing for the progress window)" | services: "...and a screen lock during the first lock itself closes the window while the lock goes on, and the progress window says what losing the new passkey means and where the backup key and the recovery code are, naming no file" | services: "...and so does sleep with the window's last screen up, FileKey keeping the keyboard until that's been seen" | services: "...and a passkey saved just as the screen locks, with the window still on its save: nothing is encrypted, and the progress window says what losing it means then too"
 - Gaps: The wording for several files all locked, and for none locked, isn't read, nor the recovery code note; the Cancel screen is read only for the file's name; a plain unit test of the last screen's four outcomes, once `readyScreen` moves into Wording.
 
 ### PK-26 Cancel on a setup sheet comes back to the first screen
@@ -2294,9 +2317,9 @@ As someone who worries about losing my passkey, I can choose Recovery > Set Up a
 
 ### BK-02 The passkey to back up
 As someone setting up a backup key, I can just use the passkey I want to back up so that there's nothing to pick but the passkey itself.
-- Accept: From the menu FileKey asks for no file: the passkey touched first ("Use the passkey you encrypt your files with.") is the one backed up. A backup key FileKey made on this Mac is refused there ("That's a backup key", Cancel and Try Again), and where it answered from isn't noted as the person's own passkey. A save that answers as the passkey being backed up is never remembered as a backup key.
-- Accept: After a first lock, the setup window's Set Up a Backup Key… offers just the new passkey, which must open the file just encrypted, or the setup stops at "That passkey doesn't open …" with Cancel and Try Again.
-- Tests: services: "the passkey to back up is never a backup key FileKey made" | services: "a backup key's save that answers as the passkey being backed up is refused" | services: "a passkey that doesn't open the file given (after a first lock) is refused as the one to back up" | services: "...a second recovery file in the same folder takes the next free name"
+- Accept: From the menu FileKey asks for no file: the passkey touched first ("Use the passkey you encrypt your files with.") is the one backed up. A backup key FileKey made on this Mac, also one saved just as its setup was stopped, is refused there ("That's a backup key", Cancel and Try Again), and where it answered from isn't noted as the person's own passkey. A save that answers as the passkey being backed up is never remembered as a backup key.
+- Accept: After a first lock, the setup window's Set Up a Backup Key… offers just the new passkey, which must open the file just encrypted, or the setup stops at "That passkey doesn't open …" with Cancel and Try Again. If that file can't be read any more (it was moved, say), it says nothing about the passkey, and the setup goes on as from the menu.
+- Tests: services: "the passkey to back up is never a backup key FileKey made" | services: "...and one saved just as it's stopped is remembered as a backup key" | services: "a backup key's save that answers as the passkey being backed up is refused" | services: "a passkey that doesn't open the file given (after a first lock) is refused as the one to back up" | services: "...a second recovery file in the same folder takes the next free name"
 - Gaps: With several passkeys of their own, someone can back up one their files don't use (nothing checks it from the menu); the setup window's path is driven through FKTestBackupFile, not a real first lock; FileKey knows only the backup keys it made on this Mac (the last 50, while its settings last), so the guard is a convenience, not a proof.
 
 ### BK-03 The backup key is a new passkey
@@ -2334,15 +2357,16 @@ As someone saving a recovery file, I can count on FileKey never writing over a f
 
 ### BK-07 Checked with a fresh touch before it's saved
 As someone setting up a backup key, I can have FileKey ask for the backup key once more and open the file as written so that I know it opens before I rely on it.
-- Accept: The second answer comes from a sheet that offers just the backup key, must come from it (credential ID) and must open the file read back from disk, holding the main passkey's code; otherwise "Your backup key answered differently" or "That was a different passkey", and nothing is saved. The sign-in that gets its key when the save gave none must answer as it too.
+- Accept: The second answer comes from a sheet that offers just the backup key, must come from it (credential ID) and must open the file read back from disk, holding the main passkey's code; otherwise "Your backup key answered differently" or "That was a different passkey", and nothing is saved. A disk that can't read the file back is said as that, not as the key's doing. The sign-in that gets its key when the save gave none must answer as it too.
 - Tests: unit | services: "a backup key that answers differently the second time is refused" | services: "...as is a second answer from a different passkey" | services: "...and so is the backup key's own sign-in answering as another passkey"
 - Gaps: none
 
 ### BK-08 Cancel and a stop leave nothing
 As someone who changes my mind halfway, I can cancel or stop so that no half-made recovery file is left.
 - Accept: Cancel on any screen, or a stop, sleep or screen lock, closes the window; before the file is named nothing of it is left. A stop that comes as it's named is too late, and FileKey says the file was saved anyway.
+- Accept: When sleep or a screen lock ended it, the progress window says so: "The screen locked, so setting up a backup key stopped." or "The Mac went to sleep, so setting up a backup key stopped." After Stop, only the Logs do.
 - Accept: One that ends after its backup key's save sheet came up, before the file is named, or that saves another backup key in its place, says in the Logs that “FileKey Backup · …” may be left in the password manager, isn't a backup key and can be deleted. A no on the save sheet saves nothing and says nothing.
-- Tests: unit | services: "Stop in the menu while Set Up a Backup Key… waits for a touch" | services: "Stop while the backup key's save sheet waits"
+- Tests: unit | services: "Stop in the menu while Set Up a Backup Key… waits for a touch" | services: "...and so does a screen lock there, saying so in the progress window and the Logs window" | services: "Stop while the backup key's save sheet waits"
 - Gaps: A stop during naming isn't driven in the app.
 
 ### BK-09 Decrypting a recovery file shows its code
@@ -2355,12 +2379,14 @@ As someone who lost my passkey, I can decrypt my recovery file with my backup ke
 ### BK-10 Decrypt Files with This Code…
 As someone who opened my recovery file, I can decrypt my files with its code straight away so that I don't have to type 24 words.
 - Accept: A chooser, then the files, decrypted with the code once it's checked against them, with no passkey sheet. Closing the window lets go of the code and cancels its chooser; a decrypt already started finishes.
-- Tests: services: "...Decrypt Files with This Code… decrypts files" | services: "...closing the window lets go of the code"
+- Accept: Sleep or a screen lock while the files are still being checked stops it, and the progress window says so.
+- Accept: When none of the files can be read to check the code against (moved since, or damaged), that's what the progress window says, not that the code doesn't open them.
+- Tests: unit | services: "...Decrypt Files with This Code… decrypts files" | services: "...closing the window lets go of the code" | services: "...a screen lock while Decrypt Files with This Code… is still checking its files stops it"
 - Gaps: Closing the window during the check, or while its chooser is open, isn't driven.
 
 ### BK-11 A damaged recovery file
 As someone whose recovery file got damaged, I can see that it's damaged so that I don't trust a wrong code.
-- Accept: A recovery file whose extra isn't a strict code for this site, whose text lacks the words line (or has it twice, another passkey's words, CRLF line endings, text that isn't UTF-8), that's over 4 KiB or cut short is refused as damaged, and nothing is written.
+- Accept: A recovery file whose extra isn't a strict code for this site, whose text lacks the words line (or has it twice, another passkey's words, CRLF line endings, text that isn't UTF-8), that's over 4 KiB or cut short is refused as damaged, and nothing is written. One its disk can't read is said as that instead.
 - Tests: unit | interop: "a TS-made one whose text lacks the words line"
 - Gaps: none
 
@@ -2368,7 +2394,7 @@ As someone whose recovery file got damaged, I can see that it's damaged so that 
 As someone who lost my passkey but has my backup key, I can choose Recovery > Decrypt with Backup Key… so that my files open with the backup key without my seeing or typing the recovery code.
 - Accept: It asks for the .filekey files, then the recovery file (its chooser starts in the folder where FileKey last saved one, if it did), then shows the usual passkey sheet. Cancel at either chooser asks for no passkey.
 - Accept: The backup key's answer opens the recovery file in memory, writing nothing; the code in it, the main passkey's, must open at least one of the files, and then decrypts them. A passkey that opens the files itself (the main one, picked after all) decrypts them as it is.
-- Accept: A passkey that opens neither is refused: "that passkey doesn't open “FileKey recovery code.txt.filekey”. Use your backup key", and nothing is written. Nothing about where the backup key answered from is noted as the person's own passkey.
+- Accept: A passkey that opens neither is refused: "that passkey doesn't open “FileKey recovery code.txt.filekey”. Use your backup key", and nothing is written. When none of the files can be read to tell, it says that instead. Nothing about where the backup key answered from is noted as the person's own passkey.
 - Accept: Only the recovery file chooser opened for those files uses them: a late answer from an earlier one changes nothing. A stop ends its checks at the next file. It keeps its place in line for the passkey sheet, and a file that then fails is worded for the key actually used.
 - Tests: services: "Decrypt with Backup Key… (Recovery) asks for the files" | services: "...a passkey that opens neither the files nor the recovery file is refused" | services: "...and the main passkey, picked there after all, decrypts them itself" | services: "...and with no recovery file chosen there's no request and no passkey sheet" | unit
 - Gaps: A recovery file whose code opens none of the chosen files isn't driven (recovery_no_match); the late-answer race, a real Cancel (the test hook answers with nothing instead) and a stop during its checks aren't driven; the real passkey sheet for it isn't tried by hand yet.
@@ -2410,7 +2436,7 @@ As someone with a fingerprint security key, I can touch it once so that FileKey 
 
 ### SK-06 Sign in with a PIN
 As someone whose security key has a PIN, I can type it in FileKey's window so that the key lets FileKey in.
-- Accept: CTAP 2.1 keys get a token for filekey.app by PIN, CTAP 2.0 keys getPinToken. A wrong PIN says so with the tries left; one shorter than the key's least is asked again without being sent. After the PIN, the key's "touch needed" shows as "Touch your security key".
+- Accept: CTAP 2.1 keys get a token for filekey.app by PIN, CTAP 2.0 keys getPinToken. A wrong PIN says so with the tries left; one shorter than the key's least is asked again without being sent. On the key's last try, both say so, also when another app held the key a moment as FileKey asked. After the PIN, the key's "touch needed" shows as "Touch your security key".
 - Tests: unit
 - Gaps: The app's windows for it aren't built yet.
 
@@ -2428,13 +2454,14 @@ As someone with more than one FileKey passkey on my security key, I can pick the
 
 ### SK-09 Keys and passkeys FileKey can't use
 As someone whose key can't work with FileKey, I can see why so that I know what to do.
-- Accept: No PIN set and no fingerprint: "Set a PIN on this security key first". A key that can't verify anyone, or has no hmac-secret, is refused before any touch. No FileKey passkey on the key, a passkey without hmac-secret, an unverified answer and a locked PIN each say so.
+- Accept: No PIN set and no fingerprint: "Set a PIN on this security key first". A key that can't verify anyone, or has no hmac-secret, is refused before any touch. No FileKey passkey on the key, a passkey without hmac-secret, an unverified answer and a locked PIN each say so. A PIN that was locked before isn't asked for, nor one the key won't take, right or wrong, until it's unplugged, which FileKey says to do.
 - Tests: unit
 - Gaps: none
 
 ### SK-10 Cancel while the key waits
 As someone who changes my mind while my key blinks, I can cancel so that the key stops waiting.
-- Accept: Cancel sends CTAPHID CANCEL; the request ends as cancelled and the key is let go.
+- Accept: Cancel sends CTAPHID CANCEL; the request ends as cancelled and the key is let go. Nothing of it shows after that.
+- Accept: A touch can cross the Cancel (or a stop). A sign-in it answers then isn't used, but a passkey it saved is on the key, so FileKey takes it as saved.
 - Tests: unit
 - Gaps: none
 
@@ -2446,8 +2473,8 @@ As someone with no key in, or several, I can plug in or take out keys while File
 
 ### SK-12 Touch the key instead of Apple's window
 As someone whose passkey is on a security key, I can just touch the key while Apple's passkey window is up so that FileKey uses the key instead.
-- Accept: While Apple's window is up and one security key is plugged in, FileKey watches it, showing nothing: a fingerprint key waits for a finger, a PIN key for a touch (authenticatorSelection, or CTAP 2.0's zero-length request). Once the key is used, FileKey hears it first (Apple's window goes) and the rest shows in FileKey's window; a fingerprint key needs no more.
-- Accept: With no key, several, or one FileKey can't use, it ends at once and silently; nobody touching it ends it after the key's own number of asks; Apple's window answering first tells the key to stop waiting.
+- Accept: While Apple's window is up and one security key is plugged in, FileKey watches it, showing nothing: a fingerprint key waits for a finger, a PIN key for a touch (authenticatorSelection, or CTAP 2.0's zero-length request, which keys with a PIN answer to a touch as a PIN that's wrong or not valid). Once the key is used, FileKey hears it first (Apple's window goes) and the rest shows in FileKey's window; a fingerprint key needs no more.
+- Accept: With no key, several, or one FileKey can't use, it ends at once and silently; nobody touching it ends it after the key's own number of asks (some keys call that a no, such as Google's Titan v2, so a no only ends it when it comes within 20 seconds); Apple's window answering first tells the key to stop waiting.
 - Tests: unit
 - Gaps: The app's own windows for it aren't built yet; a real key alongside Apple's window is checked by hand.
 
