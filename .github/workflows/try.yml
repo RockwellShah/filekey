@@ -1,4 +1,4 @@
-# A trial: a security key's second touch, which Windows asks for while it saves a passkey for PRF. What do browsers say if that never comes?
+# A trial: the website in browsers on Windows 11, as it is live and as it is going to be, with a security key in software.
 name: try
 
 on:
@@ -9,19 +9,44 @@ permissions:
   contents: read
 
 jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: reference
+    steps:
+      - uses: actions/checkout@v6
+      - run: npm install --global bun
+      - run: |
+          cp ../.github/try/version.json web/version.json
+          bun install --frozen-lockfile
+          bun run build:web
+          ../.github/try/certificates.sh ../built/trial
+          cp -r web vercel.json ../built/
+      - uses: actions/upload-artifact@v6
+        with:
+          name: site
+          path: built
+          retention-days: 1
+          include-hidden-files: true
+
   browsers:
+    needs: site
     runs-on: windows-11-arm
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        browser: [firefox]
+        browser: [firefox, chrome]
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: site
+          path: built
       - run: |
-          git apply --ignore-whitespace .github/try/second-touch.patch
-          if ($LASTEXITCODE) { exit 1 }
           cd desktop
           cargo build --locked -p filekey-passkeys --features soft-key --example usb_key
           if ($LASTEXITCODE) { exit 1 }
-      - run: ./.github/try/touch.ps1 "$PWD/desktop/target/debug/examples/usb_key.exe" ${{ matrix.browser }}
+      - run: ./.github/try/site.ps1 "$PWD/desktop/target/debug/examples/usb_key.exe" ${{ matrix.browser }} "$PWD\built"
