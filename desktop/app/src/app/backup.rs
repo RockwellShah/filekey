@@ -106,6 +106,7 @@ impl App {
 
     /// Show `screen`, and go on only with a press of `choice`.
     async fn need(&self, flow: &Ending, screen: &Screen, choice: Choice) -> Result<()> {
+        flow.check()?;
         let pressed = self.backup.ask(screen).await;
         flow.check()?;
         if pressed == choice { Ok(()) } else { Err(cancelled()) }
@@ -227,6 +228,7 @@ impl App {
                 known = Some(spare);
                 continue;
             }
+            drop(backup); // the next answer has to be a fresh one, and the person may take their time
             self.need(&step.ending, &check_ask_screen(), Choice::Ok).await?;
             let again = self.touch(step, &check_screen(), Wanted::Only(spare.passkey.clone())).await?;
             let screen = if again.credential_id == spare.passkey.id {

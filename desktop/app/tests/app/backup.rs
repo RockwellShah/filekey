@@ -669,6 +669,14 @@ pub async fn a_stop_closes_it_and_saves_nothing() {
     assert!(!t.app.backup.is_open() && !t.computer.chooses());
 }
 
+pub async fn a_stop_before_its_window_opens_leaves_that_closed() {
+    let t = Test::new();
+    t.app.pick(Pick::SetUpBackupKey);
+    t.app.pick(Pick::Stop);
+    until("it to end", || !t.app.menus().working).await;
+    assert!(!t.app.backup.is_open());
+}
+
 pub async fn a_stop_just_as_its_saved_says_so() {
     let t = Test::new();
     saved(&t, &key(1), &key(9)).await;
