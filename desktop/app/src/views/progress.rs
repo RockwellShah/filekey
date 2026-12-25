@@ -101,7 +101,7 @@ impl Progress {
         }
     }
 
-    pub fn show_report(&self, lines: &[String]) {
+    pub fn show_report<'a>(&self, lines: impl ExactSizeIterator<Item = &'a str>) {
         let lines: VecModel<SharedString> = wording::report_shown(lines).iter().map(SharedString::from).collect();
         self.window.set_report(ModelRc::new(lines));
     }

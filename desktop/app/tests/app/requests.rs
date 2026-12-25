@@ -8,8 +8,10 @@ use filekey_app::computer::Wanted;
 use filekey_app::job::Mode;
 use filekey_passkeys::Via;
 use slint::platform::Key;
+use std::cell::Cell;
 use std::fs;
 use std::path::Path;
+use std::rc::Rc;
 use std::time::Duration;
 
 pub async fn a_lock_and_an_unlock_each_ask_for_the_passkey() {
@@ -302,6 +304,23 @@ pub async fn a_long_report_is_cut_short() {
     let report = t.report();
     assert_eq!((report.len(), report[6].as_str()), (7, "…and 2 more. See Logs in the FileKey menu for all of them."));
     (1..=8).for_each(|n| t.logged(&format!("Not decrypted: {n}.txt")));
+}
+
+/// Otherwise thousands of them would hold up the windows.
+pub async fn whats_refused_is_shown_all_at_once() {
+    let times_shown = async |count: usize| {
+        let (t, shown) = (Test::new(), Rc::new(Cell::new(0)));
+        let files: Vec<_> = (0..count).map(|n| t.file(&format!("{n}.txt"), "x")).collect();
+        t.app.on_changed({
+            let shown = shown.clone();
+            move |()| shown.set(shown.get() + 1)
+        });
+        t.unlock(&files.iter().map(|file| &**file).collect::<Vec<_>>());
+        t.idle().await;
+        assert!(t.app.progress.is_open());
+        shown.get()
+    };
+    assert_eq!(times_shown(100).await, times_shown(1).await);
 }
 
 pub async fn an_answer_that_comes_too_late_goes_nowhere() {

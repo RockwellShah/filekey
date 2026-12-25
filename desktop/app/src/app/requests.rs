@@ -181,6 +181,7 @@ impl App {
                 }
             }
         }
+        self.show_report();
         // With a prompt still to come, that goes first, on its own, and what was refused is told once it's done.
         if files.is_empty() || job.takes_code {
             self.show_waiting_report();

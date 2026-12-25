@@ -115,6 +115,7 @@ scenarios! {
         a_file_that_fails_doesnt_stop_the_rest,
         a_no_leaves_what_was_refused_in_the_report,
         a_long_report_is_cut_short,
+        whats_refused_is_shown_all_at_once,
         an_answer_that_comes_too_late_goes_nowhere,
         the_security_key_passkey_used_last_is_offered_first,
         return_and_escape_press_the_buttons,
