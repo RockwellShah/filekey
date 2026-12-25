@@ -681,6 +681,14 @@ pub async fn a_screen_reader_is_noticed() {
     copy.name().release();
 }
 
+/// zbus has threads of its own for a moment. One that stays would wake up twice a second, all day.
+pub async fn nothing_that_helped_with_the_bus_stays() {
+    let copy = this_copy().await;
+    let is_helper = |thread: fs::DirEntry| fs::read_to_string(thread.path().join("comm")).is_ok_and(|name| name.starts_with("blocking"));
+    until("them to go", || !fs::read_dir("/proc/self/task").unwrap().flatten().any(is_helper)).await;
+    copy.name().release();
+}
+
 /// How much of this program is in memory, in MB.
 fn memory() -> u64 {
     let status = fs::read_to_string("/proc/self/status").unwrap();
