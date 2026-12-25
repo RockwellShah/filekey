@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-filekey">
+    <comment>FileKey encrypted file</comment>
+    <icon name="application-x-filekey"/>
+    <!-- Without this, GTK takes its theme's icon for any file over this one. -->
+    <generic-icon name="application-x-filekey"/>
+    <glob pattern="*.filekey"/>
+  </mime-type>
+</mime-info>

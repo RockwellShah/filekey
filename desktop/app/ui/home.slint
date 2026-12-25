@@ -1,0 +1,349 @@
+// FileKey's main window: everything that the menu has. It's what opens when the person opens FileKey, or clicks its icon. Some
+// desktops have no room for that icon, and then this is all there is.
+import { Palette, ScrollView } from "std-widgets.slint";
+import { Detail, Look, Note } from "common.slint";
+import { Menus, Pick } from "tray.slint";
+
+/// Something to press, by pointer or by keyboard.
+component Pressable {
+    in property <string> title;
+    in property <length> radius: 4px;
+    out property <bool> has-keyboard: keyboard.has-focus && keyboard.by-tab;
+    callback pressed();
+
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-action-default => { root.pressed(); }
+
+    Rectangle {
+        border-radius: root.radius;
+        background: Palette.foreground.with-alpha(pointer.pressed ? 0.1 : pointer.has-hover ? 0.06 : 0);
+        border-width: root.has-keyboard ? 2px : 0px;
+        border-color: Palette.foreground;
+    }
+    keyboard := FocusScope {
+        property <bool> by-tab;
+        focus-on-click: false;
+        focus-gained(reason) => { self.by-tab = reason == FocusReason.tab-navigation; }
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                root.pressed();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    pointer := TouchArea { clicked => { root.pressed(); } }
+    @children
+}
+
+component Glyph inherits Image {
+    width: 20px;
+    height: 20px;
+    colorize: Look.text;
+    // Only a picture of what the words beside it say.
+    accessible-role: none;
+}
+
+component Card inherits Rectangle {
+    background: Look.card;
+    border-width: 1px;
+    border-color: Look.line;
+    border-radius: 8px;
+    VerticalLayout {
+        padding: 4px;
+        @children
+    }
+}
+
+component Line inherits Pressable {
+    in property <image> picture;
+    in property <bool> leads-on;
+    in property <bool> has-switch;
+    in property <bool> checked;
+    height: 36px;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Glyph { source: root.picture; }
+        }
+        Detail {
+            horizontal-stretch: 1;
+            text: root.title;
+            wrap: no-wrap;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+        if root.leads-on: VerticalLayout {
+            alignment: center;
+            Glyph {
+                source: @image-url("icons/forward.svg");
+                width: 16px;
+                height: 16px;
+            }
+        }
+        if root.has-switch: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 40px;
+                height: 20px;
+                border-radius: 10px;
+                background: root.checked ? Palette.accent-background : transparent;
+                border-width: root.checked ? 0px : 1px;
+                border-color: Palette.foreground.with-alpha(0.5);
+                Rectangle {
+                    width: 12px;
+                    height: 12px;
+                    x: root.checked ? parent.width - 16px : 4px;
+                    border-radius: 6px;
+                    background: root.checked ? Palette.accent-foreground : Palette.foreground.with-alpha(0.6);
+                    animate x { duration: 100ms; easing: ease-out; }
+                }
+            }
+        }
+    }
+}
+
+component Toggle inherits Line {
+    has-switch: true;
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: self.checked;
+}
+
+component Tile inherits Pressable {
+    in property <image> picture;
+    height: 92px;
+    radius: 8px;
+
+    Rectangle {
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Look.line;
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 8px;
+        HorizontalLayout {
+            alignment: center;
+            Glyph {
+                source: root.picture;
+                width: 32px;
+                height: 32px;
+                colorize: Palette.accent-background;
+            }
+        }
+        Detail {
+            text: root.title;
+            wrap: no-wrap;
+            horizontal-alignment: center;
+            accessible-role: none;
+        }
+    }
+}
+
+export component HomeWindow inherits Window {
+    in property <Menus> menus;
+    in-out property <bool> shows-recovery;
+    /// What fits on the screen. More than that scrolls.
+    in property <length> tallest: 2000px;
+    callback pick(Pick);
+    property <length> tile: (root.wide - 2 * page.padding - 2 * 8px) / 3;
+    public function focus-keys() { keys.focus(); }
+    out property <length> wide: 400px;
+    out property <length> tall: min(page.preferred-height, root.tallest);
+
+    title: "FileKey";
+    icon: Look.icon;
+    default-font-size: Look.size;
+    min-width: root.wide;
+    max-width: root.wide;
+    min-height: root.tall;
+    max-height: root.tall;
+    forward-focus: keys;
+
+    keys := FocusScope {
+        x: max(0px, (root.width - self.width) / 2);
+        y: 0;
+        width: root.wide;
+        height: root.tall;
+        key-pressed(event) => {
+            if (event.text == Key.Escape && root.shows-recovery) {
+                root.shows-recovery = false;
+                return accept;
+            }
+            return reject;
+        }
+        ScrollView {
+            content-width: root.wide;
+            content-height: page.preferred-height;
+            page := VerticalLayout {
+                width: root.wide;
+                padding: 16px;
+                spacing: 12px;
+                alignment: start;
+
+                if !root.shows-recovery: HorizontalLayout {
+                    spacing: 12px;
+                    padding-bottom: 2px;
+                    Image {
+                        source: Look.icon;
+                        width: 44px;
+                        height: 44px;
+                        accessible-role: none;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "FileKey";
+                        font-size: 18px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+                if !root.shows-recovery && (root.menus.prompt != "" || root.menus.enters-code || root.menus.working): Card {
+                    background: Look.tint;
+                    if root.menus.prompt != "": Line {
+                        title: root.menus.prompt;
+                        picture: @image-url("icons/prompt.svg");
+                        pressed => { root.pick(Pick.prompt); }
+                    }
+                    if root.menus.enters-code: Line {
+                        title: "Enter Recovery Code";
+                        picture: @image-url("icons/recovery.svg");
+                        pressed => { root.pick(Pick.enter-code); }
+                    }
+                    if root.menus.working: HorizontalLayout {
+                        if root.menus.shows-progress: Line {
+                            title: "Show Progress";
+                            picture: @image-url("icons/progress.svg");
+                            pressed => { root.pick(Pick.progress); }
+                        }
+                        Line {
+                            title: "Stop";
+                            picture: @image-url("icons/stop.svg");
+                            pressed => { root.pick(Pick.stop); }
+                        }
+                    }
+                }
+                if !root.shows-recovery: HorizontalLayout {
+                    spacing: 8px;
+                    Tile {
+                        title: "Encrypt Files…";
+                        width: root.tile;
+                        picture: @image-url("icons/encrypt-files.svg");
+                        pressed => { root.pick(Pick.encrypt-files); }
+                    }
+                    Tile {
+                        title: "Encrypt Folder…";
+                        width: root.tile;
+                        picture: @image-url("icons/encrypt-folder.svg");
+                        pressed => { root.pick(Pick.encrypt-folder); }
+                    }
+                    Tile {
+                        title: "Decrypt Files…";
+                        width: root.tile;
+                        picture: @image-url("icons/decrypt-files.svg");
+                        pressed => { root.pick(Pick.decrypt-files); }
+                    }
+                }
+                if !root.shows-recovery: Card {
+                    Line {
+                        title: "Create Passkey…";
+                        picture: @image-url("icons/create-passkey.svg");
+                        pressed => { root.pick(Pick.create-passkey); }
+                    }
+                    Line {
+                        title: "Recovery";
+                        picture: @image-url("icons/recovery.svg");
+                        leads-on: true;
+                        pressed => { root.shows-recovery = true; }
+                    }
+                    Line {
+                        title: "Logs";
+                        picture: @image-url("icons/logs.svg");
+                        pressed => { root.pick(Pick.logs); }
+                    }
+                }
+                if !root.shows-recovery: Card {
+                    Line {
+                        title: "Open filekey.app";
+                        picture: @image-url("icons/website.svg");
+                        pressed => { root.pick(Pick.website); }
+                    }
+                    Line {
+                        title: "Check for Updates…";
+                        picture: @image-url("icons/updates.svg");
+                        pressed => { root.pick(Pick.updates); }
+                    }
+                    Line {
+                        title: "Contact Us";
+                        picture: @image-url("icons/contact.svg");
+                        pressed => { root.pick(Pick.contact); }
+                    }
+                }
+                if !root.shows-recovery: Card {
+                    Toggle {
+                        title: "Open at Login";
+                        picture: @image-url("icons/at-login.svg");
+                        checked: root.menus.opens-at-login;
+                        pressed => { root.pick(Pick.open-at-login); }
+                    }
+                    Line {
+                        title: "Quit FileKey";
+                        picture: @image-url("icons/quit.svg");
+                        pressed => { root.pick(Pick.quit); }
+                    }
+                }
+
+                if root.shows-recovery: HorizontalLayout {
+                    spacing: 8px;
+                    Pressable {
+                        title: "Back";
+                        width: 32px;
+                        height: 32px;
+                        pressed => { root.shows-recovery = false; }
+                        Glyph { source: @image-url("icons/back.svg"); }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Recovery";
+                        font-size: 18px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+                if root.shows-recovery: Note {
+                    text: "If you lose your passkey, a backup key or its recovery code opens your files.";
+                }
+                if root.shows-recovery: Card {
+                    Line {
+                        title: "Set Up a Backup Key…";
+                        picture: @image-url("icons/create-passkey.svg");
+                        pressed => { root.pick(Pick.set-up-backup-key); }
+                    }
+                    Line {
+                        title: "Show Recovery Code…";
+                        picture: @image-url("icons/logs.svg");
+                        pressed => { root.pick(Pick.show-recovery-code); }
+                    }
+                }
+                if root.shows-recovery: Card {
+                    Line {
+                        title: "Decrypt with Recovery Code…";
+                        picture: @image-url("icons/decrypt-files.svg");
+                        pressed => { root.pick(Pick.decrypt-with-code); }
+                    }
+                    Line {
+                        title: "Decrypt with Backup Key…";
+                        picture: @image-url("icons/decrypt-files.svg");
+                        pressed => { root.pick(Pick.decrypt-with-backup-key); }
+                    }
+                }
+            }
+        }
+    }
+}

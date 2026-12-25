@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileKey as a package, for the Microsoft Store: what's in it, and what of it Windows shows where. make-package.ps1 fills in VERSION and
+     PROCESSOR.
+
+     Identity's Name and Publisher, and PublisherDisplayName, are what the Store calls FileKey, to the letter: they're on FileKey's "Product
+     identity" page in Partner Center. The Store turns away a package that has something else there. -->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:uap17="http://schemas.microsoft.com/appx/manifest/uap/windows10/17"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+  IgnorableNamespaces="uap uap3 uap10 uap17 rescap com desktop desktop4 desktop5">
+  <Identity Name="Rockwell.FileKey" Publisher="CN=9A78E5D2-84FB-4644-9035-D3E88B197ED7" Version="VERSION" ProcessorArchitecture="PROCESSOR" />
+  <Properties>
+    <DisplayName>FileKey</DisplayName>
+    <PublisherDisplayName>Rockwell</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <!-- An update waits until FileKey starts the next time. Otherwise Windows ends the one that runs, in the middle of whatever it does.
+         That's still so before Windows 11 24H2, which doesn't know this. -->
+    <uap17:UpdateWhileInUse>defer</uap17:UpdateWhileInUse>
+  </Properties>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+  <Dependencies>
+    <!-- 22H2 is the first that can use passkeys with FileKey. -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22621.0" MaxVersionTested="10.0.26200.0" />
+  </Dependencies>
+  <Capabilities>
+    <!-- An ordinary desktop program, which works on whatever files the person picks. -->
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+  <Applications>
+    <Application Id="FileKey" Executable="FileKey.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="FileKey" Description="Encrypt and decrypt files with your passkey" BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <!-- "Player" starts it once for all the files that are opened together. -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="filekey" MultiSelectModel="Player">
+            <uap:DisplayName>FileKey encrypted file</uap:DisplayName>
+            <uap:Logo>Assets\Document.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType ContentType="application/x-filekey">.filekey</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap:Extension>
+        <!-- One item for everything in Explorer's right-click menu, which says what it would do (explorer/src/lib.rs). -->
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop4:ItemType Type="*">
+              <desktop4:Verb Id="FileKey" Clsid="19e61a0d-f9c5-403e-879a-578d1f3b4f21" />
+            </desktop4:ItemType>
+            <desktop5:ItemType Type="Directory">
+              <desktop5:Verb Id="FileKey" Clsid="19e61a0d-f9c5-403e-879a-578d1f3b4f21" />
+            </desktop5:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:SurrogateServer DisplayName="FileKey">
+              <com:Class Id="19e61a0d-f9c5-403e-879a-578d1f3b4f21" Path="filekey_explorer.dll" ThreadingModel="STA" />
+            </com:SurrogateServer>
+          </com:ComServer>
+        </com:Extension>
+        <!-- Open at Login. FileKey turns it on and off (app/src/system/windows/package.rs). -->
+        <desktop:Extension Category="windows.startupTask" uap10:Parameters="--at-login">
+          <desktop:StartupTask TaskId="FileKey" Enabled="false" DisplayName="FileKey" />
+        </desktop:Extension>
+        <!-- For the command line. -->
+        <uap3:Extension Category="windows.appExecutionAlias">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="filekey.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>

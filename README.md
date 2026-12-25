@@ -35,7 +35,8 @@ FileKey encrypts files with passkeys, on your own device. Use it in your browser
 |---|---|---|
 | **Web** | [filekey.app/web](https://filekey.app/web/) | Runs in your browser. Encrypt, decrypt, share, and receive files. Works offline. Can be installed as a PWA. [How it works and supported systems](docs/web.md) |
 | **Mac** | [filekey.app/mac](https://filekey.app/mac/) | Encrypt and decrypt from Finder's right-click menu. macOS 15 or later. |
-| **Windows/Linux** | Coming Soon... | ⏳ |
+| **Linux (beta)** | [filekey.app/linux](https://filekey.app/linux/) | Encrypt and decrypt from your file manager's right-click menu. Ubuntu 22.04 or later, Fedora and more. |
+| **Windows** | Coming Soon... | ⏳ |
 
 ---
 
@@ -56,7 +57,7 @@ Shared files are encrypted to the recipient's public key with HPKE (Hybrid Publi
 Losing your passkey would normally mean getting locked out of your files, but FileKey gives you two ways to prevent that:
 
 - **Recovery code:** a 24-word phrase (BIP39) that backs up your identity. Save it once and keep it somewhere safe.
-- **Backup key** (FileKey for Mac): a second passkey plus an encrypted recovery file that holds your recovery code. Set it up under **Recovery > Set Up a Backup Key**. Save the backup key somewhere other than your main passkey, like another password manager or a security key, and keep a copy of the file somewhere you can always reach. To get back in, choose **Recovery > Decrypt with Backup Key**. Neither works alone: the file is unreadable without the backup key, and the backup key opens only the file.
+- **Backup key** (FileKey for Mac and Linux): a second passkey plus an encrypted recovery file that holds your recovery code. Set it up under **Recovery > Set Up a Backup Key**. Save the backup key somewhere other than your main passkey, like another password manager or a security key, and keep a copy of the file somewhere you can always reach. To get back in, choose **Recovery > Decrypt with Backup Key**. Neither works alone: the file is unreadable without the backup key, and the backup key opens only the file.
 
 FileKey also ships a self-contained offline recovery tool (`recover.html`): a single HTML file you can keep on disk. With your recovery code it decrypts your `.filekey` files entirely offline, even if the FileKey website ever disappears.
 
@@ -67,6 +68,7 @@ FileKey also ships a self-contained offline recovery tool (`recover.html`): a si
 Your files don't depend on FileKey staying operational. You can always decrypt your files even if filekey.app disappears. Here's how:
 
 - **FileKey for Mac:** on a Mac where you've already used it, it keeps decrypting with your passkey. On a new Mac, use your recovery code under Recovery > Decrypt with Recovery Code.
+- **FileKey for Linux:** it asks your security key or phone for the passkey itself, so it keeps decrypting on any computer.
 - **Installed web app:** install FileKey from your browser and it keeps running offline with your passkey. [How to install](docs/web.md#-install-filekey-as-an-app)
 - **Offline recovery tool:** `recover.html` is a single file you keep on disk. With your recovery code it decrypts your files anywhere.
 
@@ -74,12 +76,13 @@ Your files don't depend on FileKey staying operational. You can always decrypt y
 
 ### 🛠️ Build & Self-Host
 
-This repository holds both apps:
+This repository holds all of FileKey's apps:
 
 | Folder | What |
 |--------|------|
 | [`reference/`](reference) | The web app: the crypto core (`src/`), the site (`web/`) and their tests |
 | [`mac/`](mac) | FileKey for Mac, in Swift, tested against the core in `reference/` |
+| [`desktop/`](desktop) | FileKey for Windows and Linux, in Rust, tested against the other two. Linux is in beta, and Windows isn't released yet. |
 
 The web app is a static site built with [Bun](https://bun.sh):
 
@@ -95,7 +98,7 @@ The build output is plain static files. Host them on any static host or your own
 
 > **Self-hosting note:** the passkey relying-party ID is derived as the registrable domain (the last two labels of the host). Host FileKey on your own apex or subdomain (e.g. `files.example.com` → RP-ID `example.com`). A host whose registrable domain is a public suffix (e.g. `you.github.io`, where browsers reject an RP-ID of `github.io`) won't work; use a custom domain instead.
 
-FileKey for Mac builds with Apple's Command Line Tools, with no Xcode project: see [`mac/README.md`](mac/README.md).
+FileKey for Mac builds with Apple's Command Line Tools, with no Xcode project: see [`mac/README.md`](mac/README.md). FileKey for Windows and Linux builds with Rust: see [`desktop/README.md`](desktop/README.md).
 
 ---
 
@@ -120,6 +123,8 @@ We have a history building applications like this, and we're pretty passionate a
 > 🔒 **[filekey.app/web](https://filekey.app/web/)**: the web app
 >
 > 🖥️ **[filekey.app/mac](https://filekey.app/mac/)**: FileKey for Mac
+>
+> 🐧 **[filekey.app/linux](https://filekey.app/linux/)**: FileKey for Linux, in beta
 >
 > 📜 **[Substack](https://filekey.substack.com/)**: our blog
 >

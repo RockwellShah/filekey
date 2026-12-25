@@ -1,0 +1,80 @@
+[package]
+name = "filekey"
+description = "Encrypt and decrypt files with your passkey"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[lib]
+name = "filekey_app"
+
+[[bin]]
+name = "filekey"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+filekey-core = { path = "../core" }
+filekey-passkeys = { path = "../passkeys" }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+slint = { version = "1.19.1", default-features = false, features = ["accessibility", "backend-winit", "compat-1-2", "renderer-software", "std", "system-tray", "unstable-fontique-012", "unstable-winit-030"] }
+tokio = { version = "1.55.0", default-features = false, features = ["sync"] }
+ureq = { version = "3.6.0", default-features = false, features = ["platform-verifier", "rustls-no-provider", "win-system-proxy"] }
+zeroize = "1.9.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# For zbus, which uses it. The threads of 1.7.0 never end, and each wakes up twice a second for as long as FileKey runs.
+blocking = "~1.6.2"
+enumflags2 = "0.7.12"
+libc = "0.2.192"
+qrcodegen = "1.8.0"
+zbus = "5.19.0"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = [
+  "ApplicationModel",
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_Storage_Packaging_Appx",
+  "Win32_System_Com",
+  "Win32_System_Console",
+  "Win32_System_DataExchange",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Ole",
+  "Win32_System_Power",
+  "Win32_System_Recovery",
+  "Win32_System_Registry",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_Threading",
+  "Win32_System_WindowsProgramming",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_WindowsAndMessaging",
+] }
+windows-future = "0.3.2"
+windows-registry = "0.101.0"
+
+[build-dependencies]
+embed-resource = "3.0.12"
+slint-build = "1.19.1"
+
+[dev-dependencies]
+filekey-passkeys = { path = "../passkeys", features = ["soft-key"] }
+i-slint-backend-testing = { version = "1.19.1", features = ["renderer-software"] }
+tempfile = "3"
+
+# Its scenarios share one event loop, as Slint has it, so it runs them itself.
+[[test]]
+name = "app"
+harness = false

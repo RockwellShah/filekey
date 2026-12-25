@@ -1,0 +1,8 @@
+[Nemo Action]
+Name=Encrypt with FileKey
+Comment=Encrypt with your passkey
+Exec=filekey --encrypt -- %F
+Icon-Name=app.filekey.FileKey
+Selection=notnone
+Extensions=any;
+Dependencies=filekey;

@@ -1,0 +1,306 @@
+# Tests FileKey for Windows and Linux (desktop/) on real machines of both.
+name: desktop
+
+on:
+  push:
+    paths: ["desktop/**", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: desktop
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -yqq dbus libdbus-1-dev libfontconfig1-dev
+      - run: cargo test --workspace --locked --no-fail-fast
+
+  # The same file handling on other kinds of disks.
+  disks:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, run: ./tests/disks.ps1 }
+          - { os: ubuntu-latest, run: ./tests/disks.sh }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - run: ${{ matrix.run }}
+
+  # Passkeys, as far as they go with nobody there: a security key in software that Linux takes for a USB one, and requests that
+  # Windows takes and FileKey then stops.
+  passkeys:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - if: runner.os == 'Windows'
+        run: ./tests/photos.ps1 photos { cargo test -p filekey-passkeys --locked --lib -- --ignored --nocapture }
+      - if: runner.os == 'Windows' && !cancelled()
+        uses: actions/upload-artifact@v6
+        with:
+          name: passkeys-${{ matrix.os }}
+          path: desktop/photos
+          retention-days: 7
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -yqq libdbus-1-dev
+          sudo modprobe uhid
+          cargo test -p filekey-passkeys --locked --features soft-key --test uhid -- --ignored --nocapture --test-threads=1
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo
+
+  # Files go between FileKey's apps and filekey.app: each encrypts some on its own system, and the others open them on theirs.
+  # GitHub runs out of Macs with Apple's own processors at times, and then nothing here is tested. It has others with Intel's.
+  exchange-lock:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v6
+      - if: runner.os == 'Linux'
+        run: npm install --global bun
+      - run: ./tests/exchange.sh lock exchanged
+      - uses: actions/upload-artifact@v6
+        with:
+          name: exchanged-${{ matrix.os }}
+          path: desktop/exchanged
+          retention-days: 7
+
+  exchange-open:
+    needs: exchange-lock
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v6
+      - if: runner.os == 'Linux'
+        run: npm install --global bun
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: exchanged-*
+          merge-multiple: true
+          path: desktop/exchanged
+      - run: ./tests/exchange.sh open exchanged
+
+  # What people install, as it's released.
+  licenses:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - run: cargo install cargo-about --version 0.9.3 --features cli --locked
+      - run: ./licenses/make.sh licenses.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: licenses
+          path: desktop/licenses.txt
+          retention-days: 7
+
+  build-windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, processor: x64 }
+          - { os: windows-11-arm, processor: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - run: cargo build --release --locked -p filekey -p filekey-explorer
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows-${{ matrix.processor }}
+          path: |
+            desktop/target/release/filekey.exe
+            desktop/target/release/filekey_explorer.dll
+          retention-days: 7
+      # For the tests: a security key in software.
+      - run: cargo build --locked -p filekey-passkeys --features soft-key --example usb_key
+      - uses: actions/upload-artifact@v6
+        with:
+          name: security-key-${{ matrix.processor }}
+          path: desktop/target/debug/examples/usb_key.exe
+          retention-days: 7
+
+  windows-package:
+    needs: [build-windows, licenses]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: "{windows-*,licenses}"
+          path: desktop/built
+      - run: ./windows/make-package.ps1 built/FileKey.msixbundle built/licenses/licenses.txt built/windows-x64 built/windows-arm64
+      - uses: actions/upload-artifact@v6
+        with:
+          name: FileKey-for-Microsoft-Store
+          path: desktop/built/FileKey.msixbundle
+
+  windows-installer:
+    needs: [build-windows, licenses]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo apt-get update -qq && sudo apt-get install -yqq nsis
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: "{windows-*,licenses}"
+          path: desktop/built
+      - run: ./windows/make-installer.sh built/FileKey-Setup.exe built/licenses/licenses.txt built/windows-x64 built/windows-arm64
+      - uses: actions/upload-artifact@v6
+        with:
+          name: FileKey-for-Windows
+          path: desktop/built/FileKey-Setup.exe
+
+  install-on-windows:
+    needs: [build-windows, windows-package, windows-installer]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+        test: [package, installer]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: "{FileKey-for-Microsoft-Store,FileKey-for-Windows,security-key-${{ matrix.os == 'windows-11-arm' && 'arm64' || 'x64' }}}"
+          merge-multiple: true
+          path: desktop/built
+      - if: matrix.test == 'package'
+        run: ./tests/photos.ps1 photos { ./tests/package.ps1 built/FileKey.msixbundle built/usb_key.exe }
+      - if: matrix.test == 'installer'
+        run: ./tests/photos.ps1 photos { ./tests/installer.ps1 built/FileKey-Setup.exe built/usb_key.exe }
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.test }}-${{ matrix.os }}
+          path: desktop/photos
+          retention-days: 7
+
+  # On the oldest system that they're for, so that they run on every newer one too.
+  linux-packages:
+    needs: licenses
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, processor: x64 }
+          - { os: ubuntu-24.04-arm, processor: arm64 }
+    runs-on: ${{ matrix.os }}
+    container: ubuntu:22.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - run: |
+          apt-get update -qq
+          apt-get install -yqq build-essential ca-certificates curl dpkg-dev git libdbus-1-dev libfontconfig1-dev pkg-config rpm
+          curl -fsS https://sh.rustup.rs | sh -s -- -yq --profile minimal
+          echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        working-directory: /
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: licenses
+          path: desktop/built
+      - run: cargo build --release --locked -p filekey
+      - run: ./linux/make-packages.sh built/packages target/release/filekey built/licenses.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: FileKey-for-Linux-${{ matrix.processor }}
+          path: desktop/built/packages
+
+  install-on-linux:
+    needs: linux-packages
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        processor: [x64]
+        system: ["ubuntu:22.04", "ubuntu:rolling", "debian:stable", "fedora:latest", "opensuse/tumbleweed", "archlinux:latest"]
+        include:
+          - { os: ubuntu-24.04-arm, processor: arm64, system: "ubuntu:22.04" }
+          - { os: ubuntu-24.04-arm, processor: arm64, system: "fedora:latest" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: FileKey-for-Linux-${{ matrix.processor }}
+          path: desktop/built
+      - run: docker run --rm -v "$PWD:/desktop:ro" "${{ matrix.system }}" /desktop/tests/packages.sh /desktop/built
+
+  # A commit whose message starts with "release(linux)" also gets a draft of its release on GitHub, with the packages that have passed
+  # all of that. Nobody else sees a draft, and it makes no tag until it's published.
+  draft-linux-release:
+    if: startsWith(github.event.head_commit.message, 'release(linux)')
+    needs: [test, disks, passkeys, exchange-open, install-on-linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: FileKey-for-Linux-*
+          merge-multiple: true
+          path: desktop/built
+      - run: |
+          IFS=- read -r version build < <(dpkg-deb -f *_amd64.deb Version)
+          {
+              cat ../linux/release.md
+              printf -- '- Version %s (%s)\n\n**SHA-256**\n```\n%s\n```\n' "$version" "$build" "$(sha256sum *)"
+          } | tee ../notes.md
+          gh release create "linux-$version" * --draft --prerelease --target "$GITHUB_SHA" --title "FileKey for Linux $version" --notes-file ../notes.md
+        working-directory: desktop/built
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}

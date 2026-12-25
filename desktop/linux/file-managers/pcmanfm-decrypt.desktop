@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Action
+Name=Decrypt with FileKey
+Icon=app.filekey.FileKey
+Profiles=files;
+
+[X-Action-Profile files]
+Basenames=*.filekey;
+Matchcase=false
+MimeTypes=all/allfiles;
+SelectionCount=>0
+Exec=filekey --decrypt -- %F
