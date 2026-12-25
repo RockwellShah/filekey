@@ -2,7 +2,7 @@
 
 One app for both systems, written in Rust after [FileKey for Mac](../mac). It uses the same passkey as [filekey.app](https://filekey.app/web/) and the Mac app, and files go every way between them. Right-click any file or folder to encrypt it, and double-click an encrypted one to decrypt it.
 
-It needs Windows 11 (22H2 or later, for passkeys), or a Linux desktop about as new as Ubuntu 22.04. Both x64 and ARM.
+It needs Windows 11 (22H2 or later, for passkeys), or a Linux desktop about as new as Ubuntu 22.04. Both x64 and ARM. Windows on ARM also takes a processor with instructions for encryption, which all computers that come with it have.
 
 ## What's where
 

@@ -44,6 +44,9 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let Some(copy) = copy else { return ExitCode::SUCCESS };
+    if !system::can_encrypt() {
+        return ExitCode::FAILURE;
+    }
     // Once the windows' own thread breaks, nothing can be done with FileKey any more. The next launch removes what it was writing.
     let (usual, windows) = (panic::take_hook(), thread::current().id());
     panic::set_hook(Box::new(move |what| {
