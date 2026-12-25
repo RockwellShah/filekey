@@ -13,7 +13,7 @@ use filekey_app::updates::Found;
 use filekey_core::Result;
 use filekey_core::files::Files;
 use filekey_passkeys::{Answer, Created, Via};
-use slint::{ComponentHandle, Timer, TimerMode};
+use slint::{Timer, TimerMode};
 use std::any::Any;
 use std::cell::Cell;
 use std::fs;
@@ -630,6 +630,7 @@ impl Measure {
 }
 
 fn main() {
+    system::keep_memory_low();
     let mut arguments = std::env::args().skip(1);
     let folder = PathBuf::from(arguments.next().expect("a folder to work in"));
     let steps: Vec<String> = arguments.collect();

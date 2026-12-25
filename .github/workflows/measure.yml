@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: measure-${{ github.ref }}
@@ -23,12 +22,6 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v7
-        with:
-          pattern: "{windows-*,FileKey-for-Microsoft-Store}"
-          path: beta
-          run-id: 51685420494
-          github-token: ${{ github.token }}
       - run: |
           New-Item -ItemType Directory app/examples, explorer/examples -Force | Out-Null
           Copy-Item ../.github/measure/measure.rs app/examples/
@@ -36,7 +29,19 @@ jobs:
           cargo build --release --locked -p filekey -p filekey-core -p filekey-explorer --example measure --example fk --example menu
           if ($LASTEXITCODE) { exit 1 }
         working-directory: desktop
-      - run: ./.github/measure/measure.ps1 beta desktop/target/release/examples
+      - run: ./.github/measure/measure.ps1 . desktop/target/release/examples -Parts core, app
+      # What someone sees whose processor has no instructions for encryption: FileKey, made to think so.
+      - if: matrix.os == 'windows-11-arm'
+        run: |
+          $at = "app/src/system/windows/mod.rs"
+          $text = Get-Content $at -Raw
+          $new = $text.Replace("    if !can {", "    let can = false;`n    if !can {")
+          if ($new -eq $text) { throw "there's nothing to change" }
+          Set-Content $at $new -NoNewline
+          cargo build --release --locked -p filekey --bin filekey
+          if ($LASTEXITCODE) { exit 1 }
+          ../.github/measure/message.ps1 target/release/filekey.exe
+        working-directory: desktop
 
   linux:
     strategy:
