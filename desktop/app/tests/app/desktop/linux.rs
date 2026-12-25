@@ -2,6 +2,7 @@
 
 use super::{Chosen, Stops};
 use crate::Test;
+use crate::stand::key;
 use crate::wait::{a_moment, until};
 use filekey_app::app::{Request, Route};
 use filekey_app::computer::{Choosing, Computer};
@@ -678,4 +679,30 @@ pub async fn a_screen_reader_is_noticed() {
     }
     program.ends().await;
     copy.name().release();
+}
+
+/// How much of this program is in memory, in MB.
+fn memory() -> u64 {
+    let status = fs::read_to_string("/proc/self/status").unwrap();
+    let now = status.lines().find_map(|line| line.strip_prefix("VmRSS:")).unwrap();
+    now.trim().strip_suffix(" kB").unwrap().parse::<u64>().unwrap() / 1024
+}
+
+/// glibc would keep much of it for itself.
+pub async fn what_a_large_folder_took_goes_back() {
+    let t = Test::new();
+    let folder = t.path("Folder");
+    let inside = (0..8).fold(folder.clone(), |path, _| path.join("long name ".repeat(24).trim_end()));
+    fs::create_dir_all(&inside).unwrap();
+    (0..5_000).for_each(|n| fs::write(inside.join(n.to_string()), "").unwrap());
+    let before = memory();
+    t.lock(&[&folder]);
+    t.prompt().await.answer(&key(1));
+    t.idle().await;
+    fs::remove_dir_all(&folder).unwrap();
+    t.unlock(&[&t.path("Folder.zip.filekey")]);
+    t.prompt().await.answer(&key(1));
+    t.idle().await;
+    assert_eq!(fs::read_dir(&inside).unwrap().count(), 5_000);
+    assert!(memory() < before + 8, "{before} MB before it, and {} after", memory());
 }

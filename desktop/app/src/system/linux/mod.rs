@@ -41,6 +41,25 @@ pub fn can_encrypt() -> bool {
     true
 }
 
+/// Have large pieces of memory go back to Linux as soon as they're free. glibc begins that way, but once a folder with a great many files
+/// has come by it keeps up to 64 MB for as long as FileKey runs, unless it's told not to change that (mallopt(3), M_MMAP_THRESHOLD).
+pub fn keep_memory_low() {
+    // SAFETY: It sets that and nothing else.
+    #[cfg(target_env = "gnu")]
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
+    }
+}
+
+/// The small pieces go back too, now that the work is done.
+pub fn give_back_memory() {
+    // SAFETY: Only what's free goes.
+    #[cfg(target_env = "gnu")]
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
 /// The number that a window goes by here, for what goes over it. There's none that other programs know.
 pub fn handle(_window: &slint::Window) -> Option<isize> {
     None

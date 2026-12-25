@@ -8,8 +8,8 @@ use super::{App, AtLock, done, verb};
 use crate::computer::{Chooser, Choosing};
 use crate::ending::Ending;
 use crate::job::{Mode, Tracker};
-use crate::tasks;
 use crate::wording::{self, KeySource};
+use crate::{system, tasks};
 use filekey_core::files::names::{display_name, display_os_name};
 use filekey_core::files::{self, Decrypted, Files, RecoveryFileContents, Unlocked};
 use filekey_core::format::{Identity, Namespace, fingerprint};
@@ -165,6 +165,10 @@ impl App {
             app.refresh_progress();
             app.show_waiting_report();
             app.close_progress_if_done();
+            // It may be there all day with nothing more to do.
+            if app.jobs.borrow().is_empty() {
+                system::give_back_memory();
+            }
         });
     }
 
