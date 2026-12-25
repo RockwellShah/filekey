@@ -34,7 +34,7 @@ cargo run -p filekey
 cargo test --workspace
 ```
 
-That includes FileKey from end to end: `app/tests/app/` presses the buttons in its real windows and works on real files, with only the computer around it played (its passkeys, choosers, clipboard and clock). They cover the same cases as [`mac/STORIES.md`](../mac/STORIES.md). On Linux it runs without a screen, but not without D-Bus.
+That includes FileKey from end to end: `app/tests/app/` presses the buttons in its real windows and works on real files, with only the computer around it played (its passkeys, choosers, clipboard and clock). They cover the same cases as [`mac/STORIES.md`](../mac/STORIES.md). On Linux it runs without a screen, but not without D-Bus. How much memory a large file or folder takes is tested too.
 
 `.github/workflows/desktop.yml` runs those on real Windows and Linux machines, and also:
 
