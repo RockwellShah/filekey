@@ -510,18 +510,18 @@ impl App {
     /// passkey prompt is up, that waits until it's done.
     fn report(self: &Rc<Self>, line: String, at_lock: AtLock) {
         self.add_to_report(line, at_lock);
+        self.show_report();
         self.show_waiting_report();
     }
 
+    /// `show_report` comes after it, once for however many lines there are.
     fn add_to_report(&self, line: String, at_lock: AtLock) {
         self.say(&line);
         self.report.borrow_mut().push(Reported { text: line, at_lock });
-        self.show_report();
     }
 
     fn show_report(&self) {
-        let lines: Vec<_> = self.report.borrow().iter().map(|line| line.text.clone()).collect();
-        self.progress.show_report(&lines);
+        self.progress.show_report(self.report.borrow().iter().map(|line| line.text.as_str()));
         self.refresh();
     }
 
