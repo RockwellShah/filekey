@@ -142,11 +142,11 @@ $noted | Remove-Item -Recurse
 $asks = New-Item "HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE" -Force
 $asks | New-ItemProperty -Name DisablePrivacyExperience -Value 1 | Out-Null
 Stop-Process -Name explorer -Force
-$told = try { Until "what opens at login" { Get-Told } 60 } catch { $null }
-Start-Sleep 20
-$told = @($told) + @(Get-Told)
+$told = @(try { Until "what opens at login" { Get-Told } 60 } catch { })
 if ($told) {
-    Check "at login, FileKey is told that it's that" ($told -contains "--at-login")
+    # Windows takes its time between one and the next.
+    $is_told = { $script:told += @(Get-Told); $told -contains "--at-login" }
+    Check "at login, FileKey is told that it's that" $(try { Until "that" $is_told 90 } catch { Write-Host "     $_ What was: $($told -join ", ")" })
 } else {
     Write-Host "     Explorer opens nothing at login on this computer, so what FileKey is told then isn't tested here."
 }
