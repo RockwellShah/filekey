@@ -1,3 +1,9 @@
 # FileKey brings Microsoft's C library itself, so it also runs where nothing has installed that yet.
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# With ARM, it's made for processors that have instructions for encryption, as those of all computers that come with Windows do. What
+# encrypts here can't ask Windows for them while it runs, and would do without, which takes about ten times as long. FileKey asks once, and
+# says so where there are none (app/src/system/windows/mod.rs).
+[target.'cfg(all(windows, target_arch = "aarch64"))']
+rustflags = ["-C", "target-feature=+aes,+sha2"]

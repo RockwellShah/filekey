@@ -201,6 +201,11 @@ pub struct AuthData {
 }
 
 impl AuthData {
+    /// What it's made of, for the log.
+    pub fn outline(&self) -> String {
+        format!("flags 0x{:02X}, extensions {}", self.flags, self.extensions.as_ref().map_or("none".into(), Cbor::outline))
+    }
+
     pub fn new(bytes: &[u8]) -> Result<Self, Error> {
         let (rp_hash, rest) = bytes.split_first_chunk::<32>().ok_or_else(malformed)?;
         let (&[flags, _, _, _, _], mut rest) = rest.split_first_chunk::<5>().ok_or_else(malformed)?;

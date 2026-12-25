@@ -18,6 +18,10 @@ All encryption and decryption happen in your browser, on your device. Your files
 
 The website sets no cookies and runs no analytics. Your light or dark theme preference is stored locally in your browser, not sent anywhere.
 
+## The apps
+
+FileKey for Mac, Windows and Linux works the same way. Files are encrypted and decrypted on your computer, and nothing about you or your files is sent to us. The apps go online only when you choose Check for Updates, which asks this website for the newest version, or when you use a passkey on your phone. Your computer and your phone then connect through Apple's or Google's servers, with everything encrypted.
+
 ## Hosting
 
 The site is served as static files by our hosting provider, which may keep standard, short-lived server logs (such as IP addresses) for security and abuse prevention, as nearly all web hosts do. We do not use those logs to identify or track you.

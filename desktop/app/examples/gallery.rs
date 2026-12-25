@@ -94,19 +94,19 @@ async fn show_all(gallery: &Gallery) {
     progress.set_buttons(true, false);
     progress.present();
     gallery.picture(progress.window().window(), "progress").await;
-    let report: Vec<_> = (1..=9)
+    let report: Vec<String> = (1..=9)
         .map(|n| match n {
             1 => "Couldn't encrypt “A rather long name for a file, which goes on and on.pdf” because the passkey prompt was cancelled."
                 .into(),
             n => format!("Couldn't decrypt “Report {n}.pdf.filekey”: it was encrypted with a different passkey, or it has been changed."),
         })
         .collect();
-    progress.show_report(&report);
+    progress.show_report(report.iter().map(String::as_str));
     progress.show_request(Some("This passkey prompt is for encrypting “Report.pdf”. 2 others are waiting."));
     gallery.picture(progress.window().window(), "progress-report").await;
     progress.show_rows(&[]);
     progress.show_request(None);
-    progress.show_report(&report[..1]);
+    progress.show_report(report[..1].iter().map(String::as_str));
     progress.set_buttons(false, true);
     gallery.picture(progress.window().window(), "progress-done").await;
     progress.put_away();

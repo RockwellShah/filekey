@@ -19,6 +19,8 @@ pub struct Prompt {
     pub over: Option<isize>,
     /// Told whenever the person gets on with it (a code scanned, a touch, a PIN), so that they get the whole time again.
     pub moved: Rc<dyn Fn()>,
+    /// Told what happens behind it, for whoever looks into why it came to nothing. There are no keys, IDs, names or PINs in that.
+    pub log: Rc<dyn Fn(&str)>,
     /// Closes it once it ends.
     pub stop: Rc<Ending>,
 }

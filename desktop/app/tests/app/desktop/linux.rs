@@ -2,6 +2,7 @@
 
 use super::{Chosen, Stops};
 use crate::Test;
+use crate::stand::key;
 use crate::wait::{a_moment, until};
 use filekey_app::app::{Request, Route};
 use filekey_app::computer::{Choosing, Computer};
@@ -144,7 +145,9 @@ impl Program {
         self.0.emit_signal(None::<&str>, path, interface, signal, body).await.unwrap();
     }
 
+    /// What it was asked last is answered by then: its thread, which does one thing after another, asks the bus something first.
     async fn ends(self) {
+        zbus::fdo::DBusProxy::new(&self.0).await.unwrap().get_id().await.unwrap();
         self.0.close().await.unwrap();
     }
 }
@@ -676,4 +679,38 @@ pub async fn a_screen_reader_is_noticed() {
     }
     program.ends().await;
     copy.name().release();
+}
+
+/// zbus has threads of its own for a moment. One that stays would wake up twice a second, all day.
+pub async fn nothing_that_helped_with_the_bus_stays() {
+    let copy = this_copy().await;
+    let is_helper = |thread: fs::DirEntry| fs::read_to_string(thread.path().join("comm")).is_ok_and(|name| name.starts_with("blocking"));
+    until("them to go", || !fs::read_dir("/proc/self/task").unwrap().flatten().any(is_helper)).await;
+    copy.name().release();
+}
+
+/// How much of this program is in memory, in MB.
+fn memory() -> u64 {
+    let status = fs::read_to_string("/proc/self/status").unwrap();
+    let now = status.lines().find_map(|line| line.strip_prefix("VmRSS:")).unwrap();
+    now.trim().strip_suffix(" kB").unwrap().parse::<u64>().unwrap() / 1024
+}
+
+/// glibc would keep much of it for itself.
+pub async fn what_a_large_folder_took_goes_back() {
+    let t = Test::new();
+    let folder = t.path("Folder");
+    let inside = (0..8).fold(folder.clone(), |path, _| path.join("long name ".repeat(24).trim_end()));
+    fs::create_dir_all(&inside).unwrap();
+    (0..5_000).for_each(|n| fs::write(inside.join(n.to_string()), "").unwrap());
+    let before = memory();
+    t.lock(&[&folder]);
+    t.prompt().await.answer(&key(1));
+    t.idle().await;
+    fs::remove_dir_all(&folder).unwrap();
+    t.unlock(&[&t.path("Folder.zip.filekey")]);
+    t.prompt().await.answer(&key(1));
+    t.idle().await;
+    assert_eq!(fs::read_dir(&inside).unwrap().count(), 5_000);
+    assert!(memory() < before + 8, "{before} MB before it, and {} after", memory());
 }

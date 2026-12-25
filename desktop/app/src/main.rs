@@ -26,6 +26,7 @@ filekey --version
 FileKey asks for your passkey in a window of its own.";
 
 fn main() -> ExitCode {
+    system::keep_memory_low();
     let mut arguments = env::args_os().skip(1).peekable();
     if arguments.peek().is_some_and(|first| first == "--version") {
         system::use_terminal();
@@ -44,6 +45,9 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let Some(copy) = copy else { return ExitCode::SUCCESS };
+    if !system::can_encrypt() {
+        return ExitCode::FAILURE;
+    }
     // Once the windows' own thread breaks, nothing can be done with FileKey any more. The next launch removes what it was writing.
     let (usual, windows) = (panic::take_hook(), thread::current().id());
     panic::set_hook(Box::new(move |what| {

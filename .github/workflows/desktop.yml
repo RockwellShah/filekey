@@ -276,3 +276,31 @@ jobs:
           name: FileKey-for-Linux-${{ matrix.processor }}
           path: desktop/built
       - run: docker run --rm -v "$PWD:/desktop:ro" "${{ matrix.system }}" /desktop/tests/packages.sh /desktop/built
+
+  # A commit whose message starts with "release(linux)" also gets a draft of its release on GitHub, with the packages that have passed
+  # all of that. Nobody else sees a draft, and it makes no tag until it's published.
+  draft-linux-release:
+    if: startsWith(github.event.head_commit.message, 'release(linux)')
+    needs: [test, disks, passkeys, exchange-open, install-on-linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: FileKey-for-Linux-*
+          merge-multiple: true
+          path: desktop/built
+      - run: |
+          IFS=- read -r version build < <(dpkg-deb -f *_amd64.deb Version)
+          {
+              cat ../linux/release.md
+              printf -- '- Version %s (%s)\n\n**SHA-256**\n```\n%s\n```\n' "$version" "$build" "$(sha256sum *)"
+          } | tee ../notes.md
+          gh release create "linux-$version" * --draft --prerelease --target "$GITHUB_SHA" --title "FileKey for Linux $version" --notes-file ../notes.md
+        working-directory: desktop/built
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}

@@ -13,7 +13,7 @@ FileKey encrypts files with passkeys, on your own device. Use it in your browser
 - ✅ **Passkey-Based Encryption** – Uses your existing passkey, password manager, or hardware security key.
 - ✅ **No Cloud** – Files are sealed with AES-256 on your device. Nothing is ever uploaded.
 - ✅ **Secure Sharing** – Encrypt a file to someone's Share Key, or post a "send me a file" link.
-- ✅ **Recovery Codes** – Optional offline recovery codes so you're never locked out.
+- ✅ **Recovery Codes & Backup Keys** – Optional recovery codes and backup keys so you're never locked out.
 - ✅ **Folders & Large Files** – Encrypt whole folders and multi-gigabyte files easily.
 - ✅ **Offline** – Runs 100% offline. Installable as a PWA or desktop app.
 
@@ -29,49 +29,14 @@ FileKey encrypts files with passkeys, on your own device. Use it in your browser
 
 ---
 
-### 🖥️ FileKey for Mac
+### 🖥️ Get FileKey
 
-Encrypt and decrypt files from Finder's right-click menu: choose Encrypt with FileKey or Decrypt with FileKey, and use your passkey. It's the same passkey as the web app's, so files go both ways between them. Sharing is in the web app for now.
-
-Download it at **[filekey.app/mac](https://filekey.app/mac/)** (macOS 15 or later). The source is in [`mac/`](mac).
-
----
-
-### 👨‍💻 How to Use FileKey on the Web
-
-1. **Create your FileKey**<br>
-   Create a passkey stored in your password manager or security key (iCloud Keychain, Google Password Manager, 1Password, a YubiKey, etc.).
-
-2. **Encrypt files**<br>
-   Drop any file (or a whole folder) into FileKey. It's encrypted instantly with AES-256 and saved as `name.filekey`.
-
-3. **Decrypt files**<br>
-   Drop the encrypted file back in. Your passkey unlocks it, locally and securely.
-
-4. **Share privately**<br>
-   Encrypt a file to someone's Share Key (only they can open it), or share a "send me a file" link to receive encrypted files from anyone.
-
-5. **Save a recovery code**<br>
-   Optionally save a one-time recovery code so you can get back into your files even if you lose your passkey.
-
----
-
-### 💾 Supported Systems for the Web
-
-FileKey needs a passkey provider that supports the WebAuthn **PRF extension**: a compatible password manager (Apple Passwords, Google Password Manager, 1Password, etc.) or a FIDO2 hardware security key (YubiKey 5 / Bio Series). Your browser and OS must also support WebAuthn + PRF. A non-exhaustive compatibility table:
-
-| Platform | Passkey providers | Notes |
-|----------|-------------------|-------|
-| **macOS** | Apple Passwords, 1Password, YubiKey | Safari ≥ 17 or Chrome ≥ 112. YubiKeys may not work in Safari. |
-| **iOS / iPadOS** | Apple Passwords, 1Password | Safari ≥ 17 or Chrome ≥ 112. |
-| **Windows** | 1Password, YubiKey | Edge ≥ 112 or Chrome ≥ 112. Requires Windows 11. |
-| **Android** | Google Password Manager, 1Password, YubiKey | Chrome ≥ 112. |
-| **Linux** | YubiKey (via browser) | Recent Chrome / Chromium browsers. |
-
-> ⚠️ **Notes:**
-> - The provider must implement the WebAuthn PRF extension; support varies by app and version, so if a manager doesn't work yet, it likely hasn't shipped PRF.
-> - Chromium-based browsers (Brave, Vivaldi, Opera) generally work.
-> - Windows 10 and earlier don't support PRF.
+| | Where | What you get |
+|---|---|---|
+| **Web** | [filekey.app/web](https://filekey.app/web/) | Runs in your browser. Encrypt, decrypt, share, and receive files. Works offline. Can be installed as a PWA. [How it works and supported systems](docs/web.md) |
+| **Mac** | [filekey.app/mac](https://filekey.app/mac/) | Encrypt and decrypt from Finder's right-click menu. macOS 15 or later. |
+| **Linux (beta)** | [filekey.app/linux](https://filekey.app/linux/) | Encrypt and decrypt from your file manager's right-click menu. Ubuntu 22.04 or later, Fedora and more. |
+| **Windows** | Coming Soon... | ⏳ |
 
 ---
 
@@ -87,39 +52,12 @@ Shared files are encrypted to the recipient's public key with HPKE (Hybrid Publi
 
 ---
 
-### 🔁 Sharing
+### 🔑 Recovery
 
-Every FileKey user has a unique Share Key, a long public string you'll find in the menu under "Your Share Key." It's safe to share openly; it's a public address, not a secret.
+Losing your passkey would normally mean getting locked out of your files, but FileKey gives you two ways to prevent that:
 
-#### 📤 Sharing a file
-
-1. Choose Share when encrypting (or send to a saved contact).
-2. Enter the recipient's Share Key.
-3. FileKey produces a file only that recipient can open, named `name.shared.filekey`. Send it by any method: email, messaging, file transfer.
-
-#### 📥 Receiving a shared file
-
-1. Open FileKey and authenticate.
-2. Drop the `.shared.filekey` file in.
-3. FileKey recognizes it and decrypts it with your key.
-
-#### 📨 "Send me a file"
-
-Share a "send me a file" link (it embeds your Share Key). Anyone (no account, no passkey) can use it to encrypt a file *to you* right in their browser, then send you the result. Only you can open it.
-
-#### 🔐 Security details
-
-- Your private keys never leave your device.
-- Shared files are locked to a specific recipient (public-key, end-to-end).
-- All encryption and decryption happen on your device, with no servers involved.
-- Files are sealed with AES-256.
-- Your Share Key is public and can be shared openly.
-
----
-
-### 🔑 Recovery Codes
-
-Because your identity comes from your passkey, losing that passkey would normally mean losing access. FileKey offers an optional recovery code, a 24-word phrase (BIP39) that backs up your identity. Save it once, keep it somewhere safe, and you can restore access later.
+- **Recovery code:** a 24-word phrase (BIP39) that backs up your identity. Save it once and keep it somewhere safe.
+- **Backup key** (FileKey for Mac and Linux): a second passkey plus an encrypted recovery file that holds your recovery code. Set it up under **Recovery > Set Up a Backup Key**. Save the backup key somewhere other than your main passkey, like another password manager or a security key, and keep a copy of the file somewhere you can always reach. To get back in, choose **Recovery > Decrypt with Backup Key**. Neither works alone: the file is unreadable without the backup key, and the backup key opens only the file.
 
 FileKey also ships a self-contained offline recovery tool (`recover.html`): a single HTML file you can keep on disk. With your recovery code it decrypts your `.filekey` files entirely offline, even if the FileKey website ever disappears.
 
@@ -127,21 +65,12 @@ FileKey also ships a self-contained offline recovery tool (`recover.html`): a si
 
 ### 🫥 What Happens if FileKey Disappears?
 
-Two safety nets:
+Your files don't depend on FileKey staying operational. You can always decrypt your files even if filekey.app disappears. Here's how:
 
-1. **The offline recovery tool** (above) opens your files with just your recovery code, no website required.
-2. **Install FileKey as an app** so it keeps working offline:
-
-#### 💻 Desktop (Chrome / Edge / Brave)
-Open FileKey, click the Install icon in the address bar, and confirm. It opens as a standalone offline app.
-
-#### 📱 iOS / iPadOS (Safari)
-Open FileKey in Safari → tap Share → Add to Home Screen → Add.
-
-#### 🤖 Android (Chrome / Edge / Brave / Samsung Internet)
-Open FileKey → tap Add to Home screen (banner or ⋮ menu) → confirm.
-
-Because FileKey is a static site with no backend, you can also self-host it (see below).
+- **FileKey for Mac:** on a Mac where you've already used it, it keeps decrypting with your passkey. On a new Mac, use your recovery code under Recovery > Decrypt with Recovery Code.
+- **FileKey for Linux:** it asks your security key or phone for the passkey itself, so it keeps decrypting on any computer.
+- **Installed web app:** install FileKey from your browser and it keeps running offline with your passkey. [How to install](docs/web.md#-install-filekey-as-an-app)
+- **Offline recovery tool:** `recover.html` is a single file you keep on disk. With your recovery code it decrypts your files anywhere.
 
 ---
 
@@ -153,7 +82,7 @@ This repository holds all of FileKey's apps:
 |--------|------|
 | [`reference/`](reference) | The web app: the crypto core (`src/`), the site (`web/`) and their tests |
 | [`mac/`](mac) | FileKey for Mac, in Swift, tested against the core in `reference/` |
-| [`desktop/`](desktop) | FileKey for Windows and Linux, in Rust, tested against the other two. Not released yet. |
+| [`desktop/`](desktop) | FileKey for Windows and Linux, in Rust, tested against the other two. Linux is in beta, and Windows isn't released yet. |
 
 The web app is a static site built with [Bun](https://bun.sh):
 
@@ -179,11 +108,23 @@ FileKey 1.1 uses a new, standards-based format and cannot open files made by the
 
 ---
 
+### 😎 Is this vibe coded/AI-slop?!?
+
+No. While agents helped engineer this, it's not "vibe coded." We originally built **[v1 of FileKey](https://github.com/RockwellShah/filekey/tree/v1)** by hand in late 2024, which was made to encrypt files with passkeys. With AI models we made a number of improvements to FileKey and hardened its security over time.
+
+A few years ago we did our first passkey-based encryption app called **[bitnote](https://www.bitnote.xyz/)**, which was made entirely by hand, and had a full security audit from Cure53, a pretty reputable cybersecurity firm (they are the same guys that do audits of 1Password, Mullvad, ExpressVPN, MetaMask, etc.).
+
+We have a history building applications like this, and we're pretty passionate about the space.
+
+---
+
 ### 🔗 Links
 
 > 🔒 **[filekey.app/web](https://filekey.app/web/)**: the web app
 >
 > 🖥️ **[filekey.app/mac](https://filekey.app/mac/)**: FileKey for Mac
+>
+> 🐧 **[filekey.app/linux](https://filekey.app/linux/)**: FileKey for Linux, in beta
 >
 > 📜 **[Substack](https://filekey.substack.com/)**: our blog
 >

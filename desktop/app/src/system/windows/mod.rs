@@ -26,17 +26,20 @@ use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, M
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, IsProcessorFeaturePresent, PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE, TerminateProcess,
+};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, GetSystemMetricsForDpi, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::{
     FOLDERID_Documents, FOLDERID_LocalAppData, KF_FLAG_DEFAULT, KF_FLAG_RETURN_FILTER_REDIRECTION_TARGET, KNOWN_FOLDER_FLAG,
     SHGetKnownFolderPath,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowRect, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, SM_CXICON, SM_CXSMICON,
-    SPI_GETSCREENREADER, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowPos, SystemParametersInfoW, WM_SETICON,
+    GetCursorPos, GetWindowRect, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, MB_ICONERROR, MB_SETFOREGROUND,
+    MessageBoxW, SM_CXICON, SM_CXSMICON, SPI_GETSCREENREADER, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowPos,
+    SystemParametersInfoW, WM_SETICON,
 };
-use windows::core::{BOOL, GUID, PCWSTR, PWSTR};
+use windows::core::{BOOL, GUID, PCWSTR, PWSTR, w};
 use windows_registry::CURRENT_USER;
 
 /// Answer in the terminal that FileKey was started in. A program with windows has none here by itself.
@@ -52,6 +55,26 @@ pub fn exit(code: u8) -> ! {
     let _ = unsafe { TerminateProcess(GetCurrentProcess(), code.into()) };
     process::abort()
 }
+
+/// Whether FileKey can encrypt with this computer's processor. If not, this says so. With ARM, it's made to use instructions for it that a
+/// few processors don't have (.cargo/config.toml).
+pub fn can_encrypt() -> bool {
+    // SAFETY: It only asks.
+    let has_them = || unsafe { IsProcessorFeaturePresent(PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE) }.as_bool();
+    let can = !cfg!(target_arch = "aarch64") || has_them();
+    if !can {
+        let why = w!("FileKey can't run on this computer. It needs a processor with built-in encryption.");
+        // SAFETY: Both texts are the program's own.
+        unsafe { MessageBoxW(None, why, w!("FileKey"), MB_ICONERROR | MB_SETFOREGROUND) };
+    }
+    can
+}
+
+/// Windows takes back what's free by itself.
+pub fn keep_memory_low() {}
+
+/// As above.
+pub fn give_back_memory() {}
 
 /// The number that a window goes by here (its `HWND`), for what goes over it.
 pub fn handle(window: &slint::Window) -> Option<isize> {

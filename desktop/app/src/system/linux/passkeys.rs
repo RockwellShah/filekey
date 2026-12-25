@@ -36,6 +36,7 @@ enum Event<T> {
     Using(Via),
     AskPin(PinAsk, Reply<Zeroizing<String>>),
     Pick(Vec<String>, Reply<usize>),
+    Log(String),
     Pressed(Choice),
     Closed,
     Done(Result<T>),
@@ -65,6 +66,7 @@ impl<T: Send> Prompter for Courier<T> {
 
     fn log(&self, line: &str) {
         note(&format!("passkey: {line}"));
+        self.send(Event::Log(line.to_owned()));
     }
 }
 
@@ -189,6 +191,10 @@ impl Passkeys {
                         Some(Question::Pick(reply)) => drop(reply.send(up.panel.chosen())),
                         None => continue,
                     },
+                    Event::Log(line) => {
+                        (prompt.log)(&line);
+                        continue;
+                    }
                     Event::Pressed(_) | Event::Closed => break Error::new("declined", "Cancelled"),
                     Event::Done(result) => return result,
                 }
@@ -259,7 +265,7 @@ impl Asked {
                 keys != keys_before || misses > misses_before
             }),
             Event::Using(_) | Event::AskPin(..) | Event::Pick(..) | Event::Pressed(_) => true,
-            Event::Closed | Event::Done(_) => false,
+            Event::Log(_) | Event::Closed | Event::Done(_) => false,
         }
     }
 
@@ -283,8 +289,13 @@ impl Asked {
 
     fn phone_screen(&self, step: &phone::Step) -> Screen {
         match step {
+            // It's about a passkey that the phone has just saved or used, so this isn't the first code. It may look like the same one.
+            phone::Step::Scan(text) if self.via == Some(Via::Phone) => Screen {
+                code: Some(picture(text)),
+                ..self.saying("scan", "Scan one more code", "Open your phone's camera again, and use the same passkey.")
+            },
             phone::Step::Scan(text) => Screen {
-                note: if self.via.is_none() { self.key_note() } else { String::new() },
+                note: self.key_note(),
                 code: Some(picture(text)),
                 ..self.saying(
                     "scan",

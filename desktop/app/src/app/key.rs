@@ -9,14 +9,16 @@ use crate::ending::Ending;
 use crate::job::Mode;
 use crate::system;
 use crate::wording::{self, KeySource};
+use filekey_core::files::names::display_name;
 use filekey_core::format::Identity;
 use filekey_core::{Error, Result};
 use filekey_passkeys::{Answer, Created, Via};
 use slint::{ComponentHandle, Timer};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 /// What the passkey is being asked for.
 pub(super) struct Asking {
@@ -72,6 +74,9 @@ impl Key {
         Self { identity: identity.into(), source, setup: None }
     }
 }
+
+/// The most steps of one prompt that the log has: the last ones.
+const MOST_STEPS: usize = 30;
 
 /// Where a passkey answered from, after "via".
 pub(super) fn place_of(via: Via) -> &'static str {
@@ -165,17 +170,32 @@ impl App {
             }
         });
         moved();
-        let mut asked = open(Prompt { title, over, moved, stop: step.ending.clone() });
-        let answer = step.ending.or(&mut asked).await;
+        let (opened, steps) = (Instant::now(), Rc::new(RefCell::new(Vec::new())));
+        let log = {
+            let steps = steps.clone();
+            Rc::new(move |line: &str| {
+                let mut steps = steps.borrow_mut();
+                if steps.len() == MOST_STEPS {
+                    steps.remove(0);
+                }
+                steps.push(format!("{:.1} s {}", opened.elapsed().as_secs_f32(), display_name(line)));
+            })
+        };
+        let mut asked = open(Prompt { title, over, moved, log, stop: step.ending.clone() });
+        let mut answer = step.ending.or(&mut asked).await;
         self.set_prompt_stays(false);
         step.rest();
-        if !saves || !step.ending.is_ended() {
-            return answer;
+        if saves && step.ending.is_ended() {
+            // The prompt has closed, so nothing says any more what it was for.
+            self.asking.take();
+            self.show_asking();
+            answer = asked.await;
         }
-        // The prompt has closed, so nothing says any more what it was for.
-        self.asking.take();
-        self.show_asking();
-        asked.await
+        let steps = steps.take();
+        if answer.is_err() && !steps.is_empty() {
+            self.say(&format!("Details: {}.", steps.join("; ")));
+        }
+        answer
     }
 
     /// Whether a prompt is up that has no time limit. The menu has Stop for as long.

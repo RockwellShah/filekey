@@ -5,6 +5,7 @@
 //! tags, floats or indefinite lengths, no key twice, a depth limit) and leniently where real keys differ: text with broken
 //! UTF-8 (a user name a key cut short in the middle of a character) is read with replacements.
 
+use filekey_core::files::names::display_name;
 use filekey_core::{Error, Result};
 use zeroize::Zeroize;
 
@@ -101,6 +102,27 @@ impl Cbor {
             Self::Array(items) => items.iter_mut().for_each(Self::wipe),
             Self::Map(entries) => entries.iter_mut().for_each(|(_, value)| value.wipe()),
             _ => {}
+        }
+    }
+
+    /// What it's made of, for the log: its maps' keys, what's true or false, and of everything else only its kind and how long it is.
+    pub fn outline(&self) -> String {
+        let list = |parts: Vec<String>| parts.join(", ");
+        match self {
+            Self::Int(_) => "int".into(),
+            Self::Bytes(bytes) => format!("{} bytes", bytes.len()),
+            Self::Text(text) => format!("text of {}", text.len()),
+            Self::Array(items) => format!("[{}]", list(items.iter().map(Self::outline).collect())),
+            Self::Map(entries) => {
+                let name = |key: &Self| match key {
+                    Self::Int(n) => n.to_string(),
+                    Self::Text(text) => display_name(text),
+                    key => key.outline(),
+                };
+                format!("{{{}}}", list(entries.iter().map(|(key, value)| format!("{}: {}", name(key), value.outline())).collect()))
+            }
+            Self::Bool(on) => on.to_string(),
+            Self::Null => "null".into(),
         }
     }
 
@@ -311,6 +333,17 @@ mod tests {
     #[test]
     fn broken_text_is_read() {
         assert_eq!(Cbor::decode(&from_hex("6261c3").unwrap()).unwrap(), Cbor::from("a\u{FFFD}"));
+    }
+
+    #[test]
+    fn an_outline_has_no_values_in_it() {
+        let answer = map! {
+            1 => map! {"id" => &[7; 16][..]},
+            4 => map! {"name" => "someone", "\u{202E}odd" => Cbor::Null},
+            8 => map! {"prf" => map! {"enabled" => true, "results" => Cbor::Array(vec![5.into()])}},
+        };
+        let outline = "{1: {id: 16 bytes}, 4: {name: text of 7, odd: null}, 8: {prf: {enabled: true, results: [int]}}}";
+        assert_eq!(answer.outline(), outline);
     }
 
     #[test]

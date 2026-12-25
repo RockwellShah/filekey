@@ -8,8 +8,10 @@ use filekey_app::computer::Wanted;
 use filekey_app::job::Mode;
 use filekey_passkeys::Via;
 use slint::platform::Key;
+use std::cell::Cell;
 use std::fs;
 use std::path::Path;
+use std::rc::Rc;
 use std::time::Duration;
 
 pub async fn a_lock_and_an_unlock_each_ask_for_the_passkey() {
@@ -72,6 +74,26 @@ pub async fn a_passkey_that_gives_no_key_is_reported() {
     t.prompt().await.fail("passkey_failed", "the passkey prompt couldn't finish (error 7). Try again");
     t.report_is(&["Didn't decrypt “notes.txt.filekey”. The passkey prompt couldn't finish (error 7). Try again."]).await;
     assert_eq!(t.listing(), ["notes.txt.filekey", "report.txt"]);
+}
+
+pub async fn what_happened_behind_a_prompt_is_logged_if_it_came_to_nothing() {
+    let t = Test::new();
+    let file = t.file("report.txt", "Hello");
+    t.lock(&[&file]);
+    let prompt = t.prompt().await;
+    prompt.log("touched");
+    prompt.answer(&key(1));
+    t.idle().await;
+    assert!(!t.log().iter().any(|line| line.contains("touched")));
+    t.unlock(&[&t.path("report.txt.filekey")]);
+    let prompt = t.prompt().await;
+    (0..40).for_each(|n| prompt.log(&format!("step {n}")));
+    prompt.log("key \"\u{202E}Someone's\"");
+    prompt.fail("security_key_failed", "The security key couldn't do that (error 51)");
+    t.report_is(&["Didn't decrypt “report.txt.filekey”. The security key couldn't do that (error 51)."]).await;
+    let log = t.log();
+    let details = log.iter().find(|line| line.starts_with("Details: ")).unwrap();
+    assert!(details.contains(" s step 39; ") && details.ends_with(" s key \"Someone's\".") && !details.contains("step 10;"), "{details}");
 }
 
 pub async fn a_prompt_with_no_answer_closes_when_its_time_is_up() {
@@ -282,6 +304,23 @@ pub async fn a_long_report_is_cut_short() {
     let report = t.report();
     assert_eq!((report.len(), report[6].as_str()), (7, "…and 2 more. See Logs in the FileKey menu for all of them."));
     (1..=8).for_each(|n| t.logged(&format!("Not decrypted: {n}.txt")));
+}
+
+/// Otherwise thousands of them would hold up the windows.
+pub async fn whats_refused_is_shown_all_at_once() {
+    let times_shown = async |count: usize| {
+        let (t, shown) = (Test::new(), Rc::new(Cell::new(0)));
+        let files: Vec<_> = (0..count).map(|n| t.file(&format!("{n}.txt"), "x")).collect();
+        t.app.on_changed({
+            let shown = shown.clone();
+            move |()| shown.set(shown.get() + 1)
+        });
+        t.unlock(&files.iter().map(|file| &**file).collect::<Vec<_>>());
+        t.idle().await;
+        assert!(t.app.progress.is_open());
+        shown.get()
+    };
+    assert_eq!(times_shown(100).await, times_shown(1).await);
 }
 
 pub async fn an_answer_that_comes_too_late_goes_nowhere() {

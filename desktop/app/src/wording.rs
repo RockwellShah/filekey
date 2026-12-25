@@ -111,11 +111,10 @@ pub fn request_line(what: &str, behind: usize) -> String {
 }
 
 /// The report's lines as the progress window shows them: the first six, then how many more there are.
-pub fn report_shown(lines: &[String]) -> Vec<String> {
-    const LIMIT: usize = 6;
-    let mut shown: Vec<_> = lines.iter().take(LIMIT).cloned().collect();
-    if lines.len() > LIMIT {
-        shown.push(format!("…and {} more. See Logs in the FileKey menu for all of them.", lines.len() - LIMIT));
+pub fn report_shown<'a>(mut lines: impl ExactSizeIterator<Item = &'a str>) -> Vec<String> {
+    let mut shown: Vec<_> = lines.by_ref().take(6).map(str::to_owned).collect();
+    if lines.len() > 0 {
+        shown.push(format!("…and {} more. See Logs in the FileKey menu for all of them.", lines.len()));
     }
     shown
 }
@@ -512,8 +511,9 @@ mod tests {
     #[test]
     fn a_long_report_is_cut_short() {
         let lines: Vec<_> = (1..=9).map(|n| format!("Line {n}.")).collect();
-        assert_eq!(report_shown(&lines[..6]), lines[..6]);
-        let shown = report_shown(&lines);
+        let shown = |count| report_shown(lines[..count].iter().map(String::as_str));
+        assert_eq!(shown(6), lines[..6]);
+        let shown = shown(9);
         assert_eq!((shown.len(), &shown[..6]), (7, &lines[..6]));
         assert_eq!(shown[6], "…and 3 more. See Logs in the FileKey menu for all of them.");
     }

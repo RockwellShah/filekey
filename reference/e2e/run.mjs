@@ -50,7 +50,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     // 2000x1050; gen-og.mjs enforces that at build time, this enforces it at serve time).
     console.log("== Static assets (staging) ==");
     try {
-      const assets = ["/favicon.ico", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/og.png", "/mac/og.png"];
+      const assets = ["/favicon.ico", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/og.png", "/mac/og.png", "/linux/og.png"];
       const checks = [];
       let ogDetail = "";
       for (const path of assets) {
@@ -61,11 +61,11 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
         // The icons ship with a vercel.json Cache-Control rule; assert it actually matched
         // (a silently non-matching path pattern would leave them on max-age=0 forever).
         if (!path.endsWith("/og.png")) ok = ok && cc.includes("max-age=86400");
-        const PNG_DIMS = { "/og.png": [2000, 1050], "/mac/og.png": [2000, 1050], "/apple-touch-icon.png": [180, 180], "/icon-192.png": [192, 192], "/icon-512.png": [512, 512] };
+        const PNG_DIMS = { "/og.png": [2000, 1050], "/mac/og.png": [2000, 1050], "/linux/og.png": [2000, 1050], "/apple-touch-icon.png": [180, 180], "/icon-192.png": [192, 192], "/icon-512.png": [512, 512] };
         if (PNG_DIMS[path] && ok) {
           const b = Buffer.from(await res.arrayBuffer());
           const w = b.length >= 24 ? b.readUInt32BE(16) : 0, h = b.length >= 24 ? b.readUInt32BE(20) : 0;
-          if (path.endsWith("/og.png")) ogDetail += `, ${path === "/og.png" ? "og" : "mac og"} ${w}x${h}`;
+          if (path.endsWith("/og.png")) ogDetail += `, ${path.slice(1, -4).replace("/", " ")} ${w}x${h}`;
           ok = w === PNG_DIMS[path][0] && h === PNG_DIMS[path][1];
         }
         checks.push({ path, ok, why: `${res.status} ${type}${cc ? " cc=" + cc : ""}` });
@@ -109,6 +109,34 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       record("site layout: homepage at /, app at /web/, Mac download + update file at /mac/", true, fails.length === 0, fails.join("; ") || `${latest.version} build ${latest.build}, dmg ${dmg.length} bytes`);
     } catch (e) {
       record("site layout: homepage at /, app at /web/, Mac download + update file at /mac/", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
+    }
+
+    // The Linux page: its version and build must match its latest.json, and each package it links to must be on GitHub,
+    // with the SHA-256 printed on the page (GitHub says what each file's is).
+    console.log("== Linux page (staging) ==");
+    try {
+      const get = (p, o = {}) => fetch(p, { signal: AbortSignal.timeout(30000), ...o });
+      const fails = [];
+      const page = await (await get(STAGING + "/linux/")).text();
+      const latest = await (await get(STAGING + "/linux/latest.json")).json();
+      const [, version, build] = page.match(/<dd>([0-9.]+) \((\d{8}\.\d{4})\)/) || [];
+      const versionUpTop = (page.match(/Version ([0-9.]+) <span class="dot"/) || [])[1];
+      if (!version || latest.version !== version || latest.build !== build || versionUpTop !== version) fails.push(`the page shows version ${version} (${versionUpTop} up top), build ${build}; latest.json says ${latest.version}, ${latest.build}`);
+      if (latest.url !== "https://filekey.app/linux/") fails.push("latest.json's url is " + latest.url);
+      const links = [...page.matchAll(/href="(https:\/\/github\.com\/RockwellShah\/filekey\/releases\/download\/([^/"]+)\/([^/"]+))"/g)];
+      const sums = new Map([...page.matchAll(/<dd>(filekey[^,<]+), [0-9.]+ MB<code class="sha">([0-9a-f]{64})<\/code>/g)].map((m) => [m[1], m[2]]));
+      if (links.length !== 6 || sums.size !== 6) fails.push(`${links.length} links and ${sums.size} SHA-256 sums, not 6`);
+      const release = await (await get(`https://api.github.com/repos/RockwellShah/filekey/releases/tags/linux-${version}`)).json();
+      const onGitHub = new Map((release.assets || []).map((a) => [a.name, a.digest]));
+      for (const [, link, tag, name] of links) {
+        if (tag !== `linux-${version}`) fails.push(`${name} is from ${tag}`);
+        if (!sums.has(name) || onGitHub.get(name) !== "sha256:" + sums.get(name)) fails.push(`${name}'s SHA-256 on the page isn't GitHub's (${onGitHub.get(name)})`);
+        const file = await get(link, { method: "HEAD" });
+        if (!file.ok) fails.push(`${name}: ${file.status}`);
+      }
+      record("Linux page: version, update file, packages on GitHub", true, fails.length === 0, fails.join("; ") || `${version} build ${build}, ${links.length} packages`);
+    } catch (e) {
+      record("Linux page: version, update file, packages on GitHub", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
     // The Mac page's video and the homepage's, each read from its page. Each has to answer a Range request with a
@@ -309,6 +337,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
   const EXPECTED_CRITICAL = [
     "static assets served (icons + og card)",
     "site layout: homepage at /, app at /web/, Mac download + update file at /mac/",
+    "Linux page: version, update file, packages on GitHub",
     "Mac page video: range requests, index up front, poster",
     "Homepage video: range requests, index up front, poster",
     "scripts revalidate on every load (Cache-Control: no-cache)",

@@ -19,8 +19,8 @@ mod wait;
 use filekey_app::app::{App, Request, Route, Times};
 use filekey_app::job::Mode;
 use filekey_app::settings::{Saved, Settings};
-use filekey_app::tasks;
 use filekey_app::views::Panel;
+use filekey_app::{system, tasks};
 use filekey_core::files::{CancelFlag, Files, Job, Switches};
 use filekey_core::format::Namespace;
 use filekey_core::{Error, Result};
@@ -69,6 +69,8 @@ scenarios! {
         an_address_opens_with_what_the_person_uses,
         it_opens_at_login_by_an_entry_of_its_own,
         a_screen_reader_is_noticed,
+        nothing_that_helped_with_the_bus_stays,
+        what_a_large_folder_took_goes_back,
     }
     desktop if "windows" {
         files_are_chosen_in_windows_own_window,
@@ -101,6 +103,7 @@ scenarios! {
         a_lock_and_an_unlock_each_ask_for_the_passkey,
         saying_no_writes_nothing_and_shows_nothing,
         a_passkey_that_gives_no_key_is_reported,
+        what_happened_behind_a_prompt_is_logged_if_it_came_to_nothing,
         a_prompt_with_no_answer_closes_when_its_time_is_up,
         requests_take_turns,
         a_stop_ends_every_request_that_waits,
@@ -114,6 +117,7 @@ scenarios! {
         a_file_that_fails_doesnt_stop_the_rest,
         a_no_leaves_what_was_refused_in_the_report,
         a_long_report_is_cut_short,
+        whats_refused_is_shown_all_at_once,
         an_answer_that_comes_too_late_goes_nowhere,
         the_security_key_passkey_used_last_is_offered_first,
         return_and_escape_press_the_buttons,
@@ -253,6 +257,7 @@ fn main() -> ExitCode {
     if let [CRASH, folder] = wanted.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         crash_in(Path::new(folder));
     }
+    system::keep_memory_low();
     #[cfg(target_os = "linux")]
     let _bare = desktop::Bare::new();
     i_slint_backend_testing::init_integration_test_with_system_time();

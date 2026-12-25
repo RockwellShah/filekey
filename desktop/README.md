@@ -2,7 +2,7 @@
 
 One app for both systems, written in Rust after [FileKey for Mac](../mac). It uses the same passkey as [filekey.app](https://filekey.app/web/) and the Mac app, and files go every way between them. Right-click any file or folder to encrypt it, and double-click an encrypted one to decrypt it.
 
-It needs Windows 11 (22H2 or later, for passkeys), or a Linux desktop about as new as Ubuntu 22.04. Both x64 and ARM.
+It needs Windows 11 (22H2 or later, for passkeys), or a Linux desktop about as new as Ubuntu 22.04. Both x64 and ARM. Windows on ARM also takes a processor with instructions for encryption, which all computers that come with it have.
 
 ## What's where
 
@@ -34,7 +34,7 @@ cargo run -p filekey
 cargo test --workspace
 ```
 
-That includes FileKey from end to end: `app/tests/app/` presses the buttons in its real windows and works on real files, with only the computer around it played (its passkeys, choosers, clipboard and clock). They cover the same cases as [`mac/STORIES.md`](../mac/STORIES.md). On Linux it runs without a screen, but not without D-Bus.
+That includes FileKey from end to end: `app/tests/app/` presses the buttons in its real windows and works on real files, with only the computer around it played (its passkeys, choosers, clipboard and clock). They cover the same cases as [`mac/STORIES.md`](../mac/STORIES.md). On Linux it runs without a screen, but not without D-Bus. How much memory a large file or folder takes is tested too.
 
 `.github/workflows/desktop.yml` runs those on real Windows and Linux machines, and also:
 
@@ -85,10 +85,16 @@ The version is in `Cargo.toml`. The build number is when the source was last cha
 
 **In the Microsoft Store:** upload `FileKey.msixbundle` from `desktop.yml`'s `FileKey-for-Microsoft-Store` to a new submission in [Partner Center](https://partner.microsoft.com/dashboard). Its version is made of the build number, and has to be higher than the last one's. Microsoft looks at every release before people get it. The names at the top of `windows/AppxManifest.xml` are the ones on FileKey's **Product identity** page there, and the Store turns away a package with any others.
 
-**On filekey.app:** Check for Updates asks for `windows/latest.json` or `linux/latest.json`, unless FileKey came from the Store. They look like the Mac app's:
+**On Linux:** write what's new into `linux/release.md`. When the last commit of a push has a message that starts with `release(linux)`, and everything passes, `desktop.yml` drafts a [release](https://github.com/RockwellShah/filekey/releases) with that text, the packages and their checksums, for a tag like `linux-0.9`. Nobody else sees a draft. To put it out:
+
+1. Give [filekey.app/linux/](https://filekey.app/linux/) (`reference/web/linux/`) the new version, build, sizes and checksums, in its page and in its `latest.json`. The page links to the release's packages.
+2. Publish the draft, which makes the tag.
+3. Put the page live, from a branch that has the tagged commit in it.
+
+Check for Updates asks for that `latest.json`. FileKey for Windows asks for one in `windows/`, unless it came from the Store. They look like the Mac app's:
 
 ```json
-{"version": "1.1", "build": "20270115.0900", "url": "https://filekey.app/windows/", "whatsNew": [{"version": "1.1", "changes": ["…"]}]}
+{"version": "1.1", "build": "20270115.0900", "url": "https://filekey.app/linux/", "whatsNew": [{"version": "1.1", "changes": ["…"]}]}
 ```
 
 ## Checks by hand
