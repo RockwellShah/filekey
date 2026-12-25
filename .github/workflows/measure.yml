@@ -1,4 +1,5 @@
-# A trial: what FileKey takes on Windows, and on Linux with ARM. It goes again.
+# A trial: how long FileKey for ARM takes with the processor's own instructions for encryption, and without them, on one Windows machine.
+# It goes again.
 name: measure
 
 on:
@@ -13,45 +14,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  windows:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, windows-11-arm]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
+  arm:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       - run: |
-          New-Item -ItemType Directory app/examples, explorer/examples -Force | Out-Null
-          Copy-Item ../.github/measure/measure.rs app/examples/
-          Copy-Item ../.github/measure/menu.rs explorer/examples/
-          cargo build --release --locked -p filekey -p filekey-core -p filekey-explorer --example measure --example fk --example menu
+          cargo build --release --locked -p filekey-core --example fk --target-dir with
+          if ($LASTEXITCODE) { exit 1 }
+          # This takes the place of what .cargo/config.toml says.
+          $env:RUSTFLAGS = "-C target-feature=+crt-static"
+          cargo build --release --locked -p filekey-core --example fk --target-dir without
           if ($LASTEXITCODE) { exit 1 }
         working-directory: desktop
-      - run: ./.github/measure/measure.ps1 . desktop/target/release/examples -Parts core, app
-      # What someone sees whose processor has no instructions for encryption: FileKey, made to think so.
-      - if: matrix.os == 'windows-11-arm'
-        run: |
-          $at = "app/src/system/windows/mod.rs"
-          $text = Get-Content $at -Raw
-          $new = $text.Replace("    if !can {", "    let can = false;`n    if !can {")
-          if ($new -eq $text) { throw "there's nothing to change" }
-          Set-Content $at $new -NoNewline
-          cargo build --release --locked -p filekey --bin filekey
-          if ($LASTEXITCODE) { exit 1 }
-          ../.github/measure/message.ps1 target/release/filekey.exe
-        working-directory: desktop
-
-  linux:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-      - run: cargo build --release --locked -p filekey-core --example fk
-        working-directory: desktop
-      - run: ./.github/measure/core.sh desktop/target/release/examples/fk
+      - run: |
+          foreach ($time in 1..2) {
+              foreach ($build in "without", "with") {
+                  Write-Host "RESULT $build"
+                  ./.github/measure/measure.ps1 . desktop/$build/release/examples -Parts core
+              }
+          }
