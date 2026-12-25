@@ -36,6 +36,11 @@ pub fn exit(code: u8) -> ! {
     unsafe { libc::_exit(code.into()) }
 }
 
+/// What encrypts here asks the processor what it can do.
+pub fn can_encrypt() -> bool {
+    true
+}
+
 /// The number that a window goes by here, for what goes over it. There's none that other programs know.
 pub fn handle(_window: &slint::Window) -> Option<isize> {
     None
