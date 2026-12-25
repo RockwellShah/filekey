@@ -56,13 +56,14 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
-/// What's in a folder. On an NFS disk, a file that's replaced or removed while it's open stays there as .nfs…, and Linux takes that away a
-/// moment after the file was closed. One that stays for longer is still open somewhere.
+/// What's in a folder. On a network disk, Linux keeps a file that's replaced or removed while it's open there as .nfs… or .__smb…, and takes
+/// that away a moment after the file was closed. One that stays for longer is still open somewhere.
 fn list(dir: &Path) -> Vec<fs::DirEntry> {
+    let is_going = |entry: &fs::DirEntry| [".nfs", ".__smb"].iter().any(|start| entry.file_name().to_string_lossy().starts_with(start));
     let mut waits = 0;
     loop {
         let entries: Vec<_> = fs::read_dir(dir).unwrap().map(|entry| entry.unwrap()).collect();
-        if waits == 500 || !entries.iter().any(|entry| entry.file_name().to_string_lossy().starts_with(".nfs")) {
+        if waits == 500 || !entries.iter().any(is_going) {
             return entries;
         }
         waits += 1;

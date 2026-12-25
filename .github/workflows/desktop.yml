@@ -3,6 +3,7 @@ name: desktop
 
 on:
   push:
+    branches: ["**"] # not tags, which GitHub never holds against the paths: publishing a release makes one
     paths: ["desktop/**", ".github/workflows/desktop.yml"]
   workflow_dispatch:
 
