@@ -51,9 +51,23 @@ impl Drop for Temp {
 }
 
 fn names(dir: &Path) -> Vec<String> {
-    let mut names: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    let mut names: Vec<_> = list(dir).iter().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     names
+}
+
+/// What's in a folder. On an NFS disk, a file that's replaced or removed while it's open stays there as .nfs…, and Linux takes that away a
+/// moment after the file was closed. One that stays for longer is still open somewhere.
+fn list(dir: &Path) -> Vec<fs::DirEntry> {
+    let mut waits = 0;
+    loop {
+        let entries: Vec<_> = fs::read_dir(dir).unwrap().map(|entry| entry.unwrap()).collect();
+        if waits == 500 || !entries.iter().any(|entry| entry.file_name().to_string_lossy().starts_with(".nfs")) {
+            return entries;
+        }
+        waits += 1;
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 fn names_of<const N: usize>(names: [&str; N]) -> Vec<String> {
@@ -67,7 +81,7 @@ fn name(path: &Path) -> &str {
 /// Everything in a folder: each item's path from there, and what it is or what's in it.
 fn tree(root: &Path) -> BTreeMap<String, String> {
     fn add(root: &Path, dir: &Path, out: &mut BTreeMap<String, String>) {
-        for entry in fs::read_dir(dir).unwrap().flatten() {
+        for entry in list(dir) {
             let path = entry.path();
             let kind = entry.file_type().unwrap();
             let what = if kind.is_symlink() {
