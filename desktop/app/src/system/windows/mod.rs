@@ -70,6 +70,12 @@ pub fn can_encrypt() -> bool {
     can
 }
 
+/// Windows takes back what's free by itself.
+pub fn keep_memory_low() {}
+
+/// As above.
+pub fn give_back_memory() {}
+
 /// The number that a window goes by here (its `HWND`), for what goes over it.
 pub fn handle(window: &slint::Window) -> Option<isize> {
     let handle = window.with_winit_window(|window| window.window_handle().ok().map(|handle| handle.as_raw()));

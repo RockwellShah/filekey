@@ -19,8 +19,8 @@ mod wait;
 use filekey_app::app::{App, Request, Route, Times};
 use filekey_app::job::Mode;
 use filekey_app::settings::{Saved, Settings};
-use filekey_app::tasks;
 use filekey_app::views::Panel;
+use filekey_app::{system, tasks};
 use filekey_core::files::{CancelFlag, Files, Job, Switches};
 use filekey_core::format::Namespace;
 use filekey_core::{Error, Result};
@@ -69,6 +69,7 @@ scenarios! {
         an_address_opens_with_what_the_person_uses,
         it_opens_at_login_by_an_entry_of_its_own,
         a_screen_reader_is_noticed,
+        what_a_large_folder_took_goes_back,
     }
     desktop if "windows" {
         files_are_chosen_in_windows_own_window,
@@ -255,6 +256,7 @@ fn main() -> ExitCode {
     if let [CRASH, folder] = wanted.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         crash_in(Path::new(folder));
     }
+    system::keep_memory_low();
     #[cfg(target_os = "linux")]
     let _bare = desktop::Bare::new();
     i_slint_backend_testing::init_integration_test_with_system_time();

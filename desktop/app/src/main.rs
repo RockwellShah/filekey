@@ -26,6 +26,7 @@ filekey --version
 FileKey asks for your passkey in a window of its own.";
 
 fn main() -> ExitCode {
+    system::keep_memory_low();
     let mut arguments = env::args_os().skip(1).peekable();
     if arguments.peek().is_some_and(|first| first == "--version") {
         system::use_terminal();
