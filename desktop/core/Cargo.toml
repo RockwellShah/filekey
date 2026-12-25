@@ -47,3 +47,6 @@ windows-sys = { version = "0.61.2", features = [
 # The tests also make files from someone else, which the app only opens.
 hpke = { version = "0.15.3", default-features = false, features = ["getrandom"] }
 serde_json = "1"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_ProcessStatus"] }
