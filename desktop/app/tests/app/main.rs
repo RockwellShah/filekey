@@ -69,6 +69,7 @@ scenarios! {
         an_address_opens_with_what_the_person_uses,
         it_opens_at_login_by_an_entry_of_its_own,
         a_screen_reader_is_noticed,
+        nothing_that_helped_with_the_bus_stays,
         what_a_large_folder_took_goes_back,
     }
     desktop if "windows" {
