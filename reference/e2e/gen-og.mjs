@@ -1,9 +1,10 @@
 // Renders the social share cards, 2000×1050 each:
 //   og-card.html     -> web/og.png      the site's card (the homepage, the web app and the legal pages point at it)
 //   og-card-mac.html -> web/mac/og.png  the Mac page's card: the lockup over the film's right-click moment
+//   og-card-windows.html -> web/windows/og.png  the Windows page's card: the same, in File Explorer
 //   og-card-linux.html -> web/linux/og.png  the Linux page's card: the same, in Ubuntu's file manager
 // The site card self-fits (it scales the logo + wordmark to its share of the card width after fonts load),
-// so we wait for its data-fitted signal; the other two wait for their fonts and their scene image (data-ready).
+// so we wait for its data-fitted signal; the others wait for their fonts and their scene image (data-ready).
 // All refuse to render if Inter didn't load: a fallback-font wordmark is exactly the bug this script
 // exists to prevent.
 // Re-run after changing any card:
@@ -56,6 +57,7 @@ const CARDS = [
     },
   },
   { html: "og-card-mac.html", out: ["web", "mac", "og.png"], ready: "html[data-ready]", check: hasScene },
+  { html: "og-card-windows.html", out: ["web", "windows", "og.png"], ready: "html[data-ready]", check: hasScene },
   { html: "og-card-linux.html", out: ["web", "linux", "og.png"], ready: "html[data-ready]", check: hasScene },
 ];
 

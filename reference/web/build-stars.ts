@@ -1,7 +1,7 @@
-// Fills in the GitHub star count in the header of the homepage (web/index.html) and of the Mac and Linux pages
-// (web/mac/index.html, web/linux/index.html) when the site is built, so the badge stays current while visitors
-// never contact GitHub: the number is part of the page itself. The Terms, Privacy and License pages copy the
-// homepage's header when web/build-pages.ts runs after this, so they show the same number.
+// Fills in the GitHub star count in the header of the homepage (web/index.html) and of the apps' pages (in web/mac/,
+// web/windows/ and web/linux/) when the site is built, so the badge stays current while visitors never contact
+// GitHub: the number is part of the page itself. The Terms, Privacy and License pages copy the homepage's header
+// when web/build-pages.ts runs after this, so they show the same number.
 // Vercel runs this first (vercel.json: `bun run build:vercel`). A plain `bun run build:web` leaves the
 // pages alone, so local builds never change a tracked file. Run it by hand (bun run web/build-stars.ts)
 // to refresh the numbers committed in the pages, which is what they show when GitHub can't be
@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 
 const REPO = "RockwellShah/filekey";
 const WEB = dirname(fileURLToPath(import.meta.url));
-export const PAGES = ["index.html", "mac/index.html", "linux/index.html"]; // under web/
+export const PAGES = ["index.html", "mac/index.html", "windows/index.html", "linux/index.html"]; // under web/
 
 // GitHub's short form (488, 1.2k, 12k), rounded down so it never shows more stars than there are.
 export function shortCount(n: number): string {

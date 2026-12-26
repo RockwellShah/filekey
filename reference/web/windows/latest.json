@@ -1,0 +1,13 @@
+{
+  "version": "0.9",
+  "build": "20261225.0112",
+  "url": "https://filekey.app/windows/",
+  "whatsNew": [
+    {
+      "version": "0.9",
+      "changes": [
+        "The first public beta."
+      ]
+    }
+  ]
+}

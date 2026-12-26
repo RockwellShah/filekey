@@ -210,7 +210,7 @@ for (const pg of pages) {
 }
 
 // ---- sitemap.xml ----
-const locs = [SITE + "/", SITE + "/web/", SITE + "/mac/", SITE + "/linux/", ...pages.map((pg) => SITE + pg.path + "/")];
+const locs = [SITE + "/", SITE + "/web/", SITE + "/mac/", SITE + "/windows/", SITE + "/linux/", ...pages.map((pg) => SITE + pg.path + "/")];
 const sitemap = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
   locs.map((loc) => "  <url><loc>" + loc + "</loc></url>").join("\n") + "\n</urlset>\n";
 writeFileSync(join(webDir, "sitemap.xml"), sitemap);
