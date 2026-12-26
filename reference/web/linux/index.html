@@ -133,10 +133,8 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 .steps h3{margin:0;font-size:18px;line-height:1.35;font-weight:600;letter-spacing:-.015em;}
 .steps p{margin:7px 0 0;max-width:35em;font-size:15.5px;line-height:1.6;color:var(--text);text-wrap:pretty;}
 
-/* ---- The beta mark next to the name, and what being a beta means. ---- */
+/* ---- The beta mark next to the name. ---- */
 .beta{display:inline-block;margin-left:.35em;padding:6px 13px;border-radius:999px;background:#1377f91a;color:var(--link);font-size:clamp(13px,.7rem + .4vw,17px);font-weight:600;line-height:1.2;letter-spacing:-.005em;vertical-align:middle;position:relative;top:-.3em;}
-.beta-note{margin:0 0 30px;padding:18px 20px;border-radius:14px;background:#1377f912;font-size:15.5px;line-height:1.6;color:var(--text);text-wrap:pretty;}
-.beta-note strong{color:var(--ink);font-weight:600;}
 
 /* Downloads: a row for each kind of system, with its two files and what installs them. */
 .gets{list-style:none;margin:0;padding:0;}
@@ -150,9 +148,6 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 .gets .cmd code{user-select:all;} /* one click selects the whole command */
 .gets p{margin:10px 0 0;font-size:14px;line-height:1.55;color:var(--muted);}
 .gets p code{white-space:nowrap;}
-.help{margin:0;max-width:40em;font-size:15.5px;line-height:1.6;color:var(--text);text-wrap:pretty;}
-.help+.help{margin-top:14px;}
-.help-btns{margin-top:26px;display:flex;flex-wrap:wrap;gap:10px;}
 
 /* Questions: native details, so they open with no script; the plus turns into an X. */
 .qs{border-top:1px solid var(--border);}
@@ -232,7 +227,6 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 	<symbol id="i-down" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
 	<symbol id="i-globe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></g></symbol>
 	<symbol id="i-out" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 17 17 7M8 7h9v9"/></symbol>
-	<symbol id="i-mail" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7.5 8 5.5 8-5.5"/></g></symbol>
 	<symbol id="i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14"/></symbol>
 </svg>
 <a class="skip" href="#main">Skip to content</a>
@@ -270,7 +264,6 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 <section class="split wrap" id="download" aria-labelledby="download-h">
 	<h2 id="download-h">Download</h2>
 	<div>
-		<p class="beta-note"><strong>This is a beta.</strong> We've tested it with simulated security keys and phones, but not with real ones yet. Keep your originals, and please <a href="#feedback">tell us how it goes</a>.</p>
 		<!-- release: the files, and the version in the commands -->
 		<ul class="gets" role="list">
 			<li>
@@ -326,18 +319,6 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 			<p>Encrypted copies end in .filekey and are saved next to the originals. Double-click one to decrypt it. Each time, you'll use your passkey.</p>
 		</div></li>
 	</ol>
-</section>
-
-<section class="split wrap" id="feedback" aria-labelledby="feedback-h">
-	<h2 id="feedback-h">Tell us how it goes</h2>
-	<div>
-		<p class="help">Which Linux and desktop do you have, which security key or phone, and what happened? It helps to hear when it just works, too.</p>
-		<p class="help">If your passkey didn't work, open FileKey, choose Logs, then Copy All, and paste that in. It names the files you used, so take out what's private.</p>
-		<div class="help-btns">
-			<a class="btn btn-primary" href="mailto:contact@filekey.app?subject=FileKey%20for%20Linux%20beta&amp;body=Linux%20and%20desktop%3A%20%0D%0ASecurity%20key%20or%20phone%3A%20%0D%0AWhat%20happened%3A%20%0D%0A"><svg aria-hidden="true"><use href="#i-mail"/></svg>Email Us</a>
-			<a class="btn btn-ghost" href="https://github.com/RockwellShah/filekey/issues/new?title=Linux%20beta%3A%20&amp;body=Linux%20and%20desktop%3A%20%0ASecurity%20key%20or%20phone%3A%20%0AWhat%20happened%3A%20%0A" target="_blank" rel="noopener noreferrer">Report on GitHub<svg aria-hidden="true"><use href="#i-out"/></svg></a>
-		</div>
-	</div>
 </section>
 
 <section class="split wrap" id="questions" aria-labelledby="questions-h">
@@ -398,7 +379,8 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 			<a href="https://github.com/RockwellShah/filekey" target="_blank" rel="noopener noreferrer">GitHub</a>
 			<a href="https://filekey.substack.com" target="_blank" rel="noopener noreferrer">Blog</a>
 			<a href="https://signal.group/#CjQKIDpdakX0nr1V00ciNv3dsWCFZgUwm_NylulFJz4VOUJ_EhBtY-bq759RNExzcCWMUGIB" target="_blank" rel="noopener noreferrer">Signal group</a>
-			<a href="mailto:contact@filekey.app">Contact</a>
+			<!-- The releases on GitHub link to #feedback. -->
+			<a id="feedback" href="mailto:contact@filekey.app">Contact</a>
 		</nav>
 		<nav aria-labelledby="ft-legal">
 			<h2 id="ft-legal">Legal</h2>
