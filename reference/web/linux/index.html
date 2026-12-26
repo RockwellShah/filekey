@@ -176,7 +176,6 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 .ft h2{margin:3px 0 12px;font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--link);}
 .ft nav a{display:block;width:max-content;max-width:100%;padding:4px 0;font-size:14px;color:var(--text);transition:color .12s ease;}
 .ft nav a:hover{color:var(--ink);}
-.ft-soon{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:14px;color:var(--muted);}
 .ft nav a.ft-beta{display:flex;align-items:center;gap:8px;}
 /* The copyright shares the brand's cell, pinned to its foot so it sits level with the last row of links. */
 .ft-brand{grid-column:1;grid-row:1;align-self:start;}
@@ -198,7 +197,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 	.split{grid-template-columns:minmax(0,1fr);gap:24px;}
 	.split h2{position:static;}
 	.ft-in{grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 24px;}
-	.ft nav a,.ft-soon{padding:8px 0;}
+	.ft nav a{padding:8px 0;}
 	.ft-brand{grid-column:1 / -1;}
 	.ft-copy{grid-column:1 / -1;grid-row:auto;}
 }
@@ -370,7 +369,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;bac
 		<nav aria-labelledby="ft-apps">
 			<h2 id="ft-apps">Apps</h2>
 			<a href="/mac/">Mac</a>
-			<span class="ft-soon">Windows<em class="soon">Coming soon</em></span>
+			<a class="ft-beta" href="/windows/">Windows<em class="soon">Beta</em></a>
 			<a class="ft-beta" href="/linux/" aria-current="page">Linux<em class="soon">Beta</em></a>
 			<a href="/web/">Web &amp; Mobile</a>
 		</nav>
