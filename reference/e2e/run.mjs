@@ -50,7 +50,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     // 2000x1050; gen-og.mjs enforces that at build time, this enforces it at serve time).
     console.log("== Static assets (staging) ==");
     try {
-      const assets = ["/favicon.ico", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/og.png", "/mac/og.png", "/linux/og.png"];
+      const assets = ["/favicon.ico", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/og.png", "/mac/og.png", "/windows/og.png", "/linux/og.png"];
       const checks = [];
       let ogDetail = "";
       for (const path of assets) {
@@ -61,7 +61,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
         // The icons ship with a vercel.json Cache-Control rule; assert it actually matched
         // (a silently non-matching path pattern would leave them on max-age=0 forever).
         if (!path.endsWith("/og.png")) ok = ok && cc.includes("max-age=86400");
-        const PNG_DIMS = { "/og.png": [2000, 1050], "/mac/og.png": [2000, 1050], "/linux/og.png": [2000, 1050], "/apple-touch-icon.png": [180, 180], "/icon-192.png": [192, 192], "/icon-512.png": [512, 512] };
+        const PNG_DIMS = { "/og.png": [2000, 1050], "/mac/og.png": [2000, 1050], "/windows/og.png": [2000, 1050], "/linux/og.png": [2000, 1050], "/apple-touch-icon.png": [180, 180], "/icon-192.png": [192, 192], "/icon-512.png": [512, 512] };
         if (PNG_DIMS[path] && ok) {
           const b = Buffer.from(await res.arrayBuffer());
           const w = b.length >= 24 ? b.readUInt32BE(16) : 0, h = b.length >= 24 ? b.readUInt32BE(20) : 0;
@@ -109,6 +109,27 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       record("site layout: homepage at /, app at /web/, Mac download + update file at /mac/", true, fails.length === 0, fails.join("; ") || `${latest.version} build ${latest.build}, dmg ${dmg.length} bytes`);
     } catch (e) {
       record("site layout: homepage at /, app at /web/, Mac download + update file at /mac/", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
+    }
+
+    // The Windows page: its version and build must match its latest.json, and its links to the Microsoft Store must all
+    // go to a page that's there.
+    console.log("== Windows page (staging) ==");
+    try {
+      const get = (p, o = {}) => fetch(p, { signal: AbortSignal.timeout(30000), ...o });
+      const fails = [];
+      const page = await (await get(STAGING + "/windows/")).text();
+      const latest = await (await get(STAGING + "/windows/latest.json")).json();
+      const [, version, build] = page.match(/<dd>([0-9.]+) \((\d{8}\.\d{4})\)/) || [];
+      const versionUpTop = (page.match(/Version ([0-9.]+) <span class="dot"/) || [])[1];
+      if (!version || latest.version !== version || latest.build !== build || versionUpTop !== version) fails.push(`the page shows version ${version} (${versionUpTop} up top), build ${build}; latest.json says ${latest.version}, ${latest.build}`);
+      if (latest.url !== "https://filekey.app/windows/") fails.push("latest.json's url is " + latest.url);
+      const links = [...page.matchAll(/href="(https:\/\/apps\.microsoft\.com\/[^"]+)"/g)].map((m) => m[1]);
+      if (links.length !== 3 || new Set(links).size !== 1) fails.push(`${links.length} links to the Store, not 3 of the same`);
+      const store = await get(links[0]);
+      if (!store.ok || !(await store.text()).includes("FileKey")) fails.push(`${links[0]} isn't FileKey's page (${store.status})`);
+      record("Windows page: version, update file, link to the Store", true, fails.length === 0, fails.join("; ") || `${version} build ${build}, ${links[0]}`);
+    } catch (e) {
+      record("Windows page: version, update file, link to the Store", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
     // The Linux page: its version and build must match its latest.json, and each package it links to must be on GitHub,
@@ -337,6 +358,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
   const EXPECTED_CRITICAL = [
     "static assets served (icons + og card)",
     "site layout: homepage at /, app at /web/, Mac download + update file at /mac/",
+    "Windows page: version, update file, link to the Store",
     "Linux page: version, update file, packages on GitHub",
     "Mac page video: range requests, index up front, poster",
     "Homepage video: range requests, index up front, poster",

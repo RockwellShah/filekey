@@ -162,9 +162,9 @@ button.pill{border:0;font-family:inherit;line-height:inherit;cursor:pointer;}
 .btn-ghost{background:var(--ghost);color:var(--ink);border-color:var(--border-strong);font-weight:500;}
 .btn-ghost:hover{background:var(--ghost-hover);transform:translateY(-1px);box-shadow:0 4px 12px var(--ghost-shadow);}
 
-/* ---- Download menu: the Mac download, with a menu for the other desktop platforms (Linux, in beta, goes to
-        its page, where one picks a package; Windows is coming soon). A native details element, so it opens with no
-        script; /home.js closes it on an outside click or Escape. ---- */
+/* ---- Download menu: the Mac download, with a menu for the other desktop platforms (Windows and Linux, both in
+        beta, go to their pages: one gets the Windows app from the Microsoft Store, and picks a package for Linux).
+        A native details element, so it opens with no script; /home.js closes it on an outside click or Escape. ---- */
 .dl{position:relative;z-index:30;display:inline-flex;}
 .dl .btn:hover{transform:none;box-shadow:none;} /* the two halves don't lift apart */
 .dl-main{border-top-right-radius:0;border-bottom-right-radius:0;}
@@ -177,7 +177,6 @@ button.pill{border:0;font-family:inherit;line-height:inherit;cursor:pointer;}
 .dl-opt{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:9px 10px;border-radius:8px;font-size:14px;font-weight:500;line-height:1.3;color:var(--ink);white-space:nowrap;}
 a.dl-opt:hover{background:var(--surface);}
 .dl-opt svg{width:15px;height:15px;flex:none;color:var(--accent);}
-.dl-opt.is-soon{color:var(--muted);cursor:default;}
 .soon{flex:none;padding:3px 8px;border-radius:999px;background:var(--surface);color:var(--muted);font-size:11.5px;font-weight:600;font-style:normal;line-height:1.2;}
 
 /* ---- Keep in touch: a panel in the app's drop-bar tint, the button pair stacked beside the copy. ---- */
@@ -208,7 +207,6 @@ a.dl-opt:hover{background:var(--surface);}
 .ft h2{margin:3px 0 12px;font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--link);}
 .ft nav a{display:block;width:max-content;max-width:100%;padding:4px 0;font-size:14px;color:var(--text);transition:color .12s ease;}
 .ft nav a:hover{color:var(--ink);}
-.ft-soon{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:14px;color:var(--muted);}
 .ft nav a.ft-beta{display:flex;align-items:center;gap:8px;}
 /* The copyright shares the brand's cell, pinned to its foot so it sits level with the last row of links. */
 .ft-brand{grid-column:1;grid-row:1;align-self:start;}
@@ -236,7 +234,7 @@ a.dl-opt:hover{background:var(--surface);}
 	.touch-card{grid-template-columns:minmax(0,1fr);}
 	.promises h2,.faq h2{position:static;}
 	.ft-in{grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 24px;}
-	.ft nav a,.ft-soon{padding:8px 0;}
+	.ft nav a{padding:8px 0;}
 	.ft-brand{grid-column:1 / -1;}
 	.ft-copy{grid-column:1 / -1;grid-row:auto;}
 }
@@ -285,7 +283,7 @@ a.dl-opt:hover{background:var(--surface);}
 				<summary class="btn btn-primary" aria-label="Other platforms"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
 				<div class="dl-menu">
 					<a class="dl-opt" href="/mac/FileKey.dmg" download>Mac<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></a>
-					<span class="dl-opt is-soon">Windows<em class="soon">Coming soon</em></span>
+					<a class="dl-opt" href="/windows/">Windows<em class="soon">Beta</em></a>
 					<a class="dl-opt" href="/linux/">Linux<em class="soon">Beta</em></a>
 				</div>
 			</details>
@@ -382,7 +380,7 @@ a.dl-opt:hover{background:var(--surface);}
 				<summary class="btn btn-primary" aria-label="Other platforms"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
 				<div class="dl-menu">
 					<a class="dl-opt" href="/mac/FileKey.dmg" download>Mac<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></a>
-					<span class="dl-opt is-soon">Windows<em class="soon">Coming soon</em></span>
+					<a class="dl-opt" href="/windows/">Windows<em class="soon">Beta</em></a>
 					<a class="dl-opt" href="/linux/">Linux<em class="soon">Beta</em></a>
 				</div>
 			</details>
@@ -401,7 +399,7 @@ a.dl-opt:hover{background:var(--surface);}
 		<nav aria-labelledby="ft-apps">
 			<h2 id="ft-apps">Apps</h2>
 			<a href="/mac/">Mac</a>
-			<span class="ft-soon">Windows<em class="soon">Coming soon</em></span>
+			<a class="ft-beta" href="/windows/">Windows<em class="soon">Beta</em></a>
 			<a class="ft-beta" href="/linux/">Linux<em class="soon">Beta</em></a>
 			<a href="/web/">Web &amp; Mobile</a>
 		</nav>

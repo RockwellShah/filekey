@@ -35,8 +35,8 @@ FileKey encrypts files with passkeys, on your own device. Use it in your browser
 |---|---|---|
 | **Web** | [filekey.app/web](https://filekey.app/web/) | Runs in your browser. Encrypt, decrypt, share, and receive files. Works offline. Can be installed as a PWA. [How it works and supported systems](docs/web.md) |
 | **Mac** | [filekey.app/mac](https://filekey.app/mac/) | Encrypt and decrypt from Finder's right-click menu. macOS 15 or later. |
+| **Windows (beta)** | [filekey.app/windows](https://filekey.app/windows/) | Encrypt and decrypt from File Explorer's right-click menu. Windows 11. |
 | **Linux (beta)** | [filekey.app/linux](https://filekey.app/linux/) | Encrypt and decrypt from your file manager's right-click menu. Ubuntu 22.04 or later, Fedora and more. |
-| **Windows** | Coming Soon... | ⏳ |
 
 ---
 
@@ -57,7 +57,7 @@ Shared files are encrypted to the recipient's public key with HPKE (Hybrid Publi
 Losing your passkey would normally mean getting locked out of your files, but FileKey gives you two ways to prevent that:
 
 - **Recovery code:** a 24-word phrase (BIP39) that backs up your identity. Save it once and keep it somewhere safe.
-- **Backup key** (FileKey for Mac and Linux): a second passkey plus an encrypted recovery file that holds your recovery code. Set it up under **Recovery > Set Up a Backup Key**. Save the backup key somewhere other than your main passkey, like another password manager or a security key, and keep a copy of the file somewhere you can always reach. To get back in, choose **Recovery > Decrypt with Backup Key**. Neither works alone: the file is unreadable without the backup key, and the backup key opens only the file.
+- **Backup key** (FileKey for Mac, Windows and Linux): a second passkey plus an encrypted recovery file that holds your recovery code. Set it up under **Recovery > Set Up a Backup Key**. Save the backup key somewhere other than your main passkey, like another password manager or a security key, and keep a copy of the file somewhere you can always reach. To get back in, choose **Recovery > Decrypt with Backup Key**. Neither works alone: the file is unreadable without the backup key, and the backup key opens only the file.
 
 FileKey also ships a self-contained offline recovery tool (`recover.html`): a single HTML file you can keep on disk. With your recovery code it decrypts your `.filekey` files entirely offline, even if the FileKey website ever disappears.
 
@@ -82,7 +82,7 @@ This repository holds all of FileKey's apps:
 |--------|------|
 | [`reference/`](reference) | The web app: the crypto core (`src/`), the site (`web/`) and their tests |
 | [`mac/`](mac) | FileKey for Mac, in Swift, tested against the core in `reference/` |
-| [`desktop/`](desktop) | FileKey for Windows and Linux, in Rust, tested against the other two. Linux is in beta, and Windows isn't released yet. |
+| [`desktop/`](desktop) | FileKey for Windows and Linux, in Rust, tested against the other two. Both are in beta. |
 
 The web app is a static site built with [Bun](https://bun.sh):
 
@@ -123,6 +123,8 @@ We have a history building applications like this, and we're pretty passionate a
 > 🔒 **[filekey.app/web](https://filekey.app/web/)**: the web app
 >
 > 🖥️ **[filekey.app/mac](https://filekey.app/mac/)**: FileKey for Mac
+>
+> 🪟 **[filekey.app/windows](https://filekey.app/windows/)**: FileKey for Windows, in beta
 >
 > 🐧 **[filekey.app/linux](https://filekey.app/linux/)**: FileKey for Linux, in beta
 >
