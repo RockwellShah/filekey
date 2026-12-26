@@ -83,7 +83,7 @@ The installer does without the Store, and is there for trying a build. It isn't 
 
 The version is in `Cargo.toml`. The build number is when the source was last changed, so it only goes up.
 
-**In the Microsoft Store:** upload `FileKey.msixbundle` from `desktop.yml`'s `FileKey-for-Microsoft-Store` to a new submission in [Partner Center](https://partner.microsoft.com/dashboard). Its version is made of the build number, and has to be higher than the last one's. Microsoft looks at every release before people get it. The names at the top of `windows/AppxManifest.xml` are the ones on FileKey's **Product identity** page there, and the Store turns away a package with any others.
+**In the Microsoft Store:** upload `FileKey.msixbundle` from `desktop.yml`'s `FileKey-for-Microsoft-Store` to a new submission in [Partner Center](https://partner.microsoft.com/dashboard). Its version is made of the build number, and has to be higher than the last one's. Microsoft looks at every release before people get it. The names at the top of `windows/AppxManifest.xml` are the ones on FileKey's **Product identity** page there, and the Store turns away a package with any others. Once the Store has the new one, give [filekey.app/windows/](https://filekey.app/windows/) (`reference/web/windows/`) its version and build, in the page and in its `latest.json`.
 
 **On Linux:** write what's new into `linux/release.md`. When the last commit of a push has a message that starts with `release(linux)`, and everything passes, `desktop.yml` drafts a [release](https://github.com/RockwellShah/filekey/releases) with that text, the packages and their checksums, for a tag like `linux-0.9`. Nobody else sees a draft. To put it out:
 
@@ -91,7 +91,7 @@ The version is in `Cargo.toml`. The build number is when the source was last cha
 2. Publish the draft, which makes the tag.
 3. Put the page live, from a branch that has the tagged commit in it.
 
-Check for Updates asks for that `latest.json`. FileKey for Windows asks for one in `windows/`, unless it came from the Store. They look like the Mac app's:
+Check for Updates asks for that `latest.json`. FileKey for Windows asks for the one in `windows/`, unless it came from the Store. They look like the Mac app's:
 
 ```json
 {"version": "1.1", "build": "20270115.0900", "url": "https://filekey.app/linux/", "whatsNew": [{"version": "1.1", "changes": ["…"]}]}
