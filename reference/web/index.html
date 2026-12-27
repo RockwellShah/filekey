@@ -29,8 +29,8 @@
 <script src="/home.js"></script>
 <style>
 /* ===========================================================================
-   FileKey homepage (filekey.app/): the home of every FileKey app. It says what FileKey does, then offers
-   the Mac download and the web app (filekey.app/web/), the same buttons for every visitor, and every way in below.
+   FileKey homepage (filekey.app/): the home of every FileKey app. It says what FileKey does, then offers the
+   download for the visitor's system and the web app (filekey.app/web/), with every way in below.
    Tokens mirror DESIGN.md: Inter, one accent (#1377F9), white surface,
    hairline borders, calm single column. Zero third-party requests, no inline JS.
    Theme: light by default, dark via the OS preference (no JS) or an explicit
@@ -105,9 +105,12 @@ a{color:var(--link);text-decoration:none;}
 button.btn{font-family:inherit;cursor:pointer;}
 button.pill{border:0;font-family:inherit;line-height:inherit;cursor:pointer;}
 
-/* ---- Hero: what FileKey does, then the way in: Download for Mac, then Use in Browser. The same buttons for
-        every visitor, whatever system they're on, until the Windows app exists and the Linux app is out of its beta
-        (the download menu marks them). ---- */
+/* ---- The visitor's system: before anything is drawn, /home.js puts data-os="windows" or data-os="linux" on <html>
+        for a visitor on one of those. Everyone else gets what's for the Mac: phones and tablets too, and any browser
+        where the script doesn't run. ---- */
+:root:not([data-os="windows"]) .on-windows,:root:not([data-os="linux"]) .on-linux,:root[data-os] .on-mac{display:none;}
+
+/* ---- Hero: what FileKey does, then the way in: the download for the visitor's system, then Use in Browser. ---- */
 .hero{padding-top:clamp(48px,9vh,104px);text-align:center;scroll-margin-top:72px;}
 .hero h1{margin:0 auto;font-size:clamp(2.7rem,1.4rem + 5vw,4.75rem);line-height:1.05;letter-spacing:-.04em;font-weight:600;text-wrap:balance;}
 .hero h1 b{font-weight:inherit;color:var(--accent);}
@@ -124,6 +127,10 @@ button.pill{border:0;font-family:inherit;line-height:inherit;cursor:pointer;}
 .film-box{position:relative;aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:#fff;border:1px solid var(--border);box-shadow:var(--tile);}
 .film-box video{display:block;width:100%;height:100%;object-fit:cover;background:#fff;}
 .film-box video:focus-visible{outline-offset:-3px;border-radius:17px;} /* the frame clips anything drawn outside it */
+/* On Windows and Linux, that moment in the visitor's own system lies over the Mac's until the film plays. The video has
+   its controls whenever the Watch button isn't standing in for them. */
+.film-still{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#fff;}
+.film-box video[controls]~.film-still{display:none;}
 .film-play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:8px;height:44px;padding:0 18px 0 14px;border:0;border-radius:999px;background:#0d0d0dcc;color:#fff;font:600 15px/1 'Inter',system-ui,sans-serif;letter-spacing:-.01em;cursor:pointer;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 6px 20px #00000029;transition:transform .15s ease,background .15s ease;}
 .film-play:hover{transform:translate(-50%,calc(-50% - 1px));background:#0d0d0de6;}
 .film-play:focus-visible{border-radius:999px;}
@@ -162,12 +169,13 @@ button.pill{border:0;font-family:inherit;line-height:inherit;cursor:pointer;}
 .btn-ghost{background:var(--ghost);color:var(--ink);border-color:var(--border-strong);font-weight:500;}
 .btn-ghost:hover{background:var(--ghost-hover);transform:translateY(-1px);box-shadow:0 4px 12px var(--ghost-shadow);}
 
-/* ---- Download menu: the Mac download, with a menu for the other desktop platforms (Windows and Linux, both in
+/* ---- Download menu: the download for the visitor's system, with a menu of all three (Windows and Linux, both in
         beta, go to their pages: one gets the Windows app from the Microsoft Store, and picks a package for Linux).
         A native details element, so it opens with no script; /home.js closes it on an outside click or Escape. ---- */
 .dl{position:relative;z-index:30;display:inline-flex;}
 .dl .btn:hover{transform:none;box-shadow:none;} /* the two halves don't lift apart */
 .dl-main{border-top-right-radius:0;border-bottom-right-radius:0;}
+.dl-main .soon{margin:-3px -4px -3px 0;background:#00000029;color:#fff;} /* no taller than the button without it */
 .dl-pick summary{list-style:none;padding-left:12px;padding-right:12px;border-top-left-radius:0;border-bottom-left-radius:0;}
 .dl-pick summary::-webkit-details-marker{display:none;}
 .dl-pick summary.btn-primary{border-left-color:#ffffff59;} /* a hairline between the halves */
@@ -255,6 +263,9 @@ a.dl-opt:hover{background:var(--surface);}
 	.film-play svg{width:16px;height:16px;}
 	.film-play .lbl{display:none;} /* phones: just the play mark and the length; the button's label says the rest */
 }
+@media (max-width:360px){
+	.dl-main.on-windows svg,.dl-main.on-linux svg{display:none;} /* a page zoomed in this far: the Beta mark needs the arrow's room */
+}
 </style>
 </head>
 <body>
@@ -278,7 +289,9 @@ a.dl-opt:hover{background:var(--surface);}
 	<h1 class="rise">Encrypt files with <b>passkeys</b></h1>
 	<div class="hero-btns rise" style="--i:1">
 		<div class="dl">
-			<a class="btn btn-primary dl-main" href="/mac/FileKey.dmg" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download for Mac</a>
+			<a class="btn btn-primary dl-main on-mac" href="/mac/FileKey.dmg" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download for Mac</a>
+			<a class="btn btn-primary dl-main on-windows" href="/windows/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download for Windows <em class="soon">Beta</em></a>
+			<a class="btn btn-primary dl-main on-linux" href="/linux/#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download for Linux <em class="soon">Beta</em></a>
 			<details class="dl-pick">
 				<summary class="btn btn-primary" aria-label="Other platforms"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
 				<div class="dl-menu">
@@ -297,6 +310,8 @@ a.dl-opt:hover{background:var(--surface);}
 	<div class="film-box">
 		<!-- ?v= changes whenever video.mp4 does: browsers and Cloudflare keep the file for 4 h, this page for none -->
 		<video src="/video.mp4?v=1" poster="/mac/video-poster.jpg" preload="none" playsinline controls aria-label="How FileKey works"></video>
+		<img class="film-still on-windows" src="/windows/right-click.webp" width="2016" height="1134" alt="" loading="lazy">
+		<img class="film-still on-linux" src="/linux/right-click.webp" width="2016" height="1134" alt="" loading="lazy">
 		<button class="film-play" type="button" hidden aria-label="Watch the video, 39 seconds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z"/></svg><span class="lbl">Watch the video</span><span class="len">0:39</span></button>
 	</div>
 </div>
@@ -375,7 +390,9 @@ a.dl-opt:hover{background:var(--surface);}
 	<p>FileKey is free and easy. Get started today.</p>
 	<div class="btns">
 		<div class="dl">
-			<a class="btn btn-primary dl-main" href="/mac/FileKey.dmg" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download for Mac</a>
+			<a class="btn btn-primary dl-main on-mac" href="/mac/FileKey.dmg" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download for Mac</a>
+			<a class="btn btn-primary dl-main on-windows" href="/windows/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download for Windows <em class="soon">Beta</em></a>
+			<a class="btn btn-primary dl-main on-linux" href="/linux/#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download for Linux <em class="soon">Beta</em></a>
 			<details class="dl-pick">
 				<summary class="btn btn-primary" aria-label="Other platforms"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
 				<div class="dl-menu">

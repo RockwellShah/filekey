@@ -45,6 +45,8 @@ Override with `FILEKEY_E2E_CHROME=/path/to/chromium`. If you don't have one cach
   worker precaches `/web/` and `/home.js`), and `/mac/` with an update file whose build and
   a `FileKey.dmg` whose SHA-256 match what the page prints. The suite finds the app on any
   site with `appUrl()`, so it runs against `/web/` or a site that still serves the app at `/`.
+- The homepage's download by system on staging: Windows and Linux visitors get theirs, everyone
+  else the Mac's, phones and tablets too, also an Android tablet that asks for the desktop site.
 - Script caching on staging: `/dist/*.js`, `/sw.js`, `/home.js` and `/blog.js` come with
   `Cache-Control: no-cache`, so a deploy reaches returning visitors at once. Cloudflare's
   Browser Cache TTL can replace that header with its own max-age; if this fails that way, the
