@@ -111,8 +111,8 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       record("site layout: homepage at /, app at /web/, Mac download + update file at /mac/", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
-    // The Windows page: its version and build must match its latest.json, and its links to the Microsoft Store must all
-    // go to a page that's there.
+    // The Windows page: its version and build must match its latest.json, its links to the Microsoft Store must all go to a
+    // page that's there, and the .exe must be on GitHub, with the version and the SHA-256 printed on the page.
     console.log("== Windows page (staging) ==");
     try {
       const get = (p, o = {}) => fetch(p, { signal: AbortSignal.timeout(30000), ...o });
@@ -127,9 +127,17 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       if (links.length !== 3 || new Set(links).size !== 1) fails.push(`${links.length} links to the Store, not 3 of the same`);
       const store = await get(links[0]);
       if (!store.ok || !(await store.text()).includes("FileKey")) fails.push(`${links[0]} isn't FileKey's page (${store.status})`);
-      record("Windows page: version, update file, link to the Store", true, fails.length === 0, fails.join("; ") || `${version} build ${build}, ${links[0]}`);
+      const exes = [...page.matchAll(/href="(https:\/\/github\.com\/RockwellShah\/filekey\/releases\/download\/([^/"]+)\/([^/"]+))"/g)];
+      const [, name, exeVersion, sum] = page.match(/<dd>(FileKey[^ <]+\.exe) ([0-9.]+), [0-9.]+ MB<code class="sha">([0-9a-f]{64})<\/code>/) || [];
+      if (exes.length !== 1 || exes[0][2] !== `windows-${exeVersion}` || exes[0][3] !== name) fails.push(`${exes.length} links to the .exe (${exes.map((m) => m[2] + "/" + m[3])}), and ${name} ${exeVersion} under Details`);
+      const release = await (await get(`https://api.github.com/repos/RockwellShah/filekey/releases/tags/windows-${exeVersion}`)).json();
+      const exe = (release.assets || []).find((a) => a.name === name);
+      if (!exe || exe.digest !== "sha256:" + sum) fails.push(`${name}'s SHA-256 on the page isn't GitHub's (${exe && exe.digest})`);
+      const file = exes.length ? await get(exes[0][1], { method: "HEAD" }) : { ok: false };
+      if (!file.ok) fails.push(`${name}: ${file.status}`);
+      record("Windows page: version, update file, links to the Store and the .exe", true, fails.length === 0, fails.join("; ") || `${version} build ${build}, ${links[0]}, ${name} ${exeVersion}`);
     } catch (e) {
-      record("Windows page: version, update file, link to the Store", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
+      record("Windows page: version, update file, links to the Store and the .exe", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
     // The Linux page: its version and build must match its latest.json, and each package it links to must be on GitHub,
@@ -358,7 +366,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
   const EXPECTED_CRITICAL = [
     "static assets served (icons + og card)",
     "site layout: homepage at /, app at /web/, Mac download + update file at /mac/",
-    "Windows page: version, update file, link to the Store",
+    "Windows page: version, update file, links to the Store and the .exe",
     "Linux page: version, update file, packages on GitHub",
     "Mac page video: range requests, index up front, poster",
     "Homepage video: range requests, index up front, poster",

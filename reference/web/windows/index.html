@@ -7,9 +7,10 @@
 <meta name="description" content="Encrypt and decrypt files right from File Explorer, with your passkey. Free and open source. In public beta.">
 <!-- The FileKey for Windows page: the Linux page's (linux/index.html) look and parts. Self-contained: its styles are its own,
      and it shares only the font, the icons and /blog.js (the theme switch) with the rest of the site.
-     People get FileKey for Windows from the Microsoft Store, which also updates it. desktop/README.md says how a release goes
-     out. Once the Store has one, update the version and build here (each place is marked "release:" below) and in latest.json,
-     which FileKey reads only where it didn't come from the Store. -->
+     People get FileKey for Windows from the Microsoft Store, which also updates it, or as an .exe from GitHub. desktop/README.md
+     says how a release goes out. Once the Store has one, update the version and build here (each place is marked "release:"
+     below) and in latest.json, which FileKey reads only where it didn't come from the Store. The .exe is in the release named
+     windows-VERSION: its version, size and SHA-256 are here too. -->
 <link rel="canonical" href="https://filekey.app/windows/">
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
@@ -144,13 +145,17 @@ a{color:var(--link);text-decoration:none;}
 .q[open] summary svg{transform:rotate(45deg);color:var(--ink);}
 .q summary:hover svg{color:var(--ink);}
 .q p{margin:0 0 20px;max-width:40em;font-size:15.5px;line-height:1.6;color:var(--text);text-wrap:pretty;}
+.q p[id]{scroll-margin-top:150px;}
 
 /* Details: the release. */
 .facts{margin:0;border-top:1px solid var(--border);}
 .facts div{display:grid;grid-template-columns:112px minmax(0,1fr);gap:16px;padding:16px 0;border-bottom:1px solid var(--border);}
 .facts dt{font-size:14px;font-weight:500;line-height:1.6;color:var(--muted);}
 .facts dd{margin:0;font-size:15.5px;line-height:1.5;color:var(--ink);}
+.sha{display:block;font:13.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;}
 .note{margin:22px 0 0;max-width:40em;font-size:15.5px;line-height:1.6;color:var(--text);}
+.cmd{margin:10px 0 0;padding:12px 14px;border-radius:10px;background:var(--surface);overflow-x:auto;font:13.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);}
+.cmd code{font:inherit;}
 
 /* ---- Footer: the same as the homepage's. ---- */
 .soon{flex:none;padding:3px 8px;border-radius:999px;background:var(--surface);color:var(--muted);font-size:11.5px;font-weight:600;font-style:normal;line-height:1.2;}
@@ -234,7 +239,7 @@ a{color:var(--link);text-decoration:none;}
 		<a class="btn btn-ghost" href="/web/"><svg aria-hidden="true"><use href="#i-globe"/></svg>Use in Browser</a>
 	</div>
 	<!-- release: version -->
-	<p class="meta rise" style="--i:4">Free <span class="dot" aria-hidden="true">&middot;</span> Version 0.9 <span class="dot" aria-hidden="true">&middot;</span> Windows 11</p>
+	<p class="meta rise" style="--i:4">Free <span class="dot" aria-hidden="true">&middot;</span> Version 0.9 <span class="dot" aria-hidden="true">&middot;</span> Windows 11 <span class="dot" aria-hidden="true">&middot;</span> <a href="#start">Or get the .exe</a></p>
 </section>
 
 <div class="shot wrap rise" style="--i:5">
@@ -248,6 +253,8 @@ a{color:var(--link);text-decoration:none;}
 			<li><div>
 				<h3>Install</h3>
 				<p>Get FileKey from the <a href="https://apps.microsoft.com/detail/9NPW5R81QK1T" target="_blank" rel="noopener noreferrer">Microsoft Store</a> and open it. After that, it's in your Start menu.</p>
+				<!-- release: the .exe -->
+				<p>Rather not use the Store? <a href="https://github.com/RockwellShah/filekey/releases/download/windows-0.9.1/FileKey-Setup.exe">Download the .exe</a>. It isn't signed, so Windows will warn you. <a href="#exe">Here's how to open it</a>.</p>
 			</div></li>
 			<li><div>
 				<h3>Encrypt</h3>
@@ -272,6 +279,10 @@ a{color:var(--link);text-decoration:none;}
 			<p>Yes. A folder becomes one .filekey file, and decrypting it gives you the folder back.</p></details>
 		<details class="q"><summary>What if I lose my passkey?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
 			<p>Save your recovery code now. Open FileKey and choose Recovery, then Show Recovery Code. If you ever lose your passkey, choose Decrypt with Recovery Code in the same place.</p></details>
+		<details class="q"><summary>How do I use the .exe?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+			<!-- A link to what's inside a closed question opens it, one to the question itself doesn't. -->
+			<p id="exe">It isn't signed, so Windows warns you first. In Edge, point at the download, choose More actions (&hellip;), then Keep. Click the arrow next to Delete and choose Keep anyway. Then open the file, and choose More info, then Run anyway. If your PC doesn't offer that, get FileKey from the Microsoft Store instead.</p>
+			<p>Two things differ from the Store's version. To see Encrypt with FileKey, hold Shift as you right-click. And it doesn't update itself: open FileKey and choose Check for Updates.</p></details>
 		<details class="q"><summary>How do I update?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
 			<p>The Microsoft Store does it for you. To look for a new version yourself, open FileKey and choose Check for Updates.</p></details>
 		<details class="q"><summary>How do I remove it?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
@@ -286,13 +297,15 @@ a{color:var(--link);text-decoration:none;}
 <section class="split wrap" id="details" aria-labelledby="details-h">
 	<h2 id="details-h">Details</h2>
 	<div>
-		<!-- release: version and build -->
+		<!-- release: version and build, and the .exe's version, size and SHA-256 -->
 		<dl class="facts">
 			<div><dt>Version</dt><dd>0.9 (20261225.0112), beta</dd></div>
 			<div><dt>Requires</dt><dd>Windows 11, version 22H2 or later, on x64 or ARM</dd></div>
 			<div><dt>In the Store</dt><dd>FileKey, by Rockwell</dd></div>
+			<div><dt>The .exe</dt><dd>FileKey-Setup.exe 0.9.1, 13.9 MB<code class="sha">3d0487f4a28b1f34d47fadc382ac4b6b70c67c1e4556fc4f3d94b2b214dc27ae</code></dd></div>
 		</dl>
-		<p class="note">GitHub builds FileKey from the <a href="https://github.com/RockwellShah/filekey/tree/main/desktop" target="_blank" rel="noopener noreferrer">public source</a>. Microsoft checks each version, and signs it.</p>
+		<p class="note">GitHub builds FileKey from the <a href="https://github.com/RockwellShah/filekey/tree/main/desktop" target="_blank" rel="noopener noreferrer">public source</a>. Microsoft checks each version in the Store, and signs it. To check your copy of the .exe, run this in Terminal and compare the result with the SHA-256 above.</p>
+		<pre class="cmd"><code>Get-FileHash ~\Downloads\FileKey-Setup.exe</code></pre>
 	</div>
 </section>
 
