@@ -7,9 +7,10 @@
 <meta name="description" content="Encrypt and decrypt files right from File Explorer, with your passkey. Free and open source. In public beta.">
 <!-- The FileKey for Windows page: the Linux page's (linux/index.html) look and parts. Self-contained: its styles are its own,
      and it shares only the font, the icons and /blog.js (the theme switch) with the rest of the site.
-     People get FileKey for Windows from the Microsoft Store, which also updates it. desktop/README.md says how a release goes
-     out. Once the Store has one, update the version and build here (each place is marked "release:" below) and in latest.json,
-     which FileKey reads only where it didn't come from the Store. -->
+     People get FileKey for Windows from the Microsoft Store, which also updates it, or as an .exe from GitHub. desktop/README.md
+     says how a release goes out. Once the Store has one, update the version and build here (each place is marked "release:"
+     below) and in latest.json, which FileKey reads only where it didn't come from the Store. The .exe is in the release named
+     windows-VERSION: its version, size and SHA-256 are here too. -->
 <link rel="canonical" href="https://filekey.app/windows/">
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
@@ -28,7 +29,7 @@
 <meta name="twitter:image" content="https://filekey.app/windows/og.png">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <!-- The site's CSP allows no inline scripts. /blog.js is the site's light/dark switch: it applies a saved choice
-     before first paint and wires up #themeBtn. -->
+     before first paint and wires up #themeBtn. It also closes the download menu. -->
 <script src="/blog.js"></script>
 <style>
 /* Tokens: the new front end's (Inter, one accent, hairline borders). Light by default, dark through the OS
@@ -116,6 +117,23 @@ a{color:var(--link);text-decoration:none;}
 .meta{margin:16px 0 0;font-size:14px;color:var(--text);}
 .meta .dot{margin:0 3px;color:var(--faint);}
 
+/* ---- The download: the Microsoft Store, with a menu that has the .exe too. It's the homepage's download menu
+        (index.html), a native details element, so it opens with no script. /blog.js closes it on an outside click or
+        Escape, and opens the question about the .exe for whoever chooses that. ---- */
+.dl{position:relative;z-index:30;display:inline-flex;}
+.dl .btn:hover{transform:none;box-shadow:none;} /* the two halves don't lift apart */
+.dl-main{border-top-right-radius:0;border-bottom-right-radius:0;}
+.dl-pick summary{list-style:none;cursor:pointer;padding-left:12px;padding-right:12px;border-top-left-radius:0;border-bottom-left-radius:0;}
+.dl-pick summary::-webkit-details-marker{display:none;}
+.dl-pick summary.btn-primary{border-left-color:#ffffff59;} /* a hairline between the halves */
+.dl-pick summary svg{transition:transform .18s ease;}
+.dl-pick[open] summary svg{transform:rotate(180deg);}
+.dl-menu{position:absolute;top:calc(100% + 8px);left:0;min-width:100%;padding:6px;border:1px solid var(--border);border-radius:12px;background:var(--raise);box-shadow:var(--pop);text-align:left;}
+.dl-opt{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:9px 10px;border-radius:8px;font-size:14px;font-weight:500;line-height:1.3;color:var(--ink);white-space:nowrap;}
+.dl-opt:hover{background:var(--surface);}
+.dl-opt svg{width:15px;height:15px;flex:none;color:var(--accent);}
+.dl-opt small{display:block;margin-top:2px;font-size:13px;font-weight:400;color:var(--text);}
+
 /* ---- The picture: FileKey on Windows 11, at the right-click moment, in the Mac page's film frame. ---- */
 .shot{max-width:1008px;margin-top:clamp(48px,8vh,80px);}
 .shot img{display:block;width:100%;height:auto;aspect-ratio:16/9;border-radius:18px;border:1px solid var(--border);box-shadow:var(--tile);}
@@ -144,13 +162,17 @@ a{color:var(--link);text-decoration:none;}
 .q[open] summary svg{transform:rotate(45deg);color:var(--ink);}
 .q summary:hover svg{color:var(--ink);}
 .q p{margin:0 0 20px;max-width:40em;font-size:15.5px;line-height:1.6;color:var(--text);text-wrap:pretty;}
+.q p[id]{scroll-margin-top:150px;}
 
 /* Details: the release. */
 .facts{margin:0;border-top:1px solid var(--border);}
 .facts div{display:grid;grid-template-columns:112px minmax(0,1fr);gap:16px;padding:16px 0;border-bottom:1px solid var(--border);}
 .facts dt{font-size:14px;font-weight:500;line-height:1.6;color:var(--muted);}
 .facts dd{margin:0;font-size:15.5px;line-height:1.5;color:var(--ink);}
+.sha{display:block;font:13.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;}
 .note{margin:22px 0 0;max-width:40em;font-size:15.5px;line-height:1.6;color:var(--text);}
+.cmd{margin:10px 0 0;padding:12px 14px;border-radius:10px;background:var(--surface);overflow-x:auto;font:13.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);}
+.cmd code{font:inherit;}
 
 /* ---- Footer: the same as the homepage's. ---- */
 .soon{flex:none;padding:3px 8px;border-radius:999px;background:var(--surface);color:var(--muted);font-size:11.5px;font-weight:600;font-style:normal;line-height:1.2;}
@@ -171,7 +193,7 @@ a{color:var(--link);text-decoration:none;}
 }
 @keyframes rise{from{opacity:0;transform:translateY(12px);}}
 @media (prefers-reduced-motion:reduce){
-	.btn,.skip,.q summary svg{transition:none;}
+	.btn,.skip,.q summary svg,.dl-pick summary svg{transition:none;}
 	.btn:hover{transform:none;}
 }
 
@@ -199,6 +221,9 @@ a{color:var(--link);text-decoration:none;}
 @media (max-width:600px){
 	.shot img{border-radius:14px;}
 }
+@media (max-width:374px){
+	.dl-main svg{display:none;} /* the menu's arrow needs the room */
+}
 </style>
 </head>
 <body>
@@ -207,6 +232,7 @@ a{color:var(--link);text-decoration:none;}
 	<symbol id="i-down" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
 	<symbol id="i-globe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></g></symbol>
 	<symbol id="i-out" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 17 17 7M8 7h9v9"/></symbol>
+	<symbol id="i-more" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></symbol>
 	<symbol id="i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14"/></symbol>
 </svg>
 <a class="skip" href="#main">Skip to content</a>
@@ -230,7 +256,17 @@ a{color:var(--link);text-decoration:none;}
 	<h1 class="rise" style="--i:1" id="windows-h">FileKey for Windows <span class="beta">Beta</span></h1>
 	<p class="lede rise" style="--i:2">Encrypt and decrypt files right from File Explorer, with your passkey.</p>
 	<div class="hero-btns rise" style="--i:3">
-		<a class="btn btn-primary" href="https://apps.microsoft.com/detail/9NPW5R81QK1T" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#i-down"/></svg>Get it from the Microsoft Store</a>
+		<div class="dl">
+			<a class="btn btn-primary dl-main" href="https://apps.microsoft.com/detail/9NPW5R81QK1T" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#i-down"/></svg>Get it from the Microsoft Store</a>
+			<details class="dl-pick">
+				<summary class="btn btn-primary" aria-label="Other ways to get it"><svg aria-hidden="true"><use href="#i-more"/></svg></summary>
+				<div class="dl-menu">
+					<a class="dl-opt" href="https://apps.microsoft.com/detail/9NPW5R81QK1T" target="_blank" rel="noopener noreferrer">Microsoft Store<svg aria-hidden="true"><use href="#i-out"/></svg></a>
+					<!-- release: the .exe -->
+					<a class="dl-opt" href="https://github.com/RockwellShah/filekey/releases/download/windows-0.9.1/FileKey-Setup.exe" data-then="#exe"><span>Download .exe<small>Not signed, so Windows will warn you</small></span><svg aria-hidden="true"><use href="#i-down"/></svg></a>
+				</div>
+			</details>
+		</div>
 		<a class="btn btn-ghost" href="/web/"><svg aria-hidden="true"><use href="#i-globe"/></svg>Use in Browser</a>
 	</div>
 	<!-- release: version -->
@@ -248,6 +284,7 @@ a{color:var(--link);text-decoration:none;}
 			<li><div>
 				<h3>Install</h3>
 				<p>Get FileKey from the <a href="https://apps.microsoft.com/detail/9NPW5R81QK1T" target="_blank" rel="noopener noreferrer">Microsoft Store</a> and open it. After that, it's in your Start menu.</p>
+				<p>Chose the .exe instead? It isn't signed, so Windows will warn you. <a href="#exe">Here's how to open it</a>.</p>
 			</div></li>
 			<li><div>
 				<h3>Encrypt</h3>
@@ -272,6 +309,10 @@ a{color:var(--link);text-decoration:none;}
 			<p>Yes. A folder becomes one .filekey file, and decrypting it gives you the folder back.</p></details>
 		<details class="q"><summary>What if I lose my passkey?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
 			<p>Save your recovery code now. Open FileKey and choose Recovery, then Show Recovery Code. If you ever lose your passkey, choose Decrypt with Recovery Code in the same place.</p></details>
+		<details class="q"><summary>How do I use the .exe?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+			<!-- A link to what's inside a closed question opens it, one to the question itself doesn't. -->
+			<p id="exe">It isn't signed, so Windows warns you first. In Edge, point at the download, choose More actions (&hellip;), then Keep. Click the arrow next to Delete and choose Keep anyway. Then open the file, and choose More info, then Run anyway. If your PC doesn't offer that, get FileKey from the Microsoft Store instead.</p>
+			<p>Two things differ from the Store's version. To see Encrypt with FileKey, hold Shift as you right-click. And it doesn't update itself: open FileKey and choose Check for Updates.</p></details>
 		<details class="q"><summary>How do I update?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
 			<p>The Microsoft Store does it for you. To look for a new version yourself, open FileKey and choose Check for Updates.</p></details>
 		<details class="q"><summary>How do I remove it?<svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
@@ -286,13 +327,15 @@ a{color:var(--link);text-decoration:none;}
 <section class="split wrap" id="details" aria-labelledby="details-h">
 	<h2 id="details-h">Details</h2>
 	<div>
-		<!-- release: version and build -->
+		<!-- release: version and build, and the .exe's version, size and SHA-256 -->
 		<dl class="facts">
 			<div><dt>Version</dt><dd>0.9 (20261225.0112), beta</dd></div>
 			<div><dt>Requires</dt><dd>Windows 11, version 22H2 or later, on x64 or ARM</dd></div>
 			<div><dt>In the Store</dt><dd>FileKey, by Rockwell</dd></div>
+			<div><dt>The .exe</dt><dd>FileKey-Setup.exe 0.9.1, 13.9 MB<code class="sha">3d0487f4a28b1f34d47fadc382ac4b6b70c67c1e4556fc4f3d94b2b214dc27ae</code></dd></div>
 		</dl>
-		<p class="note">GitHub builds FileKey from the <a href="https://github.com/RockwellShah/filekey/tree/main/desktop" target="_blank" rel="noopener noreferrer">public source</a>. Microsoft checks each version, and signs it.</p>
+		<p class="note">GitHub builds FileKey from the <a href="https://github.com/RockwellShah/filekey/tree/main/desktop" target="_blank" rel="noopener noreferrer">public source</a>. Microsoft checks each version in the Store, and signs it. To check your copy of the .exe, run this in Terminal and compare the result with the SHA-256 above.</p>
+		<pre class="cmd"><code>Get-FileHash ~\Downloads\FileKey-Setup.exe</code></pre>
 	</div>
 </section>
 
