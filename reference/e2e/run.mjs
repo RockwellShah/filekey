@@ -160,6 +160,35 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       record("Linux page: version, update file, packages on GitHub", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
+    // The homepage offers each visitor the download for their system: /home.js recognizes it, and the page's styles show
+    // the button and the film's picture that go with it. Phones and tablets get the Mac's. A big Android tablet asks for
+    // desktop sites and then calls itself Linux, so there it's the touch screen that counts.
+    console.log("== Homepage, by system (staging) ==");
+    try {
+      const chrome = "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+      const visitors = [
+        ["Mac", "Macintosh; Intel Mac OS X 10_15_7", false, "/mac/FileKey.dmg", null],
+        ["Windows", "Windows NT 10.0; Win64; x64", false, "/windows/", "/windows/right-click.webp"],
+        ["Linux", "X11; Linux x86_64", false, "/linux/#download", "/linux/right-click.webp"],
+        ["Android phone", "Linux; Android 10; K", true, "/mac/FileKey.dmg", null],
+        ["Android tablet", "X11; Linux x86_64", true, "/mac/FileKey.dmg", null],
+      ];
+      const fails = [];
+      for (const [who, system, touch, download, picture] of visitors) {
+        const context = await browser.newContext({ userAgent: `Mozilla/5.0 (${system}) ${chrome}`, hasTouch: touch, isMobile: touch });
+        const page = await context.newPage();
+        await page.goto(STAGING + "/", { waitUntil: "load", timeout: 60000 });
+        const shown = (selector, attribute) => page.locator(selector).evaluateAll((all, name) => all.filter((x) => x.getClientRects().length).map((x) => x.getAttribute(name)), attribute);
+        const downloads = await shown(".dl-main", "href"), pictures = await shown(".film-still", "src");
+        if (downloads.join() !== [download, download].join()) fails.push(`${who}: the buttons lead to ${downloads.join(" and ") || "nothing"}, not to ${download}`);
+        if (pictures.join() !== (picture || "")) fails.push(`${who}: the film shows ${pictures.join(" and ") || "the Mac's picture"}`);
+        await context.close();
+      }
+      record("homepage: the download for the visitor's system", true, fails.length === 0, fails.join("; ") || visitors.map((v) => v[0]).join(", "));
+    } catch (e) {
+      record("homepage: the download for the visitor's system", true, false, "failed: " + String((e && e.message) || e).slice(0, 120));
+    }
+
     // The Mac page's video and the homepage's, each read from its page. Each has to answer a Range request with a
     // 206 of video/mp4 (Safari plays nothing without one), with its index (moov) ahead of the media so playing
     // starts at once, and its poster, the first thing on screen there, has to be a real image.
@@ -360,6 +389,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     "site layout: homepage at /, app at /web/, Mac download + update file at /mac/",
     "Windows page: version, update file, link to the Store",
     "Linux page: version, update file, packages on GitHub",
+    "homepage: the download for the visitor's system",
     "Mac page video: range requests, index up front, poster",
     "Homepage video: range requests, index up front, poster",
     "scripts revalidate on every load (Cache-Control: no-cache)",
