@@ -278,10 +278,10 @@ jobs:
           path: desktop/built
       - run: docker run --rm -v "$PWD:/desktop:ro" "${{ matrix.system }}" /desktop/tests/packages.sh /desktop/built
 
-  # A commit whose message starts with "release(linux)" also gets a draft of its release on GitHub, with the packages that have passed
-  # all of that. Nobody else sees a draft, and it makes no tag until it's published.
+  # A commit whose message starts with "release(linux)" or "release(desktop)" also gets a draft of its release on GitHub, with the
+  # packages that have passed all of that. Nobody else sees a draft, and it makes no tag until it's published.
   draft-linux-release:
-    if: startsWith(github.event.head_commit.message, 'release(linux)')
+    if: startsWith(github.event.head_commit.message, 'release(linux)') || startsWith(github.event.head_commit.message, 'release(desktop)')
     needs: [test, disks, passkeys, exchange-open, install-on-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -301,6 +301,34 @@ jobs:
               printf -- '- Version %s (%s)\n\n**SHA-256**\n```\n%s\n```\n' "$version" "$build" "$(sha256sum *)"
           } | tee ../notes.md
           gh release create "linux-$version" * --draft --prerelease --target "$GITHUB_SHA" --title "FileKey for Linux $version" --notes-file ../notes.md
+        working-directory: desktop/built
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+
+  # The same for "release(windows)" or "release(desktop)", with the installer, for whoever would rather not use the Microsoft Store.
+  draft-windows-release:
+    if: startsWith(github.event.head_commit.message, 'release(windows)') || startsWith(github.event.head_commit.message, 'release(desktop)')
+    needs: [test, disks, passkeys, exchange-open, install-on-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: FileKey-for-Windows
+          path: desktop/built
+      - run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' ../Cargo.toml | head -n 1)"
+          version="${version%.0}"
+          build="$(TZ=UTC git log -1 --date=format-local:%Y%m%d.%H%M --format=%cd)"
+          {
+              cat ../windows/release.md
+              printf -- '- Version %s (%s)\n\n**SHA-256**\n```\n%s\n```\n' "$version" "$build" "$(sha256sum *)"
+          } | tee ../notes.md
+          gh release create "windows-$version" * --draft --prerelease --target "$GITHUB_SHA" --title "FileKey for Windows $version" --notes-file ../notes.md
         working-directory: desktop/built
         env:
           GH_REPO: ${{ github.repository }}
