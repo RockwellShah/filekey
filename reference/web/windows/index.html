@@ -29,7 +29,7 @@
 <meta name="twitter:image" content="https://filekey.app/windows/og.png">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <!-- The site's CSP allows no inline scripts. /blog.js is the site's light/dark switch: it applies a saved choice
-     before first paint and wires up #themeBtn. -->
+     before first paint and wires up #themeBtn. It also closes the download menu. -->
 <script src="/blog.js"></script>
 <style>
 /* Tokens: the new front end's (Inter, one accent, hairline borders). Light by default, dark through the OS
@@ -117,6 +117,23 @@ a{color:var(--link);text-decoration:none;}
 .meta{margin:16px 0 0;font-size:14px;color:var(--text);}
 .meta .dot{margin:0 3px;color:var(--faint);}
 
+/* ---- The download: the Microsoft Store, with a menu that has the .exe too. It's the homepage's download menu
+        (index.html), a native details element, so it opens with no script. /blog.js closes it on an outside click or
+        Escape, and opens the question about the .exe for whoever chooses that. ---- */
+.dl{position:relative;z-index:30;display:inline-flex;}
+.dl .btn:hover{transform:none;box-shadow:none;} /* the two halves don't lift apart */
+.dl-main{border-top-right-radius:0;border-bottom-right-radius:0;}
+.dl-pick summary{list-style:none;cursor:pointer;padding-left:12px;padding-right:12px;border-top-left-radius:0;border-bottom-left-radius:0;}
+.dl-pick summary::-webkit-details-marker{display:none;}
+.dl-pick summary.btn-primary{border-left-color:#ffffff59;} /* a hairline between the halves */
+.dl-pick summary svg{transition:transform .18s ease;}
+.dl-pick[open] summary svg{transform:rotate(180deg);}
+.dl-menu{position:absolute;top:calc(100% + 8px);left:0;min-width:100%;padding:6px;border:1px solid var(--border);border-radius:12px;background:var(--raise);box-shadow:var(--pop);text-align:left;}
+.dl-opt{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:9px 10px;border-radius:8px;font-size:14px;font-weight:500;line-height:1.3;color:var(--ink);white-space:nowrap;}
+.dl-opt:hover{background:var(--surface);}
+.dl-opt svg{width:15px;height:15px;flex:none;color:var(--accent);}
+.dl-opt small{display:block;margin-top:2px;font-size:13px;font-weight:400;color:var(--text);}
+
 /* ---- The picture: FileKey on Windows 11, at the right-click moment, in the Mac page's film frame. ---- */
 .shot{max-width:1008px;margin-top:clamp(48px,8vh,80px);}
 .shot img{display:block;width:100%;height:auto;aspect-ratio:16/9;border-radius:18px;border:1px solid var(--border);box-shadow:var(--tile);}
@@ -176,7 +193,7 @@ a{color:var(--link);text-decoration:none;}
 }
 @keyframes rise{from{opacity:0;transform:translateY(12px);}}
 @media (prefers-reduced-motion:reduce){
-	.btn,.skip,.q summary svg{transition:none;}
+	.btn,.skip,.q summary svg,.dl-pick summary svg{transition:none;}
 	.btn:hover{transform:none;}
 }
 
@@ -204,6 +221,9 @@ a{color:var(--link);text-decoration:none;}
 @media (max-width:600px){
 	.shot img{border-radius:14px;}
 }
+@media (max-width:374px){
+	.dl-main svg{display:none;} /* the menu's arrow needs the room */
+}
 </style>
 </head>
 <body>
@@ -212,6 +232,7 @@ a{color:var(--link);text-decoration:none;}
 	<symbol id="i-down" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
 	<symbol id="i-globe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></g></symbol>
 	<symbol id="i-out" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 17 17 7M8 7h9v9"/></symbol>
+	<symbol id="i-more" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></symbol>
 	<symbol id="i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14"/></symbol>
 </svg>
 <a class="skip" href="#main">Skip to content</a>
@@ -235,11 +256,21 @@ a{color:var(--link);text-decoration:none;}
 	<h1 class="rise" style="--i:1" id="windows-h">FileKey for Windows <span class="beta">Beta</span></h1>
 	<p class="lede rise" style="--i:2">Encrypt and decrypt files right from File Explorer, with your passkey.</p>
 	<div class="hero-btns rise" style="--i:3">
-		<a class="btn btn-primary" href="https://apps.microsoft.com/detail/9NPW5R81QK1T" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#i-down"/></svg>Get it from the Microsoft Store</a>
+		<div class="dl">
+			<a class="btn btn-primary dl-main" href="https://apps.microsoft.com/detail/9NPW5R81QK1T" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#i-down"/></svg>Get it from the Microsoft Store</a>
+			<details class="dl-pick">
+				<summary class="btn btn-primary" aria-label="Other ways to get it"><svg aria-hidden="true"><use href="#i-more"/></svg></summary>
+				<div class="dl-menu">
+					<a class="dl-opt" href="https://apps.microsoft.com/detail/9NPW5R81QK1T" target="_blank" rel="noopener noreferrer">Microsoft Store<svg aria-hidden="true"><use href="#i-out"/></svg></a>
+					<!-- release: the .exe -->
+					<a class="dl-opt" href="https://github.com/RockwellShah/filekey/releases/download/windows-0.9.1/FileKey-Setup.exe" data-then="#exe"><span>Download .exe<small>Not signed, so Windows will warn you</small></span><svg aria-hidden="true"><use href="#i-down"/></svg></a>
+				</div>
+			</details>
+		</div>
 		<a class="btn btn-ghost" href="/web/"><svg aria-hidden="true"><use href="#i-globe"/></svg>Use in Browser</a>
 	</div>
 	<!-- release: version -->
-	<p class="meta rise" style="--i:4">Free <span class="dot" aria-hidden="true">&middot;</span> Version 0.9 <span class="dot" aria-hidden="true">&middot;</span> Windows 11 <span class="dot" aria-hidden="true">&middot;</span> <a href="#start">Or get the .exe</a></p>
+	<p class="meta rise" style="--i:4">Free <span class="dot" aria-hidden="true">&middot;</span> Version 0.9 <span class="dot" aria-hidden="true">&middot;</span> Windows 11</p>
 </section>
 
 <div class="shot wrap rise" style="--i:5">
@@ -253,8 +284,7 @@ a{color:var(--link);text-decoration:none;}
 			<li><div>
 				<h3>Install</h3>
 				<p>Get FileKey from the <a href="https://apps.microsoft.com/detail/9NPW5R81QK1T" target="_blank" rel="noopener noreferrer">Microsoft Store</a> and open it. After that, it's in your Start menu.</p>
-				<!-- release: the .exe -->
-				<p>Rather not use the Store? <a href="https://github.com/RockwellShah/filekey/releases/download/windows-0.9.1/FileKey-Setup.exe">Download the .exe</a>. It isn't signed, so Windows will warn you. <a href="#exe">Here's how to open it</a>.</p>
+				<p>Chose the .exe instead? It isn't signed, so Windows will warn you. <a href="#exe">Here's how to open it</a>.</p>
 			</div></li>
 			<li><div>
 				<h3>Encrypt</h3>

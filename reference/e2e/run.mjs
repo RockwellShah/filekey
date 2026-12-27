@@ -124,7 +124,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       if (!version || latest.version !== version || latest.build !== build || versionUpTop !== version) fails.push(`the page shows version ${version} (${versionUpTop} up top), build ${build}; latest.json says ${latest.version}, ${latest.build}`);
       if (latest.url !== "https://filekey.app/windows/") fails.push("latest.json's url is " + latest.url);
       const links = [...page.matchAll(/href="(https:\/\/apps\.microsoft\.com\/[^"]+)"/g)].map((m) => m[1]);
-      if (links.length !== 3 || new Set(links).size !== 1) fails.push(`${links.length} links to the Store, not 3 of the same`);
+      if (links.length !== 4 || new Set(links).size !== 1) fails.push(`${links.length} links to the Store, not 4 of the same`);
       const store = await get(links[0]);
       if (!store.ok || !(await store.text()).includes("FileKey")) fails.push(`${links[0]} isn't FileKey's page (${store.status})`);
       const exes = [...page.matchAll(/href="(https:\/\/github\.com\/RockwellShah\/filekey\/releases\/download\/([^/"]+)\/([^/"]+))"/g)];
