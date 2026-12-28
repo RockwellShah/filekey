@@ -5,7 +5,7 @@
 // emits 0x01 reads as a rollback and fails loudly. For a future staged migration where
 // staging is deliberately ahead of prod, run with EXPECT_PROD_SUITE=0x01 to re-enable
 // the old-prod differential assertions (fail-closed reject of the newer suite).
-import { launch, newSession, gotoAndAuth, fingerprint, dropAndSave, dropExpectFail, sha, suiteByte, isFKEY, STAGING, PROD } from "./lib.mjs";
+import { launch, newSession, gotoAndAuth, shareKey, dropAndSave, dropExpectFail, sendThroughLink, sha, suiteByte, isFKEY, STAGING, PROD } from "./lib.mjs";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,7 +41,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
   const browser = await launch();
   let stagingSmallEnc; // a suite-0x02 file, reused for the forward path + wrong-identity
   let prodSmallEncPath; // a prod-made file (0x01 or 0x02), reused for cross-deploy compat
-  let fpAlice;
+  let alice, bob; // their share keys, which tell their identities apart
   let harnessError = null;
   let workers = 0;
   try {
@@ -273,7 +273,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     const A = await newSession(browser);
     A.page.on("worker", () => workers++); // count Web Workers (large files route to web/worker.ts)
     await gotoAndAuth(A.page, STAGING, { create: true });
-    fpAlice = await fingerprint(A.page);
+    alice = await shareKey(A.page);
 
     const rSmall = await selfRoundtrip(A.page, small);
     stagingSmallEnc = rSmall.encBytes;
@@ -307,8 +307,8 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
 
     console.log("== Cross-version differential (adapts to prod's deployed suite) ==");
     await gotoAndAuth(A.page, PROD, { create: false });
-    const fpProd = await fingerprint(A.page);
-    record("identity is the same on prod and staging", true, fpProd === fpAlice, `${fpProd} == ${fpAlice}`);
+    const aliceOnProd = await shareKey(A.page);
+    record("identity is the same on prod and staging", true, aliceOnProd === alice, `${aliceOnProd.slice(0, 18)}… == ${alice.slice(0, 18)}…`);
 
     // Prod must emit the suite we EXPECT (default 0x02, steady state). An unexpected
     // 0x01 here is a rollback to pre-PQ code, not a benign differential state; only an
@@ -341,46 +341,28 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     console.log("== Second identity (Bob) ==");
     const B = await newSession(browser);
     await gotoAndAuth(B.page, STAGING, { create: true });
-    const fpBob = await fingerprint(B.page);
-    record("Bob is a distinct identity from Alice", false, fpBob !== fpAlice, `${fpBob} != ${fpAlice}`);
+    bob = await shareKey(B.page);
+    record("Bob is a distinct identity from Alice", false, bob !== alice, `${bob.slice(0, 18)}… != ${alice.slice(0, 18)}…`);
 
     // wrong identity: Bob cannot decrypt Alice's 0x02 file
     const wrong = await dropExpectFail(B.page, fcPath);
     record("wrong identity cannot decrypt a 0x02 self file", true, wrong.processed && wrong.rejected && !wrong.newOutputCard && !wrong.plaintextDownloaded, `processed=${wrong.processed}, rejected=${wrong.rejected}, noPlaintext=${!wrong.plaintextDownloaded}`);
 
-    // Sharing still emits suite 0x01 (HPKE), so this cell doubles as the deployed
+    // What a link's visitor encrypts is suite 0x01 (HPKE), so this cell doubles as the deployed
     // legacy-decrypt gate: once prod is on 0x02, no differential cell mints a 0x01
     // file any more, and without this a broken 0x01 decryptor would strand every
     // pre-0x02 ciphertext while the suite stayed green. Critical for that reason.
-    console.log("== Sharing (suite 0x01 HPKE; also the deployed legacy-decrypt gate) ==");
-    try {
-      // get Bob's share key from the menu
-      await B.page.click("#acct_icon_container");
-      await B.page.click("#chiz_get_public_key");
-      await B.page.waitForFunction(() => /fkey1[a-z0-9]+/i.test(document.body.innerText), { timeout: 15000 });
-      const bobKey = ((await B.page.locator("body").innerText()).match(/fkey1[a-z0-9]+/i) || [])[0];
-      if (!bobKey) throw new Error("could not read Bob's share key");
-      // Alice shares `small` to Bob
-      const beforeCards = await A.page.locator(".std_download").count();
-      await A.page.setInputFiles("#file_input", small.p);
-      await A.page.waitForFunction((n) => document.querySelectorAll(".std_download").length > n, beforeCards, { timeout: 30000 });
-      await A.page.locator(".std_download .share_act").last().click();
-      await A.page.waitForSelector(".pub_key_textarea", { timeout: 15000 });
-      await A.page.locator(".pub_key_textarea").fill(bobKey);
-      await A.page.locator(".confirm_pub_key").filter({ hasText: "Confirm" }).first().click();
-      const saveBtn = A.page.locator(".confirm_pub_key").filter({ hasText: "Save" });
-      await saveBtn.first().waitFor({ timeout: 30000 });
-      const [dl] = await Promise.all([
-        A.page.waitForEvent("download", { timeout: 30000 }),
-        saveBtn.first().click(),
-      ]);
-      const shared = readFileSync(await dl.path());
-      const sharedPath = save(dl.suggestedFilename(), shared);
-      // Bob decrypts
-      const decShared = await dropAndSave(B.page, sharedPath);
-      record("sharing: Alice -> Bob round-trip (suite 0x01)", true, suiteByte(shared) === 0x01 && sha(decShared.bytes) === small.hash, `suite 0x${suiteByte(shared).toString(16)}, match=${sha(decShared.bytes) === small.hash}`);
-    } catch (e) {
-      record("sharing: Alice -> Bob round-trip (suite 0x01)", true, false, "sharing flow failed: " + String(e.message || e).slice(0, 120));
+    // The links are the ones people have already sent: to the homepage, from when the app was there, and with a name.
+    console.log("== Files through a link (suite 0x01 HPKE; also the deployed legacy-decrypt gate) ==");
+    for (const [what, link] of [["a link", `${STAGING}/web/#to=${bob}`], ["an old link", `${STAGING}/#to=${bob}&name=Bob`]]) {
+      try {
+        const sent = await sendThroughLink(browser, link, small.p);
+        const got = await dropAndSave(B.page, save(sent.name, sent.bytes));
+        const ok = suiteByte(sent.bytes) === 0x01 && sha(got.bytes) === small.hash && got.name === small.name;
+        record(`${what}: a visitor without a passkey -> Bob (suite 0x01)`, true, ok, `${sent.name}, suite 0x${suiteByte(sent.bytes).toString(16)}, match=${sha(got.bytes) === small.hash}`);
+      } catch (e) {
+        record(`${what}: a visitor without a passkey -> Bob (suite 0x01)`, true, false, "failed: " + String(e.message || e).slice(0, 120));
+      }
     }
   } catch (e) {
     harnessError = String((e && e.stack) || e);
@@ -411,7 +393,8 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     "forward path: prod handles staging's 0x02 file correctly",
     "cross-deploy compat: staging opens prod's file",
     "wrong identity cannot decrypt a 0x02 self file",
-    "sharing: Alice -> Bob round-trip (suite 0x01)",
+    "a link: a visitor without a passkey -> Bob (suite 0x01)",
+    "an old link: a visitor without a passkey -> Bob (suite 0x01)",
   ];
   const ran = new Set(results.map((r) => r.name));
   const missing = EXPECTED_CRITICAL.filter((n) => !ran.has(n));

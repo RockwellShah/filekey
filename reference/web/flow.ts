@@ -34,13 +34,14 @@ export type Step =
   | { at: "offer"; keepOpen: boolean }
   | { at: "code"; code: string }
   | { at: "link"; link: string; send: boolean }
-  | { at: "works" }
+  /** How it works, and the list of what it works on. */
+  | { at: "how" } | { at: "works" }
   | { at: "trouble"; what: Trouble; why: Why; place?: Place; passkey?: string; site?: string };
 
 /** What a button does. The page takes care of the first ones itself. */
 export type Action =
   | "files" | "folder" | "copy" | "sendLink" | "leave"
-  | "use" | "other" | "create" | "save" | "again" | "send" | "retry" | "skip" | "code" | "link" | "works" | "close";
+  | "use" | "other" | "create" | "save" | "again" | "send" | "retry" | "skip" | "code" | "link" | "how" | "works" | "close";
 
 /** Everything outside this file. */
 export interface Outside {
@@ -103,7 +104,7 @@ export class Flow {
   private result: Result | null = null;
   /** What the passkey is wanted for: the files, or something from the menu. */
   private goal: "files" | "code" | "link" = "files";
-  /** What the box showed before something from the menu, or before the list of what works. It comes back after that. */
+  /** What's under something from the menu, or under one of the pages to read. It comes back after that. */
   private readonly before: Step[] = [];
   /** Goes up when something new begins, so that an answer to anything older is dropped. */
   private run = 0;
@@ -126,7 +127,7 @@ export class Flow {
   }
 
   /** Something is under way. */
-  private get busy(): boolean {
+  get busy(): boolean {
     return this.saving || this.step.at === "work" || (this.step.at === "ask" && !this.step.press);
   }
 
@@ -137,7 +138,7 @@ export class Flow {
 
   /** There's a result that hasn't been saved, or one is being made. */
   get unsaved(): boolean {
-    return this.busy || this.step.at === "ready";
+    return this.busy || [this.step, ...this.before].some((step) => step.at === "ready");
   }
 
   // ---- what the person does ----
@@ -187,21 +188,23 @@ export class Flow {
       case "retry": return this.go();
       case "skip": return this.next();
       case "code": case "link": return this.free ? this.aside(action) : undefined;
-      case "works":
+      case "how": case "works":
+        if (step.at === action) return;
         this.before.push(step);
-        return this.show({ at: "works" });
+        return this.show({ at: action });
     }
   }
 
   /** The X, Done, Not Now, and Escape. */
   close(): void {
     const { step } = this;
+    const reading = step.at === "how" || step.at === "works";
     if (step === this.home) return;
     if (step.at === "work" && step.doing === "saving") return this.stop?.(); // and then save() shows the result again
     this.begin();
     if (step.at === "work" && step.doing === "reading") return; // what was there before is back
-    if (step.at === "works" || this.goal !== "files") {
-      if (step.at !== "works") this.goal = "files";
+    if (reading || this.goal !== "files") {
+      if (!reading) this.goal = "files";
       const before = this.before.pop();
       if (before && before !== this.home) return this.show(before);
     }
@@ -426,8 +429,7 @@ export class Flow {
     }
     this.stop = null;
     if (goal === "code") {
-      const last = this.before.length - 1;
-      if (this.before[last]?.at === "offer") this.before[last] = this.home; // it's been taken up
+      if (this.before[0]?.at === "offer") this.before[0] = this.home; // it's been taken up
       this.show({ at: "code", code });
     } else if (goal === "link") this.showLink();
     else this.go();
@@ -435,7 +437,8 @@ export class Flow {
 
   /** Something from the menu. It leaves the files as they are, and what the box showed comes back afterwards. */
   private aside(goal: "code" | "link"): void {
-    if (this.goal === "files") this.before.push(this.step);
+    if (this.before.length) this.before.length = 1; // it takes the place of another one
+    else this.before.push(this.step);
     this.begin();
     this.goal = goal;
     if (goal === "link" && this.identity) this.showLink();

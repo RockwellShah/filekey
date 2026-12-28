@@ -473,7 +473,7 @@ describe("cancelling", () => {
 });
 
 describe("from the menu", () => {
-  const menu = async (page: ReturnType<typeof open>, what: "code" | "link") => {
+  const menu = async (page: ReturnType<typeof open>, what: "code" | "link" | "how") => {
     page.flow.act(what);
     await page.settle();
   };
@@ -547,6 +547,37 @@ describe("from the menu", () => {
     await page.press("Done");
     await page.press("Close");
     expect(page.at).toBe("ready");
+  });
+
+  test("how it works can be read at any time, and then everything is as it was", async () => {
+    const page = open({ known: true });
+    page.passkeys.push(mine, mine);
+    await menu(page, "how");
+    await page.press("Got It");
+    expect(page.at).toBe("start");
+    await page.drop(...loose(file("a.txt")));
+    for (const what of ["ready", "code"]) {
+      if (what === "code") await menu(page, "code");
+      await menu(page, "how");
+      await menu(page, "how");
+      expect(page.at).toBe("how");
+      expect(page.flow.unsaved).toBe(true);
+      await page.press("Got It");
+      expect(page.at).toBe(what as Step["at"]);
+    }
+    // Something else from the menu takes the place of both, and what comes back after that is the result.
+    await menu(page, "how");
+    await menu(page, "link");
+    await page.press("Done");
+    expect(page.at).toBe("ready");
+  });
+
+  test("how it works has to wait for what's under way", async () => {
+    const page = open({ known: true });
+    await page.drop(...loose(file("a.txt")));
+    expect(page.flow.busy).toBe(true);
+    await menu(page, "how");
+    expect(page.at).toBe("ask");
   });
 });
 

@@ -19,6 +19,8 @@ export interface Screen {
   title: string;
   /** Sentence by sentence, so that a line breaks between two of them where it can. */
   text?: string[];
+  /** A few words in a row, with dots between them. */
+  facts?: string[];
   /** A file's name on a line of its own, with a few words before it. */
   name?: { before?: string; name: string };
   /** How far it is, from 0 to 1. */
@@ -29,8 +31,10 @@ export interface Screen {
   code?: string;
   link?: string;
   list?: string[];
-  /** Small print, with a link in it. */
-  note?: { before: string; link: string; href: string; download?: string; after: string };
+  /** What to do, one thing after the other. */
+  steps?: string[];
+  /** Small print, with a link in it that opens in a new tab, or that's a download. */
+  note?: { before: string; link: string; href: string; download?: string; after?: string };
   /** Side by side, and on top of each other where there's no room. */
   buttons: Button[];
   /** Below them, as plain text. */
@@ -85,8 +89,8 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
       }
       return {
         icon: "logo", waits: true, buttons: choose,
-        title: "Encrypt files with your passkey",
-        text: touch ? ["Add them here.", "Add them again to decrypt."] : ["Drop them in.", "Drop them again to decrypt."],
+        title: "Encrypt files with Passkeys",
+        facts: ["Free", "Offline", "Open Source"],
       };
 
     case "first":
@@ -186,6 +190,19 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         link: step.link,
         buttons: step.send ? [copy, { does: "sendLink", label: "Send Link…", icon: "share" }] : [copy],
         low: [{ does: "close", label: "Done" }],
+      };
+    }
+
+    case "how": {
+      const drop = touch ? "Choose" : "Drop in";
+      return {
+        icon: "logo",
+        title: "How it works",
+        steps: guest
+          ? [`${drop} the files you want to send. Your browser encrypts them.`, "Save the encrypted file, and send it any way you like.", "Only the person who sent you this link can open it."]
+          : [`${drop} a file${folders ? " or a folder" : ""}. Your passkey encrypts it.`, "Save the encrypted file wherever you like.", `${drop} the encrypted file, and your passkey decrypts it.`],
+        note: { before: "It all happens on your device. Nothing is uploaded. ", link: "More questions?", href: "/#faq" },
+        buttons: [{ does: "close", label: "Got It", main: true }],
       };
     }
 

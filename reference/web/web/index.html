@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FileKey: Encrypt files with your passkey</title>
+<title>FileKey on the web: Encrypt files with Passkeys</title>
 <meta name="description" content="Encrypt any file or folder with your passkey, right in your browser. No account, no password. Free and open source.">
 <link rel="canonical" href="https://filekey.app/web/">
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
@@ -17,14 +17,14 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="FileKey">
 <meta property="og:url" content="https://filekey.app/web/">
-<meta property="og:title" content="FileKey: Encrypt files with your passkey">
+<meta property="og:title" content="FileKey on the web: Encrypt files with Passkeys">
 <meta property="og:description" content="Encrypt any file or folder with your passkey, right in your browser. No account, no password. Free and open source.">
 <meta property="og:image" content="https://filekey.app/og.png">
 <meta property="og:image:width" content="2000">
 <meta property="og:image:height" content="1050">
 <meta property="og:image:alt" content="FileKey: Encrypt files with Passkeys">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="FileKey: Encrypt files with your passkey">
+<meta name="twitter:title" content="FileKey on the web: Encrypt files with Passkeys">
 <meta name="twitter:description" content="Encrypt any file or folder with your passkey, right in your browser. No account, no password. Free and open source.">
 <meta name="twitter:image" content="https://filekey.app/og.png">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
@@ -139,6 +139,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 .box h1,.big{font-size:44px;line-height:52px;font-weight:600;letter-spacing:-.032em;text-wrap:balance;}
 .say p{max-width:560px;font-size:21px;line-height:30px;color:var(--muted);text-wrap:balance;}
 .whole{display:inline-block;}
+.dot{margin:0 3px;font-weight:700;}
 .say .name{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .say .name.all{white-space:normal;overflow-wrap:anywhere;}
 .cut{display:flex;justify-content:center;white-space:pre;}
@@ -152,6 +153,10 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 .words24 li::marker{color:var(--muted);font-weight:400;font-variant-numeric:tabular-nums;}
 .list{max-width:560px;margin-top:8px;padding-left:22px;font-size:17px;line-height:26px;color:var(--muted);text-align:left;}
 .list li+li{margin-top:6px;}
+.steps{max-width:600px;margin:12px 0 10px;padding:0;list-style:none;counter-reset:step;font-size:19px;line-height:28px;text-align:left;}
+.steps li{counter-increment:step;display:flex;gap:16px;}
+.steps li+li{margin-top:14px;}
+.steps li::before{content:counter(step);flex:none;width:28px;height:28px;border-radius:14px;background:var(--panel);box-shadow:inset 0 0 0 1.5px var(--line);color:var(--accent);font-size:15px;font-weight:600;text-align:center;}
 
 .act{display:flex;flex-direction:column;align-items:center;gap:6px;}
 .ways{display:flex;flex-wrap:wrap-reverse;justify-content:center;gap:12px;} /* without room for both, the blue one is on top */
@@ -172,6 +177,9 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 
 /* ---- below it ---- */
 .foot{flex:none;padding:18px 24px 30px;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;font-size:15px;line-height:22px;color:var(--muted);}
+.how{height:44px;margin:-11px 0;padding:0 14px;border:0;border-radius:12px;background:transparent;color:var(--link);font:inherit;font-weight:500;}
+.how:disabled{opacity:.4;cursor:default;}
+.mid:has(.at-how) ~ .foot .how{visibility:hidden;}
 .notice{padding:7px 8px 7px 16px;border-radius:22px;background:var(--tint);color:var(--ink);font-size:14px;line-height:20px;display:flex;align-items:center;gap:12px;}
 .notice a,.notice button{height:30px;padding:0 12px;border:0;border-radius:15px;background:var(--fill);color:#fff;font-size:14px;line-height:30px;font-weight:600;}
 .notice .notice-x{width:30px;margin-left:-8px;padding:0;background:transparent;color:var(--muted);display:grid;place-items:center;}
@@ -183,7 +191,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 	.gh:hover,.theme-btn:hover,.menu-btn:hover{background:var(--hover);color:var(--ink);}
 	.menu-row:not(:disabled):hover{background:var(--hover);}
 	.small a:hover{text-decoration:underline;}
-	.say a:hover,.foot a:hover{text-decoration:underline;text-underline-offset:3px;}
+	.say a:hover,.how:not(:disabled):hover{text-decoration:underline;text-underline-offset:3px;}
 	.btn:hover{background:var(--hover);}
 	.btn.main:hover{background:var(--press);}
 	.low:hover{text-decoration:underline;text-underline-offset:3px;}
@@ -200,7 +208,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 	.dashes rect{rx:26px;}
 	.now,.at-code .now,.at-link .now,.at-works .now{padding:56px 20px 20px;gap:20px;justify-content:space-between;}
 	.say{flex:1;padding-top:min(17vh,150px);}
-	.at-code .say,.at-link .say,.at-works .say{padding-top:min(3vh,24px);}
+	.at-code .say,.at-link .say,.at-how .say,.at-works .say{padding-top:min(3vh,24px);}
 	.drop .art{margin-top:0;}
 	.box h1,.big{font-size:33px;line-height:39px;}
 	.say p{max-width:320px;font-size:18px;line-height:26px;}
@@ -259,7 +267,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 
 <footer class="foot">
 	<div class="notice" id="notice" role="status" hidden></div>
-	<p><span class="whole for-guest">No account needed.</span> <span class="whole">Files stay on your device. <a href="/#where" target="_blank">Learn more</a></span></p>
+	<p><span class="for-guest">No account needed.</span> <button class="how" type="button" id="how">How it works</button></p>
 </footer>
 
 <input type="file" id="files" multiple hidden>

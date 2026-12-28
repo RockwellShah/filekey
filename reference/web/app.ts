@@ -87,7 +87,7 @@ const outside: Outside = {
   now: Date.now,
 };
 
-const files = $<HTMLInputElement>("files"), folder = $<HTMLInputElement>("folder");
+const files = $<HTMLInputElement>("files"), folder = $<HTMLInputElement>("folder"), how = $<HTMLButtonElement>("how");
 const where = { guest, touch: matchMedia("(hover: none)").matches && onTouch(), folders: "webkitdirectory" in folder };
 let shown: Screen;
 
@@ -98,6 +98,7 @@ function draw(): void {
   shown = screenOf(flow.step, where);
   view.show(flow.step, shown);
   document.querySelectorAll<HTMLButtonElement>("#menu [data-does]").forEach((item) => (item.disabled = !flow.free));
+  how.disabled = flow.busy;
   showNotice();
 }
 
@@ -110,6 +111,8 @@ function press(action: Action): void {
     default: flow.act(action);
   }
 }
+
+how.addEventListener("click", () => press("how"));
 
 async function copy(text: string): Promise<void> {
   try {

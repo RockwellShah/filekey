@@ -42,6 +42,7 @@ const picture = (name: Icon) =>
 
 /** Each sentence stays in one piece, if there's room for it. */
 const sentences = (text: string[]) => text.flatMap((sentence) => [el("span", "whole", sentence), " "]);
+const dotted = (facts: string[]) => facts.flatMap((fact, i) => [i > 0 && el("span", { class: "dot", "aria-hidden": "true" }, " · "), fact]);
 
 /** Hebrew, Arabic and the other scripts that are written from right to left. */
 const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
@@ -140,11 +141,12 @@ export class View {
     const { step, screen } = this.next!;
     const first = !this.shown;
     this.shown = this.next;
-    const { icon: art, title, text, name, bar, part, code, link, list, note, buttons, low = [], x, waits } = screen;
+    const { icon: art, title, text, facts, name, bar, part, code, link, list, steps, note, buttons, low = [], x, waits } = screen;
 
     const say = el("div", "say", el("div", art === "problem" ? "art bad" : "art", picture(art)), el("h1", { tabindex: "-1" }, title));
     if (name) say.append(nameLine(name));
     if (text) say.append(el("p", "", ...sentences(text)));
+    if (facts) say.append(el("p", "", ...dotted(facts)));
     this.bar = null;
     if (bar !== undefined) {
       const fill = el("div");
@@ -160,7 +162,11 @@ export class View {
       say.append(field);
     }
     if (list) say.append(el("ul", "list", ...list.map((line) => el("li", "", line))));
-    if (note) say.append(el("p", "note", note.before, el("a", { href: note.href, download: note.download ?? "" }, note.link), note.after));
+    if (steps) say.append(el("ol", "steps", ...steps.map((line) => el("li", "", line))));
+    if (note) {
+      const { before, link: label, href, download, after } = note;
+      say.append(el("p", "note", before, el("a", download ? { href, download } : { href, target: "_blank" }, label), after));
+    }
 
     const act = el("div", "act", buttons.length > 0 && el("div", "ways", ...buttons.map((b) => button(b, "btn"))), ...low.map((b) => button(b, "low")));
     this.now.replaceChildren(...(x ? [el("button", { class: "x", type: "button", "data-does": "close", "aria-label": x, title: x }, icon("close"))] : []), say, act);

@@ -14,7 +14,7 @@ const both = [true, false];
 
 /** Every step there is, in every form. */
 const STEPS: Step[] = [
-  { at: "start" }, { at: "first" }, { at: "sent" }, { at: "works" }, { at: "code", code: "abandon ".repeat(23) + "art" },
+  { at: "start" }, { at: "first" }, { at: "sent" }, { at: "how" }, { at: "works" }, { at: "code", code: "abandon ".repeat(23) + "art" },
   ...both.map((send): Step => ({ at: "link", link: "https://filekey.app/web/#to=abc", send })),
   ...both.map((keepOpen): Step => ({ at: "offer", keepOpen })),
   ...WHYS.flatMap((why) => [...both.flatMap((make) => both.map((press): Step => ({ at: "ask", why, make, press }))), { at: "shutout", why } as Step]),
@@ -35,7 +35,8 @@ describe("every step", () => {
   test("has its words, and none that are left over from the code", () => {
     for (const { screen } of screens) {
       expect(screen.title).toBeTruthy();
-      const all = [screen.title, ...(screen.text ?? []), screen.name?.before?.trim(), screen.part, ...(screen.list ?? []), ...[...screen.buttons, ...(screen.low ?? [])].map((b) => b.label)];
+      const { title, text = [], facts = [], name, part, list = [], steps = [], note, buttons, low = [] } = screen;
+      const all = [title, ...text, ...facts, name?.before?.trim(), part, ...list, ...steps, note?.before.trim(), note?.link, note?.after, ...[...buttons, ...low].map((b) => b.label)];
       for (const words of all) if (words) expect(words).not.toMatch(/undefined|null|NaN|\[object|'|—| $/);
     }
   });
@@ -66,9 +67,7 @@ describe("what it says", () => {
   const here: Where = { guest: false, touch: false, folders: true };
 
   test("on a phone, nothing gets dropped", () => {
-    const phones = screens.filter(({ step, where }) => step.at === "start" && where.touch);
-    expect(phones.length).toBeGreaterThan(0);
-    for (const { screen } of phones) expect(JSON.stringify(screen)).not.toMatch(/drop/i);
+    for (const { where, screen } of screens) if (where.touch) expect(JSON.stringify(screen)).not.toMatch(/drop/i);
   });
 
   test("a browser that can't choose folders isn't asked to", () => {

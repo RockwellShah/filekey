@@ -17,6 +17,20 @@ node run.mjs           # full suite; prints a pass/fail matrix, exit 0 if all cr
 Standalone de-risk scripts (subsets, faster to iterate on):
 `derisk-identity.mjs`, `derisk-roundtrip.mjs`, `derisk-large.mjs`, `derisk-share.mjs`.
 
+The app is one box since 1.14; before that it was a chat. `lib.mjs` knows both, since staging can be ahead of prod.
+
+To try builds before they're deployed, serve them and say where they are. The passkeys then belong to `localhost`, which
+both share, so a build of `main` stands in for prod and the files still go both ways:
+
+```
+PORT=8787 bun run serve                           # in the checkout to test
+PORT=8788 bun run serve                           # in a checkout of main
+FILEKEY_E2E_STAGING=http://localhost:8787 FILEKEY_E2E_PROD=http://localhost:8788 node run.mjs
+```
+
+The cells about headers, GitHub and the Microsoft Store need the real sites and fail there. On Linux, a UTF-8 locale is
+needed too (`LANG=C.UTF-8`), or Chromium can't take the file with a foreign name.
+
 Cross-engine crypto portability (Chromium + WebKit/Safari + Firefox), no WebAuthn needed:
 
 ```
@@ -56,7 +70,8 @@ Override with `FILEKEY_E2E_CHROME=/path/to/chromium`. If you don't have one cach
   staging showing the fallback number committed in `web/index.html` while GitHub's count
   differs means that step didn't run.
 - Staging self round-trips (suite 0x02): small, empty, unicode/long filename, 65 MiB (worker path), folder bundle.
-- Same passkey == same identity on both sites (shared RP-ID `filekey.app`).
+- Same passkey == same identity on both sites (shared RP-ID `filekey.app`), going by the share key in the link that
+  each of them gives.
 - Prod emits the EXPECTED suite (default 0x02; a prod that emits 0x01 reads as a
   rollback and fails loudly). For the next staged suite rollout, run with
   `EXPECT_PROD_SUITE=0x01` to re-enable the old-prod differential assertions.
@@ -64,8 +79,9 @@ Override with `FILEKEY_E2E_CHROME=/path/to/chromium`. If you don't have one cach
   mode, rejects it fail-closed with no plaintext).
 - **Cross-deploy compat**: staging opens a prod-made file.
 - Wrong identity cannot decrypt a 0x02 self file.
-- Sharing: Alice → Bob round-trip (suite 0x01 HPKE). Critical on purpose: once prod is
-  on 0x02 this is the standing deployed-app proof that legacy 0x01 files still decrypt.
+- Files from someone else: a visitor without a passkey encrypts a file through Bob's link, and Bob opens it (suite 0x01
+  HPKE). Once more with a link as they were sent in 2026: to the homepage, and with a name. Critical on purpose: once
+  prod is on 0x02 this is the standing deployed-app proof that legacy 0x01 files still decrypt.
 
 Companion scripts: `gen-icons.mjs` and `gen-og.mjs` regenerate the raster icons and the
 og share card (both self-check their output); `prod-verify.mjs` polls prod post-deploy
