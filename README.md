@@ -1,6 +1,6 @@
 # 🔐 FileKey
 
-FileKey encrypts files with passkeys, on your own device. Use it in your browser or download it for desktop. No accounts, no tracking, no cloud.
+FileKey encrypts files with passkeys. Use it in your browser or download it for desktop. No accounts, no tracking, no cloud. Nothing ever leaves your device.
 
 > 🛡️ **FileKey is free, open source, and privacy-first.** Live at **[filekey.app](https://filekey.app)**.
 
@@ -9,12 +9,19 @@ FileKey encrypts files with passkeys, on your own device. Use it in your browser
 ### 🚀 Features
 
 - ✅ **Free & Open Source** – Licensed under GPLv3.
+
 - ✅ **Accountless** – No logins, no tracking.
+
 - ✅ **Passkey-Based Encryption** – Uses your existing passkey, password manager, or hardware security key.
+
 - ✅ **No Cloud** – Files are sealed with AES-256 on your device. Nothing is ever uploaded.
+
 - ✅ **Files From Anyone** – Send someone your link, and they can encrypt files that only you can open.
+
 - ✅ **Recovery Codes & Backup Keys** – Optional recovery codes and backup keys so you're never locked out.
+
 - ✅ **Folders & Large Files** – Encrypt whole folders and multi-gigabyte files easily.
+
 - ✅ **Offline** – Runs 100% offline. Installable as a PWA or desktop app.
 
 ---
