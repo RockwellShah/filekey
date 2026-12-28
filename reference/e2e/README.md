@@ -46,9 +46,8 @@ Chrome feature; this script covers the crypto on the other engines instead.
 
 ## Browser
 
-Uses a local Playwright "Google Chrome for Testing" (Chromium) build via `executablePath`.
-Override with `FILEKEY_E2E_CHROME=/path/to/chromium`. If you don't have one cached, run
-`npx playwright install chromium` and point the env var at it.
+Uses the "Google Chrome for Testing" (Chromium) build that belongs to the installed Playwright. If it isn't in Playwright's
+cache yet, `npx playwright install chromium` gets it. `FILEKEY_E2E_CHROME=/path/to/chromium` takes another one instead.
 
 ## What it covers (`run.mjs`)
 

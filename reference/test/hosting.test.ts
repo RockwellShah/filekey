@@ -1,5 +1,6 @@
 // Vercel reads the site's headers and redirects from vercel.json, Cloudflare from web/_headers and web/_redirects. As long as
-// both are here, a change to one belongs in the other too. When the site has left Vercel, vercel.json and the first test can go.
+// both are here, a change to one belongs in the other too. When the site has left Vercel, vercel.json can go, and so can the
+// first test with what only that one needs.
 import { test, expect } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -78,7 +79,8 @@ test("Cloudflare answers every address the way Vercel does", () => {
 test("on Cloudflare, the pages with an ending in their address keep it", () => {
   for (const page of ["/recover", "/selftest"]) expect(redirects).toContainEqual([`${page}.html`, page, "200"]);
   // They're there without it too. The recovery tool only works once it's downloaded.
-  expect(onCloudflare("filekey.app", "/recover")).toEqual(onCloudflare("filekey.app", "/recover.html"));
+  for (const address of ["/recover", "/recover.html"])
+    expect(onCloudflare("filekey.app", address)).toHaveProperty("Content-Disposition", 'attachment; filename="filekey-recovery.html"');
 });
 
 test("on Cloudflare, a wrong address gets the page that says so", () => {

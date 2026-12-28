@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
-export const CHROME = process.env.FILEKEY_E2E_CHROME || (process.env.HOME + "/Library/Caches/ms-playwright/chromium-1208/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing");
+export const CHROME = process.env.FILEKEY_E2E_CHROME || chromium.executablePath(); // the one that belongs to this playwright-core
 /** To try local builds instead: serve one or both (`PORT=8787 bun run serve`) and put their addresses here. */
 export const STAGING = process.env.FILEKEY_E2E_STAGING || "https://go.filekey.app";
 export const PROD = process.env.FILEKEY_E2E_PROD || "https://filekey.app";
