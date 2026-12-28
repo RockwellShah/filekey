@@ -2,11 +2,11 @@
 //
 // There's no page in here. words.ts says what a step looks like, view.ts draws it, and app.ts hands in everything that
 // reaches outside (the browser's passkey window, the encryption, saving), so the tests can play all of that.
-import { FileKeyError, type DecodedShareKey, type Identity } from "../src/index.js";
+import { FileKeyError, HEADER_LEN, type DecodedShareKey, type Identity } from "../src/index.js";
 import type { Progress } from "./blob-encrypt.js";
 import type { BundleItem } from "./bundle.js";
-import { BIG, parcelOf, type Decrypted, type Going, type Parcel } from "./crypt.js";
-import { safeName, type Saved } from "./save.js";
+import { BIG, freeName, parcelOf, type Decrypted, type Going, type Parcel } from "./crypt.js";
+import { safeName, stripBidi, type Saved } from "./save.js";
 import { PasskeyWithoutPrf } from "./webauthn.js";
 
 /** What a passkey is asked for. */
@@ -26,17 +26,21 @@ export type Step =
   | { at: "first" }
   /** The browser's passkey window is open. `press`: it only opens after a click, so there's a button. */
   | { at: "ask"; why: Why; make: boolean; press: boolean }
-  | { at: "shutout"; why: Why }
+  | { at: "shutout"; why: Why; place?: Place }
   | { at: "work"; doing: "reading" | "encrypting" | "decrypting" | "saving"; name: string; done: number; total: number; place?: Place }
   | { at: "ready"; made: Made; name: string; place?: Place; send: boolean }
-  | { at: "saved"; made: Made; name: string; how: Saved; many: boolean; keepOpen: boolean }
+  | { at: "saved"; made: Made; name: string; how: How; many: boolean; keepOpen: boolean }
   | { at: "sent" }
-  | { at: "offer"; keepOpen: boolean }
-  | { at: "code"; code: string }
+  /** What the recovery code is for. `after`: it comes up by itself, once the first file has been saved like this. */
+  | { at: "offer"; after?: { how: How; keepOpen: boolean } }
+  /** `several`: there's more than one passkey, and each has its own code. */
+  | { at: "code"; code: string; several: boolean }
   | { at: "link"; link: string; send: boolean }
   /** How it works, and the list of what it works on. */
   | { at: "how" } | { at: "works" }
-  | { at: "trouble"; what: Trouble; why: Why; place?: Place; passkey?: string; site?: string };
+  /** `over`: closing it brings back what's under it. `file`: which one it is, where it isn't the one in line. */
+  | { at: "trouble"; what: Trouble; why: Why; over?: boolean; place?: Place; file?: string; passkey?: string; site?: string };
+type How = Exclude<Saved["how"], "cancelled">;
 
 /** What a button does. The page takes care of the first ones itself. */
 export type Action =
@@ -72,19 +76,27 @@ export interface Notes {
   /** When passkeys were created in this browser. */
   created(): number[];
   addCreated(at: number): void;
-  /** "used": a passkey has worked here before. "recovery_acked": the recovery code was offered or shown. */
+  /** "used": a passkey has worked here before. "recovery_acked": its recovery code was offered or shown. */
   has(note: "used" | "recovery_acked"): boolean;
-  set(note: "used" | "recovery_acked"): void;
+  set(note: "used" | "recovery_acked", to: boolean): void;
 }
 
 type Doable = { is: "encrypt"; parcel: Parcel } | { is: "decrypt"; file: File };
-type Job = Doable | { is: "oldFile"; file: File } | { is: "unknownFile"; file: File };
-interface Result { blob: Blob; name: string; made: Made; many: boolean }
+type Job = Doable | { is: "oldFile" | "unknownFile" | "unreadable"; file: File };
+/** `bundle`: the .zip that went into it, if it's one. */
+interface Result { blob: Blob; name: string; made: Made; bundle?: string }
 
 /** Files that the first FileKey made have no FKEY header, only the name. That app still opens them, at v1.filekey.app. */
 const OLD_NAME = /\.(shared[._])?filekey$/i;
 /** An answer that comes this soon isn't the person's: the browser turned the passkey down without asking. */
 const AT_ONCE = 700;
+/** A passkey that hasn't been used for this long is asked for again: by now it may be somebody else at the computer. */
+const A_WHILE = 15 * 60_000;
+
+/** In these, the files are waiting for a passkey. */
+const waiting = (step: Step) =>
+  ["first", "ask", "shutout"].includes(step.at) ||
+  (step.at === "trouble" && ["noPrf", "newPasskeyNoPrf", "passkeyNoPrf", "notCreated"].includes(step.what));
 
 const day = (at: number) => {
   try {
@@ -97,21 +109,31 @@ const day = (at: number) => {
 export class Flow {
   step: Step;
 
-  /** The keys of the passkey that's in use. They're only here, in memory, until the page closes. */
+  /** The keys of the passkey that's in use. They're only here, in memory. */
   private identity: Identity | null = null;
+  private usedAt = 0;
+  /**
+   * A file didn't open with the passkey in use. It may have been the wrong one, and so may the next one that's tried on the
+   * file. So before anything gets encrypted, it's asked for again.
+   */
+  private doubtful = false;
   private jobs: Job[] = [];
   private n = 0;
   private result: Result | null = null;
+  /** The browser may still be busy with a big download of one of these files. */
+  private downloading = false;
   /** What the passkey is wanted for: the files, or something from the menu. */
   private goal: "files" | "code" | "link" = "files";
-  /** What's under something from the menu, or under one of the pages to read. It comes back after that. */
+  /** What's under the box's step: the files' own step under something from the menu, and either of them under a page to read. */
   private readonly before: Step[] = [];
   /** Goes up when something new begins, so that an answer to anything older is dropped. */
   private run = 0;
   /** Ends what's under way: closes the browser's window, stops the encryption, gives up saving. */
   private stop: (() => void) | null = null;
-  private saving = false;
-  private readonly zipNames = new Set<string>();
+  /** The run that's saving or sending. It doesn't count any more once another one has begun. */
+  private saving = -1;
+  /** What the .zip bundles from this visit are called. */
+  private readonly bundles = new Set<string>();
 
   /**
    * `link`: whose link opened this page. Then files are encrypted for them, without a passkey.
@@ -128,7 +150,7 @@ export class Flow {
 
   /** Something is under way. */
   get busy(): boolean {
-    return this.saving || this.step.at === "work" || (this.step.at === "ask" && !this.step.press);
+    return this.saving === this.run || this.step.at === "work" || (this.step.at === "ask" && !this.step.press);
   }
 
   /** There's room for new files, or for something from the menu. */
@@ -138,12 +160,12 @@ export class Flow {
 
   /** There's a result that hasn't been saved, or one is being made. */
   get unsaved(): boolean {
-    return this.busy || [this.step, ...this.before].some((step) => step.at === "ready");
+    return [this.step, ...this.before].some(({ at }) => at === "ready" || at === "work");
   }
 
   // ---- what the person does ----
 
-  /** Files or folders were dropped or chosen. */
+  /** Files or folders were dropped or chosen. They come after the ones that are still in line, so nothing gets lost. */
   async add(collecting: Promise<BundleItem[]>): Promise<void> {
     if (!this.free) {
       collecting.catch(() => {});
@@ -152,21 +174,29 @@ export class Flow {
     const before = this.step;
     const run = this.begin(() => this.show(before)); // stopping it leaves everything as it was
     this.show({ at: "work", doing: "reading", name: "", done: 0, total: 0 });
-    let jobs: Job[];
+    let jobs: Job[] | null = null;
     try {
       const items = await collecting;
       if (run !== this.run) return;
       if (!items.length) return this.close(); // a piece of text was dropped, say
       jobs = await this.sort(items);
     } catch (e) {
-      if (run !== this.run) return;
       console.error("FileKey: these files couldn't be read.", e);
-      this.stop = null;
-      this.startOver();
-      return this.show({ at: "trouble", what: "unreadable", why: { to: "encrypt", name: "" } });
     }
     if (run !== this.run) return;
     this.stop = null;
+    // Something from the menu is done with now. What counts is the files' own step under it.
+    const own = this.before[0] ?? before;
+    this.before.length = 0;
+    this.goal = "files";
+    if (!jobs) {
+      this.before.push(own);
+      return this.show({ at: "trouble", what: "unreadable", why: { to: "encrypt", name: "" }, over: true });
+    }
+    if (own.at === "ready" || waiting(own) || this.n + 1 < this.jobs.length) {
+      this.jobs.push(...jobs);
+      return this.resume(own);
+    }
     this.startOver();
     this.jobs = jobs;
     this.go();
@@ -179,8 +209,7 @@ export class Flow {
     switch (action) {
       case "use": return void this.usePasskey(true);
       case "other":
-        this.identity?.masterPrk?.fill(0);
-        this.identity = null;
+        this.forget();
         return void this.usePasskey(true);
       case "create": return void this.createPasskey();
       case "save": case "again": return void this.save();
@@ -198,17 +227,15 @@ export class Flow {
   /** The X, Done, Not Now, and Escape. */
   close(): void {
     const { step } = this;
-    const reading = step.at === "how" || step.at === "works";
     if (step === this.home) return;
     if (step.at === "work" && step.doing === "saving") return this.stop?.(); // and then save() shows the result again
     this.begin();
     if (step.at === "work" && step.doing === "reading") return; // what was there before is back
-    if (reading || this.goal !== "files") {
-      if (!reading) this.goal = "files";
-      const before = this.before.pop();
-      if (before && before !== this.home) return this.show(before);
-    }
-    this.restart();
+    const under = this.before.pop();
+    if (!under || under === this.home) return this.restart();
+    if (step.at !== "how" && step.at !== "works") this.goal = "files"; // something from the menu is done with
+    if (this.goal === "files") this.resume(under);
+    else this.show(under);
   }
 
   /** Forgets the files, and shows what the page starts with. The passkey that's in use stays in use. */
@@ -216,6 +243,12 @@ export class Flow {
     this.begin();
     this.startOver();
     this.show(this.home);
+  }
+
+  /** As if the page had just been opened: the passkey isn't in use any more, either. */
+  reset(): void {
+    this.forget();
+    this.restart();
   }
 
   // ---- files ----
@@ -242,66 +275,85 @@ export class Flow {
   private async sort(items: BundleItem[]): Promise<Job[]> {
     const jobs: Job[] = [], rest: BundleItem[] = [];
     for (const item of items) {
-      const kind = this.link || item.fromFolder ? "other" : await this.o.kindOf(item.file);
-      if (kind === "ours") jobs.push({ is: "decrypt", file: item.file });
-      else if (kind === "unknown") jobs.push({ is: "unknownFile", file: item.file });
-      else if (!this.link && !item.fromFolder && OLD_NAME.test(item.file.name)) jobs.push({ is: "oldFile", file: item.file });
+      const { file } = item;
+      if (item.fromFolder) {
+        rest.push(item);
+        continue;
+      }
+      const kind = await this.o.kindOf(file).catch((e) => {
+        console.error("FileKey: this file couldn't be read.", e);
+        return "unreadable" as const;
+      });
+      if (kind === "unreadable") jobs.push({ is: "unreadable", file });
+      else if (this.link) rest.push(item);
+      else if (kind === "ours") jobs.push({ is: "decrypt", file });
+      else if (kind === "unknown") jobs.push({ is: "unknownFile", file });
+      // One that's this short was never finished, whoever began it.
+      else if (OLD_NAME.test(file.name)) jobs.push({ is: file.size < HEADER_LEN ? "unknownFile" : "oldFile", file });
       else rest.push(item);
     }
-    if (rest.length) jobs.push({ is: "encrypt", parcel: parcelOf(rest, this.zipNames) });
+    if (rest.length) jobs.push({ is: "encrypt", parcel: parcelOf(rest) });
     return jobs;
   }
 
   /** The file that's next in line. */
   private go(): void {
     const { job } = this;
-    if (job.is === "oldFile") return this.trouble("oldFile", { site: this.o.oldSite });
-    if (job.is === "unknownFile") return this.trouble("unknownFile");
-    if (this.link || this.identity) return void this.work(job);
+    if (job.is !== "encrypt" && job.is !== "decrypt") return this.trouble(job.is);
+    if (this.link || this.keysTo(job.is)) return void this.work(job);
     // Someone who has never used a passkey here may not have one. A locked file, though, always comes from a passkey.
     if (job.is === "encrypt" && !this.known) return this.show({ at: "first" });
     void this.usePasskey(false);
   }
 
+  /** Back to the files' own step. If they've been waiting for a passkey, there may be one in use by now. */
+  private resume(own: Step): void {
+    if (waiting(own) && this.keysTo(this.why.to)) return this.go();
+    this.show("place" in own ? { ...own, place: this.place } : own); // more files may have joined
+  }
+
   private next(): void {
     this.result = null;
-    if (this.n + 1 < this.jobs.length) {
-      this.n++;
-      this.go();
-    } else this.close();
+    if (this.n + 1 >= this.jobs.length) return this.restart();
+    this.n++;
+    this.go();
   }
 
   private async work(job: Doable): Promise<void> {
     const run = this.begin();
-    const { place } = this;
+    const { place, link } = this;
     const total = job.is === "encrypt" ? job.parcel.size : job.file.size;
     this.show({ at: "work", doing: job.is === "encrypt" ? "encrypting" : "decrypting", name: this.nameOf(job), done: 0, total, place });
     const onProgress = this.progress(run);
+    let result: Result;
     try {
       if (job.is === "encrypt") {
-        const { parcel } = job;
-        const made: Made = this.link ? "forThem" : "encrypted";
-        const going = this.o.encrypt(parcel, this.link ? { link: this.link } : { self: this.identity! }, onProgress);
+        const parcel = { ...job.parcel, name: freeName(job.parcel, this.bundles) };
+        const going = this.o.encrypt(parcel, link ? { link } : { self: this.identity! }, onProgress);
         this.stop = going.cancel;
         const blob = await going.result;
-        if (run !== this.run) return;
-        this.result = { blob, made, name: safeName(`${parcel.name}${this.link ? ".shared" : ""}.filekey`), many: parcel.zip };
+        const name = safeName(`${parcel.name}${link ? ".shared" : ""}.filekey`);
+        result = { blob, name, made: link ? "forThem" : "encrypted", bundle: parcel.zip ? parcel.name : undefined };
       } else {
         const going = this.o.decrypt(job.file, this.identity!, onProgress);
         this.stop = going.cancel;
         const { blob, metadata } = await going.result;
-        if (run !== this.run) return;
-        this.result = { blob, made: "decrypted", name: safeName(metadata.filename), many: false };
+        result = { blob, name: safeName(metadata.filename), made: "decrypted" };
       }
     } catch (e) {
       if (run !== this.run) return;
       this.stop = null;
       console.error("FileKey: this file didn't work out.", e);
       const what = await this.reason(e as Error, job, total);
-      return run === this.run ? this.trouble(what) : undefined;
+      if (run !== this.run) return;
+      if (what === "wrongPasskey") this.doubtful = true;
+      return this.trouble(what, { file: stripBidi((e as { file?: string }).file ?? "") || undefined });
     }
+    if (run !== this.run) return;
     this.stop = null;
-    const { name, made, blob } = this.result;
+    this.usedAt = this.o.now();
+    this.result = result;
+    const { name, made, blob } = result;
     this.show({ at: "ready", made, name, place, send: made === "forThem" && this.o.canSend(blob, name) });
   }
 
@@ -314,37 +366,43 @@ export class Flow {
   }
 
   private async save(): Promise<void> {
-    const { result, step } = this;
+    const { result, step, run } = this;
     if (!result) return;
-    const { run } = this;
     const quit = new AbortController();
-    this.saving = true;
+    this.saving = run;
     this.stop = () => quit.abort();
-    let how: Saved;
-    try {
-      how = await this.o.saveFile(result.blob, result.name, (done, total) => {
-        if (run === this.run) this.show({ at: "work", doing: "saving", name: result.name, done, total });
-      }, quit.signal);
-    } finally {
-      this.saving = false;
-      if (run === this.run) this.stop = null;
-    }
+    const { how, name } = await this.o.saveFile(result.blob, result.name, (done, total) => {
+      if (run === this.run) this.show({ at: "work", doing: "saving", name: result.name, done, total });
+    }, quit.signal).catch((e): Saved => {
+      console.error("FileKey: saving didn't work.", e);
+      return { how: "cancelled", name: "" };
+    });
     if (run !== this.run) return;
+    this.saving = -1;
+    this.stop = null;
     if (how === "cancelled") return this.show(step);
+    if (result.bundle) this.bundles.add(result.bundle);
+    if (how !== "saved" && result.blob.size >= BIG) this.downloading = true;
     if (this.n + 1 < this.jobs.length) return this.next();
-    const keepOpen = how === "handed" && result.blob.size >= BIG; // the browser may still be at it for a while
-    if (step.at === "ready" && result.made !== "forThem" && this.offersCode()) return this.show({ at: "offer", keepOpen });
-    this.show({ at: "saved", made: result.made, name: result.name, how, many: result.many, keepOpen });
+    const saved: Step = { at: "saved", made: result.made, name, how, many: !!result.bundle, keepOpen: this.downloading };
+    if (step.at !== "ready" || result.made === "forThem" || !this.offersCode()) return this.show(saved);
+    this.before.push(saved);
+    this.goal = "code";
+    this.show({ at: "offer", after: { how, keepOpen: this.downloading } });
   }
 
   private async send(): Promise<void> {
     const { result, run } = this;
     if (!result) return;
-    this.saving = true;
-    const how = await this.o.sendFile(result.blob, result.name).finally(() => (this.saving = false));
+    this.saving = run;
+    const how = await this.o.sendFile(result.blob, result.name);
     if (run !== this.run) return;
-    if (how === "sent") this.show({ at: "sent" });
-    else if (how === "failed") void this.save(); // it can still be sent from there
+    this.saving = -1;
+    if (how === "failed") return void this.save(); // it can still be sent from there
+    if (how === "cancelled") return;
+    if (result.bundle) this.bundles.add(result.bundle);
+    if (this.n + 1 < this.jobs.length) return this.next();
+    this.show({ at: "sent" });
   }
 
   // ---- passkeys ----
@@ -352,6 +410,25 @@ export class Flow {
   /** There's a passkey, as far as this browser remembers. */
   private get known(): boolean {
     return this.o.notes.has("used") || this.o.notes.created().length > 0;
+  }
+
+  /** The keys for this, or null if the passkey has to be asked for. */
+  private keysTo(what: Why["to"]): Identity | null {
+    if (this.o.now() - this.usedAt > A_WHILE) this.forget();
+    return this.doubtful && what !== "decrypt" ? null : this.identity;
+  }
+
+  /** From now on, this passkey is in use. */
+  private take(identity: Identity, to: Why["to"]): void {
+    if (identity !== this.identity) this.forget();
+    this.identity = identity;
+    this.usedAt = this.o.now();
+    if (to !== "decrypt") this.doubtful = false;
+  }
+
+  private forget(): void {
+    this.identity?.masterPrk?.fill(0);
+    this.identity = null;
   }
 
   private async createPasskey(): Promise<void> {
@@ -367,6 +444,7 @@ export class Flow {
       if (run !== this.run) return;
       await this.o.createPasskey(name, quit.signal);
       this.o.notes.addCreated(this.o.now());
+      this.o.notes.set("recovery_acked", false); // each one has a code of its own
     } catch (e) {
       if (run !== this.run) return;
       this.stop = null;
@@ -402,40 +480,40 @@ export class Flow {
       if (run !== this.run) return;
       asked = this.o.now();
       if (goal === "code") {
-        const got = await this.o.recoveryCode(quit.signal, this.identity);
+        const got = await this.o.recoveryCode(quit.signal, this.keysTo("code"));
         if (run !== this.run) {
           if (got && got.identity !== this.identity) got.identity.masterPrk?.fill(0);
           return;
         }
-        if (!got) return this.trouble("otherPasskey");
-        ({ code, identity: this.identity } = got);
-        this.o.notes.set("recovery_acked");
+        if (got) {
+          code = got.code;
+          this.take(got.identity, "code");
+          this.o.notes.set("recovery_acked", true);
+        }
       } else {
         const identity = await this.o.unlock(quit.signal);
         if (run !== this.run) return void identity.masterPrk?.fill(0);
-        this.identity = identity;
+        this.take(identity, why.to);
       }
-      this.o.notes.set("used");
+      this.o.notes.set("used", true);
     } catch (e) {
       if (run !== this.run) return;
       this.stop = null;
       if (e instanceof NoPrf) return this.trouble("noPrf");
       if (e instanceof PasskeyWithoutPrf) return this.trouble("passkeyNoPrf");
-      if (!turnedDown(e)) {
-        console.error("FileKey: the passkey couldn't be used.", e);
-        return this.show({ at: "shutout", why });
-      }
-      if (!clicked && this.o.now() - asked < AT_ONCE) return askToPress();
-      if (goal === "code") return this.close();
+      const no = turnedDown(e);
+      if (no && !clicked && this.o.now() - asked < AT_ONCE) return askToPress();
+      if (no && goal === "code") return this.show({ at: "offer" });
       // Someone who said that they've used FileKey before may find that they haven't.
-      return this.show(goal === "link" || this.job.is === "encrypt" ? (this.known ? { at: "shutout", why } : { at: "first" }) : { at: "shutout", why });
+      if (no && why.to !== "decrypt" && !this.known) return this.show({ at: "first" });
+      if (!no) console.error("FileKey: the passkey couldn't be used.", e);
+      return this.show({ at: "shutout", why, place: goal === "files" ? this.place : undefined });
     }
     this.stop = null;
-    if (goal === "code") {
-      if (this.before[0]?.at === "offer") this.before[0] = this.home; // it's been taken up
-      this.show({ at: "code", code });
-    } else if (goal === "link") this.showLink();
-    else this.go();
+    if (goal === "files") this.go();
+    else if (goal === "link") this.showLink();
+    else if (code) this.show({ at: "code", code, several: this.o.notes.created().length > 1 });
+    else this.trouble("otherPasskey");
   }
 
   /** Something from the menu. It leaves the files as they are, and what the box showed comes back afterwards. */
@@ -444,20 +522,22 @@ export class Flow {
     else this.before.push(this.step);
     this.begin();
     this.goal = goal;
-    if (goal === "link" && this.identity) this.showLink();
-    else if (!this.identity && !this.known) this.show({ at: "first" });
-    else void this.usePasskey(true);
+    // Whoever wants the code may have lost the passkey, so that's not the first thing to ask for.
+    if (goal === "code") this.show({ at: "offer" });
+    else if (this.keysTo("link")) this.showLink();
+    else if (this.known) void this.usePasskey(true);
+    else this.show({ at: "first" });
   }
 
   private showLink(): void {
     this.show({ at: "link", link: this.o.linkOf(this.identity!), send: this.o.canSendLink() });
   }
 
-  /** Once, after the first file saved in a browser where a passkey was created, unless they've had the code already. */
+  /** Once for each passkey that was created in this browser: after the first file, unless they've had its code already. */
   private offersCode(): boolean {
     const { notes } = this.o;
     if (notes.has("recovery_acked") || !notes.created().length) return false;
-    notes.set("recovery_acked");
+    notes.set("recovery_acked", true);
     return true;
   }
 
@@ -468,9 +548,12 @@ export class Flow {
     this.changed();
   }
 
-  private trouble(what: Trouble, more: { passkey?: string; site?: string } = {}): void {
-    const files = this.goal === "files" && this.jobs.length > 0;
-    this.show({ at: "trouble", what, why: this.why, place: files ? this.place : undefined, ...more });
+  private trouble(what: Trouble, more: { passkey?: string; file?: string } = {}): void {
+    this.show({
+      at: "trouble", what, why: this.why, over: this.before.length > 0,
+      place: this.goal === "files" ? this.place : undefined,
+      site: what === "oldFile" ? this.o.oldSite : undefined, ...more,
+    });
   }
 
   private progress(run: number): Progress {
@@ -492,6 +575,7 @@ export class Flow {
     this.jobs = [];
     this.n = 0;
     this.result = null;
+    this.downloading = false;
     this.goal = "files";
     this.before.length = 0;
   }

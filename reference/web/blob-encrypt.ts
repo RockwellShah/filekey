@@ -1,6 +1,6 @@
 // Encrypts a file, or a folder's or several files' .zip, held as Blobs (a File is a Blob) into one .filekey, without
-// reading it whole. The page (crypt.ts) runs this for small ones and the worker (worker.ts) for big ones, so there's one
-// way to encrypt whatever the size. blob-decrypt.ts is the way back.
+// reading it whole. The page (crypt.ts) runs this for small ones and the worker (crypt-worker.ts) for big ones, so
+// there's one way to encrypt whatever the size. blob-decrypt.ts is the way back.
 //
 // It takes plain values and keys rather than an Identity or a Namespace: those are classes, and they'd lose their methods
 // on the way to the worker.

@@ -123,6 +123,9 @@ export async function getPrfSecret(signal?: AbortSignal): Promise<Uint8Array> {
   const first = ext.prf?.results?.first;
   if (!first) throw new PasskeyWithoutPrf("no PRF output returned");
   const out = new Uint8Array(first);
-  if (out.length !== 32) throw new Error(`PRF output is ${out.length} bytes, expected 32`);
+  if (out.length !== 32) {
+    out.fill(0);
+    throw new Error(`PRF output is ${out.length} bytes, expected 32`);
+  }
   return out;
 }

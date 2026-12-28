@@ -19,7 +19,7 @@ FileKey runs in your browser at **[filekey.app/web](https://filekey.app/web/)**.
    Your passkey opens it, and you save the file.
 
 5. **Save your recovery code**<br>
-   FileKey offers it after your first file, and it's always in the menu. If you lose your passkey, it's the only way back into your files.
+   FileKey offers it after your first file, and it's always in the menu. If you lose your passkey, it's the only way back into your files: you use it in the [recovery tool](https://filekey.app/recover.html). Each passkey has a code of its own.
 
 Everything happens on your device. Nothing is uploaded.
 
@@ -31,11 +31,11 @@ FileKey needs a passkey provider that supports the WebAuthn **PRF extension**: a
 
 | Platform | Passkey providers | Notes |
 |----------|-------------------|-------|
-| **macOS** | Apple Passwords, 1Password, YubiKey | Safari ≥ 17 or Chrome ≥ 112. YubiKeys may not work in Safari. |
-| **iOS / iPadOS** | Apple Passwords, 1Password | Safari ≥ 17 or Chrome ≥ 112. |
-| **Windows** | Windows Hello, 1Password, YubiKey | Edge ≥ 112 or Chrome ≥ 112. Requires Windows 11. Windows Hello needs its update of February 2026 or later, and an up-to-date browser. |
-| **Android** | Google Password Manager, 1Password, YubiKey | Chrome ≥ 112. |
-| **Linux** | YubiKey (via browser) | Recent Chrome / Chromium browsers. |
+| **macOS** | Apple Passwords, 1Password, YubiKey | macOS 15 or later, in Safari, Chrome or Firefox. A YubiKey may not work in Safari. |
+| **iOS / iPadOS** | Apple Passwords, 1Password | iOS 18.4 or later. |
+| **Windows** | Windows Hello, 1Password, YubiKey | Windows 11, in an up-to-date Chrome, Edge or Firefox. Windows Hello needs Windows' update of February 2026 or later. |
+| **Android** | Google Password Manager, 1Password, YubiKey | An up-to-date Chrome. |
+| **Linux** | YubiKey (via browser) | An up-to-date Chrome, Chromium or Firefox. |
 
 > ⚠️ **Notes:**
 > - The provider must implement the WebAuthn PRF extension; support varies by app and version, so if a manager doesn't work yet, it likely hasn't shipped PRF.

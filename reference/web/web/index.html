@@ -50,7 +50,7 @@
 		color-scheme:dark;
 		--page:#0c0c0e; --tint:#131d2d; --panel:#1b1b1f; --hover:#26262b; --line:#303035; --edge:#ffffff1f; --dash:#35639f;
 		--ink:#f2f2f5; --text:#ffffffa6; --muted:#a6a6ae; --soft:#ffffff73;
-		--accent:#4d9bff; --link:#79b3ff; --press:#2b7bea; --bad:#ff99a4; --track:#2b3648;
+		--accent:#4d9bff; --link:#79b3ff; --press:#2071e0; --bad:#ff99a4; --track:#2b3648;
 		--float:0 0 0 1px var(--line),0 20px 50px #00000080;
 	}
 }
@@ -58,7 +58,7 @@
 	color-scheme:dark;
 	--page:#0c0c0e; --tint:#131d2d; --panel:#1b1b1f; --hover:#26262b; --line:#303035; --edge:#ffffff1f; --dash:#35639f;
 	--ink:#f2f2f5; --text:#ffffffa6; --muted:#a6a6ae; --soft:#ffffff73;
-	--accent:#4d9bff; --link:#79b3ff; --press:#2b7bea; --bad:#ff99a4; --track:#2b3648;
+	--accent:#4d9bff; --link:#79b3ff; --press:#2071e0; --bad:#ff99a4; --track:#2b3648;
 	--float:0 0 0 1px var(--line),0 20px 50px #00000080;
 }
 
@@ -117,6 +117,8 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 .dashes{position:absolute;inset:0;width:100%;height:100%;visibility:hidden;pointer-events:none;}
 .dashes rect{x:1.5px;y:1.5px;width:calc(100% - 3px);height:calc(100% - 3px);rx:30px;fill:none;stroke:var(--dash);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:9 10;}
 .waits .dashes{visibility:visible;}
+.slow{margin:auto;padding:48px;color:var(--muted);font-size:18px;line-height:26px;text-align:center;animation:slow 5s step-end;}
+@keyframes slow{from{visibility:hidden;}} /* not for as long as it usually takes to load */
 .now{flex:1;min-width:0;padding:102px 48px 44px;display:flex;flex-direction:column;align-items:center;gap:34px;text-align:center;}
 .say{width:100%;display:flex;flex-direction:column;align-items:center;gap:10px;}
 .moving .say{animation:rise .24s ease-out;}
@@ -156,7 +158,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 .steps{max-width:600px;margin:12px 0 10px;text-wrap:pretty;padding:0;list-style:none;counter-reset:step;font-size:19px;line-height:28px;text-align:left;}
 .steps li{counter-increment:step;display:flex;gap:16px;}
 .steps li+li{margin-top:14px;}
-.steps li::before{content:counter(step);flex:none;width:28px;height:28px;border-radius:14px;background:var(--panel);box-shadow:inset 0 0 0 1.5px var(--line);color:var(--accent);font-size:15px;font-weight:600;text-align:center;}
+.steps li::before{content:counter(step);flex:none;width:28px;height:28px;border-radius:14px;background:var(--panel);box-shadow:inset 0 0 0 1.5px var(--line);color:var(--link);font-size:15px;font-weight:600;text-align:center;}
 
 .act{display:flex;flex-direction:column;align-items:center;gap:6px;}
 .ways{display:flex;flex-wrap:wrap-reverse;justify-content:center;gap:12px;} /* without room for both, the blue one is on top */
@@ -181,7 +183,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 .how:disabled{opacity:.4;cursor:default;}
 .mid:has(.at-how) ~ .foot .how{visibility:hidden;}
 .notice{padding:7px 8px 7px 16px;border-radius:22px;background:var(--tint);color:var(--ink);font-size:14px;line-height:20px;display:flex;align-items:center;gap:12px;}
-.notice a,.notice button{height:30px;padding:0 12px;border:0;border-radius:15px;background:var(--fill);color:#fff;font-size:14px;line-height:30px;font-weight:600;}
+.notice a,.notice button{flex:none;height:30px;padding:0 12px;border:0;border-radius:15px;background:var(--fill);color:#fff;font-size:14px;line-height:30px;font-weight:600;white-space:nowrap;}
 .notice .notice-x{width:30px;margin-left:-8px;padding:0;background:transparent;color:var(--muted);display:grid;place-items:center;}
 .notice-x svg{width:16px;height:16px;stroke-width:2;}
 
@@ -230,7 +232,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 	.now,.at-code .now,.at-link .now,.at-works .now{padding-top:44px;padding-bottom:28px;gap:22px;}
 	.box{min-height:0;}
 }
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
+@media (prefers-reduced-motion:reduce){*:not(.slow){animation:none!important;transition:none!important;}}
 </style>
 </head>
 <body>
@@ -266,8 +268,10 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 <button class="cover" type="button" id="cover" tabindex="-1" aria-label="Close the menu" hidden></button>
 
 <main class="mid">
+	<!-- What's in here is only seen for as long as the script (web/view.ts) hasn't put the first step in its place. -->
 	<section class="box" id="box" aria-label="FileKey">
-		<noscript><div class="now"><div class="say"><p>FileKey encrypts your files right here in your browser. Turn on JavaScript to use it.</p></div></div></noscript>
+		<p class="slow">Still loading. If nothing happens, reload this page.</p>
+		<noscript><style>.slow{display:none;}</style><div class="now"><div class="say"><p>FileKey encrypts your files right here in your browser. Turn on JavaScript to use it.</p></div></div></noscript>
 	</section>
 </main>
 

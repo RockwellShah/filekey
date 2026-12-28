@@ -53,6 +53,12 @@ describe("unlock", () => {
     answer = undefined;
     await expect(unlock(signal)).rejects.toBeInstanceOf(PasskeyWithoutPrf);
   });
+
+  test("nor one that gives something else than it should, which is wiped too", async () => {
+    answer = new Uint8Array(16).fill(1);
+    await expect(unlock(signal)).rejects.toThrow();
+    expect(answer).toEqual(new Uint8Array(16));
+  });
 });
 
 describe("the recovery code", () => {

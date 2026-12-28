@@ -83,15 +83,16 @@ export async function gotoAndAuth(page, url, { create }) {
   await auth(page, { create });
 }
 
-/** The box asks for a passkey when something needs one. The link in its menu does, and it doesn't take a file. */
-async function boxLink(page, { create = false } = {}) {
+/** The link for getting files from others, as the box gives it. It's also how these tests sign in there: the box asks for a
+ *  passkey when something needs one, and the link does without a file. */
+export async function boxLink(page, { create = false } = {}) {
   await page.click("#menuBtn");
   await page.click('#menu [data-does="link"]');
   if ((await boxAt(page, ["first", "link"])) === "first") await page.click(`#box [data-does="${create ? "create" : "use"}"]`);
   await boxAt(page, ["link"]);
   const link = await page.locator("#box .url").inputValue();
   await page.click('#box [data-does="close"]');
-  await boxAt(page, ["start"]);
+  await page.waitForSelector('#box:not([data-at="link"])'); // back to whatever was there before
   return link;
 }
 
@@ -137,6 +138,45 @@ export async function dropAndSave(page, filePaths, { timeout = 120000 } = {}) {
     page.locator(".std_download .save_act").last().click(),
   ]);
   return captured(download);
+}
+
+/** A new visitor's first file, in the order that people do it: the file comes first, then the passkey, then the browser's window
+ *  for saving, and the recovery code at the end. No other test here opens that window. It can't be operated from here, so a
+ *  stand-in takes its place, which saves in the page's own private folder. Returns what was saved: encrypted, and decrypted again. */
+export async function firstVisit(browser, filePath) {
+  const { context, page } = await newSession(browser);
+  try {
+    await page.addInitScript(() => {
+      const folder = () => navigator.storage.getDirectory();
+      const value = async ({ suggestedName }) => (await folder()).getFileHandle((window.savedAs = suggestedName), { create: true });
+      Object.defineProperty(window, "showSaveFilePicker", { value, configurable: true });
+      window.whatWasSaved = async () => {
+        const file = await (await (await folder()).getFileHandle(window.savedAs)).getFile();
+        return { name: file.name, bytes: Array.from(new Uint8Array(await file.arrayBuffer())) };
+      };
+    });
+    await openApp(page, STAGING);
+    const save = async (then) => {
+      await page.click('#box [data-does="save"]');
+      await boxAt(page, [then]);
+      const { name, bytes } = await page.evaluate(() => window.whatWasSaved());
+      return { name, bytes: Buffer.from(bytes) };
+    };
+    await page.setInputFiles("#files", filePath);
+    await boxAt(page, ["first"]);
+    await page.click('#box [data-does="create"]');
+    await boxAt(page, ["ready"]);
+    const encrypted = await save("offer");
+    await page.click('#box [data-does="use"]');
+    await boxAt(page, ["code"]);
+    const words = await page.locator("#box ol li").count();
+    await page.click('#box [data-does="close"]');
+    await page.setInputFiles("#files", { name: encrypted.name, mimeType: "", buffer: encrypted.bytes });
+    await boxAt(page, ["ready"]);
+    return { encrypted, words, decrypted: await save("saved") };
+  } finally {
+    await context.close();
+  }
 }
 
 /** Upload a file that SHOULD fail to decrypt. Returns positive evidence so a silent no-op can't pass:

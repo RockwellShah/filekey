@@ -5,7 +5,7 @@
 // emits 0x01 reads as a rollback and fails loudly. For a future staged migration where
 // staging is deliberately ahead of prod, run with EXPECT_PROD_SUITE=0x01 to re-enable
 // the old-prod differential assertions (fail-closed reject of the newer suite).
-import { launch, newSession, gotoAndAuth, shareKey, dropAndSave, dropExpectFail, sendThroughLink, sha, suiteByte, isFKEY, STAGING, PROD } from "./lib.mjs";
+import { launch, newSession, gotoAndAuth, shareKey, boxLink, firstVisit, dropAndSave, dropExpectFail, sendThroughLink, sha, suiteByte, isFKEY, STAGING, PROD } from "./lib.mjs";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -239,7 +239,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     // on the zone.
     console.log("== Script caching (staging) ==");
     try {
-      const scripts = ["/dist/app.js", "/dist/worker.js", "/sw.js", "/home.js", "/blog.js"];
+      const scripts = ["/dist/app.js", "/dist/crypt-worker.js", "/dist/worker.js", "/sw.js", "/home.js", "/blog.js"];
       const bad = [];
       for (const path of scripts) {
         const res = await fetch(STAGING + path, { signal: AbortSignal.timeout(15000) });
@@ -269,9 +269,18 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       record("homepage star count filled in by the build", false, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
+    console.log("== A new visitor's first file (staging) ==");
+    try {
+      const { encrypted, words, decrypted } = await firstVisit(browser, small.p);
+      const ok = encrypted.name === small.name + ".filekey" && suiteByte(encrypted.bytes) === 0x02 && words === 24 && decrypted.name === small.name && sha(decrypted.bytes) === small.hash;
+      record("a new visitor: file, passkey, the browser's save window, recovery code", true, ok, `${encrypted.name}, suite 0x${suiteByte(encrypted.bytes).toString(16)}, ${words} words, ${decrypted.name}, match=${sha(decrypted.bytes) === small.hash}`);
+    } catch (e) {
+      record("a new visitor: file, passkey, the browser's save window, recovery code", true, false, "failed: " + String((e && e.message) || e).slice(0, 120));
+    }
+
     console.log("== STAGING self-encryption (suite 0x02), Alice ==");
     const A = await newSession(browser);
-    A.page.on("worker", () => workers++); // count Web Workers (large files route to web/worker.ts)
+    A.page.on("worker", () => workers++); // count Web Workers (large files route to web/crypt-worker.ts)
     await gotoAndAuth(A.page, STAGING, { create: true });
     alice = await shareKey(A.page);
 
@@ -352,10 +361,12 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     // legacy-decrypt gate: once prod is on 0x02, no differential cell mints a 0x01
     // file any more, and without this a broken 0x01 decryptor would strand every
     // pre-0x02 ciphertext while the suite stayed green. Critical for that reason.
-    // The links are the ones people have already sent: to the homepage, from when the app was there, and with a name.
+    // One is the link that the page gives now. The other is one that people have already sent: to the homepage, from when the
+    // app was there, and with a name.
     console.log("== Files through a link (suite 0x01 HPKE; also the deployed legacy-decrypt gate) ==");
-    for (const [what, link] of [["a link", `${STAGING}/web/#to=${bob}`], ["an old link", `${STAGING}/#to=${bob}&name=Bob`]]) {
+    for (const [what, link] of [["a link", await boxLink(B.page)], ["an old link", `${STAGING}/#to=${bob}&name=Bob`]]) {
       try {
+        if (!link.startsWith(`${STAGING}/`) || !link.includes(`#to=${bob}`)) throw new Error("it leads to " + link);
         const sent = await sendThroughLink(browser, link, small.p);
         const got = await dropAndSave(B.page, save(sent.name, sent.bytes));
         const ok = suiteByte(sent.bytes) === 0x01 && sha(got.bytes) === small.hash && got.name === small.name;
@@ -383,6 +394,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     "Mac page video: range requests, index up front, poster",
     "Homepage video: range requests, index up front, poster",
     "scripts revalidate on every load (Cache-Control: no-cache)",
+    "a new visitor: file, passkey, the browser's save window, recovery code",
     "staging self round-trip: small",
     "staging self round-trip: empty file",
     "staging self round-trip: unicode/long filename",

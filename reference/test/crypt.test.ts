@@ -5,7 +5,7 @@ import {
   type Identity,
 } from "../src/index.js";
 import type { BundleItem } from "../web/bundle.js";
-import { decrypt, encrypt, kindOf, parcelOf } from "../web/crypt.js";
+import { decrypt, encrypt, freeName, kindOf, parcelOf } from "../web/crypt.js";
 
 // What the page encrypts and decrypts with. The files are the same as before, so what's checked here most is that they
 // still go both ways.
@@ -25,33 +25,39 @@ const quiet = () => {};
 
 describe("what goes into one file", () => {
   test("a file goes in as it is", () => {
-    const parcel = parcelOf([loose("tax.pdf")], new Set());
+    const parcel = parcelOf([loose("tax.pdf")]);
     expect(parcel).toMatchObject({ zip: false, name: "tax.pdf", shown: "tax.pdf", size: 7 });
   });
 
   test("a folder, and several files, go in as one .zip", () => {
-    expect(parcelOf([inFolder("Photos/a.jpg")], new Set())).toMatchObject({ zip: true, name: "Photos.zip", shown: "Photos" });
-    expect(parcelOf([loose("a"), loose("b")], new Set())).toMatchObject({ zip: true, name: "filekey-bundle.zip", shown: "2 files" });
-    expect(parcelOf([inFolder("Photos/a.jpg"), loose("b")], new Set())).toMatchObject({ name: "filekey-bundle.zip", shown: "2 files" });
+    expect(parcelOf([inFolder("Photos/a.jpg")])).toMatchObject({ zip: true, name: "Photos.zip", shown: "Photos" });
+    expect(parcelOf([loose("a"), loose("b")])).toMatchObject({ zip: true, name: "filekey-bundle.zip", shown: "2 files" });
+    expect(parcelOf([inFolder("Photos/a.jpg"), loose("b")])).toMatchObject({ name: "filekey-bundle.zip", shown: "2 files" });
   });
 
-  test("a second .zip in the same visit gets another name", () => {
+  test("a second .zip in the same visit gets another name, and a file keeps its own", () => {
     const taken = new Set<string>();
-    const names = [1, 2, 3].map(() => parcelOf([loose("a"), loose("b")], taken).name);
+    const names = [1, 2, 3].map(() => {
+      const name = freeName(parcelOf([loose("a"), loose("b")]), taken);
+      taken.add(name);
+      return name;
+    });
     expect(names).toEqual(["filekey-bundle.zip", "filekey-bundle-2.zip", "filekey-bundle-3.zip"]);
+    expect(freeName(parcelOf([loose("a.zip")]), new Set(["a.zip"]))).toBe("a.zip");
   });
 
   test("a name that a .filekey can't hold is made one that it can", async () => {
-    const parcel = parcelOf([loose(" a/b\\c\u0007\n.txt ")], new Set());
+    const parcel = parcelOf([loose(" a/b\\c\u0007\n.txt ")]);
     expect(parcel.name).toBe("a_b_c.txt");
     const locked = await encrypt(parcel, { self: mine }, quiet).result;
     expect((await decrypt(locked, mine, quiet).result).metadata.filename).toBe("a_b_c.txt");
+    for (const name of [" ", " . ", ".. "]) expect(parcelOf([loose(name)]).name).toBe("file");
   });
 });
 
 describe("there and back", () => {
   test("for yourself, with suite 0x02", async () => {
-    const parcel = parcelOf([loose("tax.pdf", "numbers")], new Set());
+    const parcel = parcelOf([loose("tax.pdf", "numbers")]);
     const locked = await encrypt(parcel, { self: mine }, quiet).result;
     expect(await suite(locked)).toBe(0x02);
     const { blob, metadata } = await decrypt(locked, mine, quiet).result;
@@ -62,7 +68,7 @@ describe("there and back", () => {
   });
 
   test("for whoever sent the link, with suite 0x01, and nobody else, not even who encrypted it", async () => {
-    const parcel = parcelOf([loose("for you.txt", "hello")], new Set());
+    const parcel = parcelOf([loose("for you.txt", "hello")]);
     const locked = await encrypt(parcel, { link: linkOf(mine) }, quiet).result;
     expect(await suite(locked)).toBe(0x01);
     expect(await (await decrypt(locked, mine, quiet).result).blob.text()).toBe("hello");
@@ -70,7 +76,7 @@ describe("there and back", () => {
   });
 
   test("a folder", async () => {
-    const parcel = parcelOf([inFolder("Photos/a.jpg"), inFolder("Photos/more/b.jpg")], new Set());
+    const parcel = parcelOf([inFolder("Photos/a.jpg"), inFolder("Photos/more/b.jpg")]);
     const locked = await encrypt(parcel, { self: mine }, quiet).result;
     const { blob, metadata } = await decrypt(locked, mine, quiet).result;
     expect(metadata).toMatchObject({ filename: "Photos.zip", mimeType: "application/zip" });
@@ -80,7 +86,7 @@ describe("there and back", () => {
   });
 
   test("an empty file", async () => {
-    const locked = await encrypt(parcelOf([loose("empty.txt", "")], new Set()), { self: mine }, quiet).result;
+    const locked = await encrypt(parcelOf([loose("empty.txt", "")]), { self: mine }, quiet).result;
     expect((await (await decrypt(locked, mine, quiet).result).blob.arrayBuffer()).byteLength).toBe(0);
   });
 
@@ -102,7 +108,7 @@ describe("there and back", () => {
     for (const items of [[{ path: "big.bin", file: big, fromFolder: false }], [{ path: "f/big.bin", file: big, fromFolder: true }]]) {
       const seen: number[] = [];
       let total = 0;
-      await encrypt(parcelOf(items, new Set()), { self: mine }, (done, all) => { seen.push(done); total = all; }).result;
+      await encrypt(parcelOf(items), { self: mine }, (done, all) => { seen.push(done); total = all; }).result;
       expect(total).toBe(400_000);
       expect(seen.at(-1)).toBe(400_000);
       expect(seen).toEqual([...seen].sort((a, b) => a - b));
@@ -115,11 +121,11 @@ describe("what a file is", () => {
   const start = (...bytes: number[]) => new Blob([new TextEncoder().encode("FKEY"), new Uint8Array(bytes)]);
 
   test("goes by its first bytes", async () => {
-    const locked = await encrypt(parcelOf([loose("a")], new Set()), { self: mine }, quiet).result;
+    const locked = await encrypt(parcelOf([loose("a")]), { self: mine }, quiet).result;
     expect(await kindOf(locked)).toBe("ours");
     expect(await kindOf(new Blob(["just text, and long enough"]))).toBe("other");
-    expect(await kindOf(new Blob(["FKEY"]))).toBe("other");
     expect(await kindOf(new Blob([]))).toBe("other");
+    expect(await kindOf(locked.slice(0, 8))).toBe("unknown"); // the rest of it got lost
     expect(await kindOf(start(9, 9, 9, 9, 9, 9, 9, 9))).toBe("unknown");
   });
 });

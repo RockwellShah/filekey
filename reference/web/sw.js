@@ -14,19 +14,22 @@ const CACHE = "filekey-ref-v10";
 // The app lives at /web/, with /blog.js for its light and dark switch; / is the homepage. The homepage and /home.js
 // are precached too: a copy installed before the app moved still starts at /, and home.js sends that launch on to
 // /web/, so it must work offline.
-// /dist/worker.js is precached so large-file (>=64MB) encrypt/decrypt works offline on first run, not
+// /dist/crypt-worker.js is precached so large-file (>=64MB) encrypt/decrypt works offline on first run, not
 // only after a prior online large-file op network-cached it.
-const SHELL = ["/web/", "/blog.js", "/dist/app.js", "/dist/worker.js", "/recover.html", "/manifest.json", "/icon.svg", "/logo.svg", "/fonts/inter.woff2", "/", "/home.js"];
-// The raster icons (~9 KB) are cosmetic offline, so they precache best-effort: a flaky
-// icon fetch must never abort the whole shell upgrade (addAll is all-or-nothing).
-const SHELL_OPTIONAL = ["/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon.ico"];
+const SHELL = ["/web/", "/blog.js", "/dist/app.js", "/dist/crypt-worker.js", "/recover.html", "/manifest.json", "/icon.svg", "/logo.svg", "/fonts/inter.woff2", "/", "/home.js"];
+// These aren't needed to encrypt or decrypt: the raster icons (~9 KB), and the pages that the menu opens (~125 KB). Each is
+// precached if it can be, since a flaky fetch of one must never abort the whole shell upgrade (addAll is all-or-nothing).
+const SHELL_OPTIONAL = [
+  "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon.ico",
+  "/changelog/", "/terms/", "/privacy/", "/license/",
+];
 
-const revalidate = (urls) => urls.map((u) => new Request(u, { cache: "no-cache" }));
+const revalidate = (url) => new Request(url, { cache: "no-cache" });
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((c) => c.addAll(revalidate(SHELL)).then(() => c.addAll(revalidate(SHELL_OPTIONAL)).catch(() => {})))
+      .then((c) => c.addAll(SHELL.map(revalidate)).then(() => Promise.all(SHELL_OPTIONAL.map((url) => c.add(revalidate(url)).catch(() => {})))))
       .then(() => self.skipWaiting()),
   );
 });
@@ -53,24 +56,26 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     fetch(fresh)
       .then((resp) => {
-        // Only cache a complete, successful response. Caching a 404/500 would poison the offline shell
+        if (resp.status >= 500) throw resp; // a server that's down is as good as no connection
+        // Only cache a complete, successful response. Caching a 404 would poison the offline shell
         // with an error page; status===200 also skips 206 partials (range requests for the font/media).
-        if (resp.ok && resp.status === 200) {
+        // version.json asks for no-store: offline, a copy could promise an update that can't be had.
+        if (resp.ok && resp.status === 200 && req.cache !== "no-store") {
           const copy = resp.clone();
           caches.open(CACHE).then((c) => c.put(req, copy));
         }
         return resp;
       })
-      .catch(() =>
+      .catch((failed) =>
         caches.match(req).then((cached) => {
           if (cached) return cached;
           // Offline and uncached (say, the address had a query string): the app's address gets the app,
           // the homepage's gets the homepage. The policy and Mac pages are their own documents, so
-          // don't pass another page off as them; a missed sub-resource gets a real 504, not the wrong page.
+          // don't pass another page off as them; a missed sub-resource gets a real error, not the wrong page.
           const path = url.pathname;
           if (req.mode === "navigate" && /^\/web(\/|$)/.test(path)) return caches.match("/web/");
           if (req.mode === "navigate" && (path === "/" || path === "/index.html")) return caches.match("/");
-          return new Response("offline", { status: 504, statusText: "Offline" });
+          return failed instanceof Response ? failed : new Response("offline", { status: 504, statusText: "Offline" });
         }),
       ),
   );

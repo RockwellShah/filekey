@@ -5,7 +5,7 @@
 //   flow.ts   which step comes next
 //   words.ts  what each step says
 //   view.ts   draws it
-//   keys.ts, crypt.ts, save.ts   passkeys, encryption (in worker.ts for big files), and getting files out
+//   keys.ts, crypt.ts, save.ts   passkeys, encryption (in crypt-worker.ts for big files), and getting files out
 import { decodeShareKey, encodeShareKey, NamespaceSet, type DecodedShareKey } from "../src/index.js";
 import { collectFromDrop, collectFromInput } from "./bundle.js";
 import { decrypt, encrypt, kindOf } from "./crypt.js";
@@ -82,7 +82,7 @@ const outside: Outside = {
     created,
     addCreated: (at) => note("filekey.created", JSON.stringify([...created(), at])),
     has: (name) => recall(`filekey.${name}`) === "1",
-    set: (name) => note(`filekey.${name}`, "1"),
+    set: (name, to) => note(`filekey.${name}`, to ? "1" : "0"),
   },
   now: Date.now,
 };
@@ -99,6 +99,8 @@ function draw(): void {
   view.show(flow.step, shown);
   document.querySelectorAll<HTMLButtonElement>("#menu [data-does]").forEach((item) => (item.disabled = !flow.free));
   how.disabled = flow.busy;
+  // Then the browser asks before it leaves the page, in words of its own.
+  window.onbeforeunload = flow.unsaved ? () => true : null;
   showNotice();
 }
 
@@ -107,7 +109,7 @@ function press(action: Action): void {
     case "files": return files.click();
     case "folder": return folder.click();
     case "copy": return void copy(shown.code ?? shown.link ?? "");
-    case "sendLink": return void navigator.share({ url: shown.link }).catch(() => {});
+    case "sendLink": return void sendLink(shown.link!);
     default: flow.act(action);
   }
 }
@@ -115,14 +117,28 @@ function press(action: Action): void {
 how.addEventListener("click", () => press("how"));
 
 async function copy(text: string): Promise<void> {
+  const { step } = flow;
+  let answer = "Copied";
   try {
     await navigator.clipboard.writeText(text);
   } catch (e) {
-    return console.error("FileKey: copying failed.", e);
+    console.error("FileKey: copying failed.", e);
+    answer = "Couldn’t Copy";
   }
-  view.confirm("copy", "Copied");
-  $("says").textContent = "Copied";
+  if (flow.step !== step) return; // or it would be said of something else
+  view.confirm("copy", answer);
+  $("says").textContent = answer;
   setTimeout(() => ($("says").textContent = ""), 1600);
+}
+
+async function sendLink(url: string): Promise<void> {
+  try {
+    await navigator.share({ url });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") return; // they changed their mind
+    console.error("FileKey: sending the link failed, so it's copied instead.", e);
+    void copy(url);
+  }
 }
 
 // ---- files ----
@@ -144,20 +160,19 @@ function hold(ms: number): void {
 }
 for (const type of ["dragenter", "dragover"] as const) {
   window.addEventListener(type, (e) => {
-    if (!e.dataTransfer?.types.includes("Files")) return;
-    e.preventDefault();
-    if (flow.free) return hold(600);
-    e.dataTransfer.dropEffect = "none";
+    e.preventDefault(); // or the browser would open what's dropped, a link say, in place of this page
+    if (flow.free && e.dataTransfer?.types.includes("Files")) hold(600);
+    else if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
   });
 }
 window.addEventListener("dragleave", (e) => {
   if (held && !e.relatedTarget) hold(120); // probably out of the window
 });
 window.addEventListener("drop", (e) => {
-  if (!e.dataTransfer?.types.includes("Files")) return;
-  e.preventDefault(); // or the browser would open them
+  e.preventDefault();
   hold(0);
-  void flow.add(collectFromDrop(e.dataTransfer));
+  openMenu(false);
+  if (e.dataTransfer?.types.includes("Files")) void flow.add(collectFromDrop(e.dataTransfer));
 });
 
 // ---- the menu and the header ----
@@ -192,7 +207,7 @@ window.addEventListener("keydown", (e) => {
 $("brand").addEventListener("click", (e) => {
   if (e.metaKey || e.ctrlKey || e.shiftKey) return; // it opens in another tab or window
   e.preventDefault();
-  if (!flow.unsaved) flow.restart();
+  if (!flow.busy && !flow.unsaved) flow.reset();
 });
 document.querySelector(".skip")!.addEventListener("click", (e) => {
   e.preventDefault();
@@ -209,38 +224,40 @@ const SEEN = "filekey-seen-version";
 let news: HTMLElement[] = [];
 
 function showNotice(): void {
-  $("notice").hidden = !news.length || !["start", "saved", "sent"].includes(flow.step.at);
+  const { step } = flow, notice = $("notice");
+  // Not while a download may still need this page: Update would load it again.
+  const now = news.length > 0 && ["start", "saved", "sent"].includes(step.at) && !("keepOpen" in step && step.keepOpen);
+  if (now !== notice.hidden) return;
+  notice.hidden = !now;
+  notice.replaceChildren(...(now ? news : [])); // only once it shows, so that screen readers read it out
 }
 
 function tell(text: string, action: HTMLElement): void {
   const later = el("button", { class: "notice-x", type: "button", "aria-label": "Close" }, icon("close"));
-  news = [el("span", "", text), action, later];
   for (const button of [action, later]) button.addEventListener("click", () => { news = []; showNotice(); });
-  $("notice").replaceChildren(...news);
+  news = [el("span", "", text), action, later];
+  $("notice").hidden = true; // there may be an older one
   showNotice();
 }
 
-let told = false;
+/** The version that they've been told about. */
+let told = "";
 async function checkVersion(): Promise<void> {
-  if (told) return;
   let latest: string | undefined;
   try {
     latest = (await (await fetch("/version.json", { cache: "no-store" })).json()).current;
   } catch {} // offline
-  if (told) return;
   const { current } = versions;
   if (latest && latest !== current) {
-    told = true;
+    if (latest === told) return;
+    told = latest;
     const update = el("button", { type: "button" }, "Update");
     update.addEventListener("click", () => location.reload());
     return tell("A new version of FileKey is ready.", update);
   }
   const seen = recall(SEEN);
   note(SEEN, current);
-  if (seen && seen !== current) {
-    told = true;
-    tell("FileKey was updated.", el("a", { href: "/changelog/", target: "_blank" }, "What’s New"));
-  }
+  if (seen && seen !== current) tell("FileKey was updated.", el("a", { href: "/changelog/", target: "_blank" }, "What’s New"));
 }
 
 // ---- here we go ----

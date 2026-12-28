@@ -10,22 +10,29 @@ const TROUBLES: Trouble[] = [
   "wrongPasskey", "oldFile", "unknownFile", "otherSite", "noSpace", "unreadable", "failed",
   "noPrf", "newPasskeyNoPrf", "passkeyNoPrf", "otherPasskey", "notCreated", ...STUCK,
 ];
+const ABOUT_A_FILE = TROUBLES.slice(0, 7);
+const HOWS = ["saved", "handed", "instead"] as const;
 const both = [true, false];
 
 /** Every step there is, in every form. */
 const STEPS: Step[] = [
-  { at: "start" }, { at: "first" }, { at: "sent" }, { at: "how" }, { at: "works" }, { at: "code", code: "abandon ".repeat(23) + "art" },
+  { at: "start" }, { at: "first" }, { at: "sent" }, { at: "how" }, { at: "works" }, { at: "offer" },
+  ...both.map((several): Step => ({ at: "code", code: "abandon ".repeat(23) + "art", several })),
   ...both.map((send): Step => ({ at: "link", link: "https://filekey.app/web/#to=abc", send })),
-  ...both.map((keepOpen): Step => ({ at: "offer", keepOpen })),
-  ...WHYS.flatMap((why) => [...both.flatMap((make) => both.map((press): Step => ({ at: "ask", why, make, press }))), { at: "shutout", why } as Step]),
+  ...HOWS.flatMap((how) => both.map((keepOpen): Step => ({ at: "offer", after: { how, keepOpen } }))),
+  ...WHYS.flatMap((why) => [
+    ...both.flatMap((make) => both.map((press): Step => ({ at: "ask", why, make, press }))),
+    ...PLACES.map((place): Step => ({ at: "shutout", why, place })),
+  ]),
   ...PLACES.flatMap((place) => [
     ...(["reading", "encrypting", "decrypting", "saving"] as const).map((doing): Step => ({ at: "work", doing, name: NAME, done: 0, total: 0, place })),
     ...(["encrypted", "forThem", "decrypted"] as Made[]).map((made): Step => ({ at: "ready", made, name: NAME, place, send: made === "forThem" })),
     ...WHYS.flatMap((why) => TROUBLES.map((what): Step => ({
-      at: "trouble", what, why, place, site: what === "oldFile" ? "v1.filekey.app" : undefined, passkey: what === "newPasskeyNoPrf" ? "FileKey" : undefined,
+      at: "trouble", what, why, place, over: !("name" in why),
+      site: what === "oldFile" ? "v1.filekey.app" : undefined, passkey: what === "newPasskeyNoPrf" ? "FileKey" : undefined,
     }))),
   ]),
-  ...(["encrypted", "forThem", "decrypted"] as Made[]).flatMap((made) => (["saved", "handed"] as const).flatMap((how) =>
+  ...(["encrypted", "forThem", "decrypted"] as Made[]).flatMap((made) => HOWS.flatMap((how) =>
     both.flatMap((many) => both.map((keepOpen): Step => ({ at: "saved", made, name: NAME, how, many, keepOpen }))))),
 ];
 const PLACES_TO_BE: Where[] = both.flatMap((guest) => both.flatMap((touch) => both.map((folders) => ({ guest, touch, folders }))));
@@ -58,6 +65,17 @@ describe("every step", () => {
     }
   });
 
+  test("with more files behind this one, there's a way to them that doesn't go through this one", () => {
+    const ways = (step: Step) => {
+      const { buttons, low = [] } = screenOf(step, PLACES_TO_BE[0]!);
+      return [...buttons, ...low].map((b) => b.does);
+    };
+    for (const step of STEPS) {
+      if (step.at !== "ready" && step.at !== "shutout" && !(step.at === "trouble" && ABOUT_A_FILE.includes(step.what))) continue;
+      expect(ways(step).includes("skip")).toBe(step.place?.n === 1 && step.place.of === 3);
+    }
+  });
+
   test("says encrypt and decrypt, and leaves lock and unlock to the pictures", () => {
     for (const { screen } of screens) expect(JSON.stringify({ ...screen, icon: "" })).not.toMatch(/\b(un)?lock/i);
   });
@@ -82,14 +100,48 @@ describe("what it says", () => {
     expect(link!.text).toEqual(["to make your link"]);
   });
 
-  test("a new passkey is never offered for a file that needs an old one", () => {
-    const { buttons } = screenOf({ at: "shutout", why: { to: "decrypt", name: NAME } }, here);
-    expect(buttons.map((b) => b.does)).toEqual(["use"]);
+  test("a new passkey is never offered for what needs an old one", () => {
+    for (const why of [{ to: "decrypt", name: NAME }, { to: "code" }] as Why[]) {
+      const { buttons } = screenOf({ at: "shutout", why }, here);
+      expect(buttons.map((b) => b.does)).toEqual(["use"]);
+    }
+  });
+
+  test("whoever has lost the passkey hears where the recovery code goes", () => {
+    for (const step of [{ at: "offer" }, { at: "shutout", why: { to: "decrypt", name: NAME } }, { at: "code", code: "a b", several: false }] as Step[]) {
+      expect(screenOf(step, here).note).toMatchObject({ link: "recovery tool", href: "/recover.html" });
+    }
+  });
+
+  test("a phone's blue button sends it on, and the white one next to it saves it", () => {
+    const labels = (step: Step) => screenOf(step, here).buttons.map((b) => (b.main ? `[${b.label}]` : b.label));
+    expect(labels({ at: "ready", made: "forThem", name: NAME, send: true })).toEqual(["Save", "[Send…]"]);
+    expect(labels({ at: "ready", made: "forThem", name: NAME, send: false })).toEqual(["[Save]"]);
+    expect(labels({ at: "link", link: "l", send: true })).toEqual(["Copy Link", "[Send Link…]"]);
+    expect(labels({ at: "link", link: "l", send: false })).toEqual(["[Copy Link]"]);
+  });
+
+  test("where the file went", () => {
+    const say = (made: Made, how: (typeof HOWS)[number]) => {
+      const { title, text } = screenOf({ at: "saved", made, name: NAME, how, many: false, keepOpen: false }, here);
+      return [title, ...text!];
+    };
+    expect(say("encrypted", "saved")).toEqual(["Saved", "Your original is still there, not encrypted."]);
+    expect(say("decrypted", "handed")).toEqual(["Saved to your downloads"]);
+    expect(say("decrypted", "instead")).toEqual(["Saved to your downloads", "It couldn’t be saved where you chose."]);
+    expect(say("forThem", "saved")).toEqual(["Now send it to them", "Any way you like.", "Only they can open it."]);
+    expect(say("forThem", "handed")).toEqual(["Now send it to them", "It’s in your downloads.", "Only they can open it."]);
   });
 
   test("which file it is, only when there are several", () => {
     const part = (place?: { n: number; of: number }) => screenOf({ at: "ready", made: "decrypted", name: NAME, place, send: false }, here).part;
     expect(PLACES.map(part)).toEqual([undefined, undefined, "1 of 3", "3 of 3"]);
+    for (const what of ABOUT_A_FILE) {
+      const name = (place?: { n: number; of: number }) => screenOf({ at: "trouble", what, why: { to: "decrypt", name: NAME }, place }, here).name?.name;
+      expect(PLACES.map(name)).toEqual([undefined, undefined, NAME, NAME]);
+    }
+    // One that's in a folder is always named.
+    expect(screenOf({ at: "trouble", what: "unreadable", why: { to: "encrypt", name: "Photos" }, file: "Photos/a.jpg" }, here).name).toEqual({ name: "Photos/a.jpg" });
   });
 
   test("how far it is", () => {

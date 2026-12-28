@@ -58,7 +58,7 @@ function nameLine({ before = "", name }: { before?: string; name: string }): HTM
   if (RIGHT_TO_LEFT.test(name)) {
     line.classList.add("all");
     line.append(before, el("bdi", "", name));
-  } else if (letters.length <= ENDING * 1.5) {
+  } else if (letters.length <= ENDING) {
     line.append(before + name);
   } else {
     const [start, end] = [letters.slice(0, -ENDING).join(""), letters.slice(-ENDING).join("")];
@@ -145,7 +145,7 @@ export class View {
 
     const say = el("div", "say", el("div", art === "problem" ? "art bad" : "art", picture(art)), el("h1", { tabindex: "-1" }, title));
     if (name) say.append(nameLine(name));
-    if (text) say.append(el("p", "", ...sentences(text)));
+    if (text?.length) say.append(el("p", "", ...sentences(text)));
     if (facts) say.append(el("p", "", ...dotted(facts)));
     this.bar = null;
     if (bar !== undefined) {

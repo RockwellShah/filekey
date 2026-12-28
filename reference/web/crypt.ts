@@ -1,9 +1,9 @@
 // The page's side of encrypting and decrypting: small files right here, big ones in a worker, so that the page keeps up.
-import { FileKeyError, HEADER_LEN, NamespaceSet, parseHeader, type DecodedShareKey, type Identity, type Metadata } from "../src/index.js";
+import { FileKeyError, HEADER_LEN, MAGIC, NamespaceSet, parseHeader, type DecodedShareKey, type Identity, type Metadata } from "../src/index.js";
 import { decryptBlob } from "./blob-decrypt.js";
 import { encryptBlob, type Progress } from "./blob-encrypt.js";
 import { bundleName, type BundleItem } from "./bundle.js";
-import type { Job } from "./worker.js";
+import type { Job } from "./crypt-worker.js";
 
 /** From this size on, a job goes to the worker. AES does about 1 GB/s, so a smaller one is done before it needs a progress bar. */
 export const BIG = 64 * 1024 * 1024;
@@ -27,36 +27,42 @@ export interface Going<T> {
 }
 
 /** The name goes into the file, where it can't have everything that some systems allow (see src/metadata.ts). */
-const nameInside = (name: string) => name.replace(/[/\\]/g, "_").replace(/[\x00-\x1f\x7f]/g, "").trim() || "file";
+function nameInside(name: string): string {
+  const allowed = name.replace(/[/\\]/g, "_").replace(/[\x00-\x1f\x7f]/g, "").trim();
+  return ["", ".", ".."].includes(allowed) ? "file" : allowed;
+}
 
-/** `taken` has the .zip names given out so far, so that two bundles from the same visit don't end up with the same one. */
-export function parcelOf(items: BundleItem[], taken: Set<string>): Parcel {
+export function parcelOf(items: BundleItem[]): Parcel {
   const size = items.reduce((sum, item) => sum + item.file.size, 0);
   const [only] = items;
   if (items.length === 1 && only && !only.fromFolder) {
     const name = nameInside(only.file.name);
     return { items, zip: false, name, shown: name, size };
   }
-  const base = nameInside(bundleName(items));
+  const name = nameInside(bundleName(items));
   const folders = new Set(items.map((item) => (item.fromFolder ? item.path.split("/")[0] : "")));
-  let name = base;
-  for (let n = 2; taken.has(name); n++) name = `${base}-${n}`;
-  taken.add(name);
-  return { items, zip: true, name: `${name}.zip`, shown: folders.size === 1 && !folders.has("") ? base : `${items.length} files`, size };
+  return { items, zip: true, name: `${name}.zip`, shown: folders.size === 1 && !folders.has("") ? name : `${items.length} files`, size };
+}
+
+/** Two bundles from the same visit don't end up with the same name. `taken` has the names of those that are done. */
+export function freeName({ zip, name }: Parcel, taken: Set<string>): string {
+  let free = name;
+  for (let n = 2; zip && taken.has(free); n++) free = name.replace(/\.zip$/, `-${n}.zip`);
+  return free;
 }
 
 /**
- * What a file is, going by its first 12 bytes and not by its name: "ours" opens here, "unknown" is a FileKey file that this
+ * What a file is, going by its first bytes and not by its name: "ours" opens here, "unknown" is a FileKey file that this
  * version can't open or that's damaged, and "other" isn't one.
  */
 export async function kindOf(file: Blob): Promise<"ours" | "unknown" | "other"> {
   const start = new Uint8Array(await file.slice(0, HEADER_LEN).arrayBuffer());
+  if (MAGIC.some((byte, i) => start[i] !== byte)) return "other";
   try {
     parseHeader(start);
     return "ours";
-  } catch (e) {
-    const code = e instanceof FileKeyError ? e.code : "";
-    return code === "bad_magic" || code === "header_length" ? "other" : "unknown";
+  } catch {
+    return "unknown";
   }
 }
 
@@ -88,18 +94,20 @@ export function decrypt(file: Blob, identity: Identity, onProgress: Progress): G
 const here = <T>(result: Promise<T>): Going<T> => ({ result, cancel: () => {} });
 
 function inWorker<T>(job: Job, onProgress: Progress): Going<T> {
-  const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+  const worker = new Worker(new URL("./crypt-worker.js", import.meta.url), { type: "module" });
   const result = new Promise<T>((resolve, reject) => {
     worker.onmessage = ({ data }: MessageEvent) => {
       if (data.kind === "progress") return onProgress(data.done, data.total);
       worker.terminate();
       if (data.kind === "done") resolve(data.result);
-      else reject(data.code ? new FileKeyError(data.message, data.code) : Object.assign(new Error(data.message), { name: data.name }));
+      else reject(data.code ? new FileKeyError(data.message, data.code) : Object.assign(new Error(data.message), { name: data.name, file: data.file }));
     };
-    worker.onerror = (e) => {
+    const lost = (e: Event) => {
       worker.terminate();
-      reject(new Error((e as ErrorEvent).message || "the worker couldn't start"));
+      reject(new Error((e as ErrorEvent).message || "the worker couldn't start, or its answer got lost"));
     };
+    worker.addEventListener("error", lost);
+    worker.addEventListener("messageerror", lost);
     worker.postMessage(job);
   });
   return { result, cancel: () => worker.terminate() };

@@ -49,9 +49,14 @@ const FILES: Button = { does: "files", label: "Choose Files", main: true };
 const FOLDER: Button = { does: "folder", label: "Choose Folder" };
 const MORE: Button = { does: "files", label: "Choose More Files" };
 const WORKS: Button = { does: "works", label: "See What Works", main: true };
+const SKIP: Button = { does: "skip", label: "Skip This File" };
 const KEEP_OPEN = "Keep this page open until the download is done.";
+const RECOVERY_TOOL = { link: "recovery tool", href: "/recover.html", download: "filekey-offline-recovery.html" };
 
-const placeOf = (place?: Place) => (place && place.of > 1 ? `${place.n} of ${place.of}` : undefined);
+const several = (place?: Place): place is Place => !!place && place.of > 1;
+const placeOf = (place?: Place) => (several(place) ? `${place.n} of ${place.of}` : undefined);
+/** There are more files behind this one. */
+const goesOn = (place?: Place) => !!place && place.n < place.of;
 
 function forWhat(why: Why): { text: string[] } | { name: { before: string; name: string } } {
   if (why.to === "code") return { text: ["to show your recovery code"] };
@@ -110,13 +115,20 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
 
     case "shutout": {
       const again: Button = { does: "use", label: "Try Again", main: true };
-      const decrypting = step.why.to === "decrypt";
-      return {
+      const screen: Screen = {
         icon: "key", x: "Cancel",
         title: "Try your passkey again?",
-        text: [decrypting ? "This file needs the passkey that encrypted it." : "A new one won’t open files you’ve already encrypted."],
-        buttons: decrypting ? [again] : [{ does: "create", label: "Create a New Passkey" }, again],
+        buttons: [again], low: goesOn(step.place) ? [SKIP] : [],
       };
+      // A new passkey is no help with what an old one encrypted.
+      if (step.why.to === "code") return { ...screen, text: ["Your recovery code is made from it."] };
+      if (step.why.to === "decrypt") {
+        return {
+          ...screen, text: ["This file needs the passkey that encrypted it."],
+          note: { before: "Lost it? Your recovery code opens the file in the ", ...RECOVERY_TOOL, after: "." },
+        };
+      }
+      return { ...screen, text: ["A new one won’t open files you’ve already encrypted."], buttons: [{ does: "create", label: "Create a New Passkey" }, again] };
     }
 
     case "work": {
@@ -128,32 +140,36 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         title: DOING[doing],
         name: { name },
         bar: total ? done / total : 0,
-        part: place && place.of > 1 && doing !== "saving" ? `${far}, file ${placeOf(place)}` : far,
+        part: several(place) ? `${far}, file ${placeOf(place)}` : far,
       };
     }
 
     case "ready": {
-      const save: Button = { does: "save", label: "Save", icon: "download", main: true };
+      const save: Button = { does: "save", label: "Save", icon: "download", main: !step.send };
       return {
         icon: step.made === "decrypted" ? "unlocked" : "locked", x: "Start Over",
         title: step.made === "decrypted" ? "Decrypted" : step.made === "encrypted" ? "Encrypted with your passkey" : "Encrypted",
         name: { name: step.name },
         part: placeOf(step.place),
-        buttons: step.send ? [save, { does: "send", label: "Send…", icon: "share" }] : [save],
+        buttons: step.send ? [save, { does: "send", label: "Send…", icon: "share", main: true }] : [save],
+        low: goesOn(step.place) ? [SKIP] : [],
       };
     }
 
     case "saved": {
+      const { made, how } = step;
+      const missed = how === "instead" ? ["It couldn’t be saved where you chose."] : [];
       const more = step.keepOpen ? [KEEP_OPEN] : [];
       const again: Button = { does: "again", label: "Save Again" };
-      if (step.made === "forThem") {
-        return { icon: "plane", title: "Now send it to them", text: ["Any way you like.", "Only they can open it.", ...more], buttons: [MORE], low: [again] };
+      if (made === "forThem") {
+        const place = how === "saved" ? "Any way you like." : "It’s in your downloads.";
+        return { icon: "plane", title: "Now send it to them", text: [...missed, place, "Only they can open it.", ...more], buttons: [MORE], low: [again] };
       }
       return {
         icon: "check",
-        title: step.how === "handed" ? "Saved to your downloads" : "Saved",
-        text: step.made === "encrypted" ? [`Your original${step.many ? "s are" : " is"} still there, not encrypted.`, ...more] : more.length ? more : undefined,
-        name: step.made === "decrypted" ? { name: step.name } : undefined,
+        title: how === "saved" ? "Saved" : "Saved to your downloads",
+        text: [...missed, ...(made === "encrypted" ? [`Your original${step.many ? "s are" : " is"} still there, not encrypted.`] : []), ...more],
+        name: made === "decrypted" ? { name: step.name } : undefined,
         buttons: choose, low: [again],
       };
     }
@@ -161,34 +177,47 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
     case "sent":
       return { icon: "check", title: "Done", text: ["Only they can open it."], buttons: [MORE], low: [{ does: "send", label: "Send Again…" }] };
 
-    case "offer":
+    case "offer": {
+      const { after } = step;
+      // From the menu it can also be somebody who has a code already, and no passkey any more.
+      if (!after) {
+        return {
+          icon: "shield",
+          title: "Your recovery code",
+          text: ["If you lose your passkey, it’s the only way back into your files."],
+          note: { before: "Have one already? You use it in the ", ...RECOVERY_TOOL, after: "." },
+          buttons: [{ does: "use", label: "Show My Code", main: true }],
+          low: [{ does: "close", label: "Done" }],
+        };
+      }
       return {
         icon: "shield",
-        title: "Saved. One last thing",
-        text: ["If you lose your passkey, a recovery code is the only way back into your files.", ...(step.keepOpen ? [KEEP_OPEN] : [])],
-        buttons: [{ does: "code", label: "Get My Recovery Code", main: true }],
+        title: after.how === "saved" ? "Saved. One last thing" : "One last thing",
+        text: ["If you lose your passkey, a recovery code is the only way back into your files.", ...(after.keepOpen ? [KEEP_OPEN] : [])],
+        buttons: [{ does: "use", label: "Get My Recovery Code", main: true }],
         low: [{ does: "close", label: "Not Now" }],
       };
+    }
 
     case "code":
       return {
         icon: "shield",
         title: "Your recovery code",
-        text: ["Anyone who has it can open your files.", "Keep it somewhere safe."],
+        text: ["Anyone who has it can open your files.", "Keep it somewhere safe.", ...(step.several ? ["Each of your passkeys has its own."] : [])],
         code: step.code,
-        note: { before: "You use it in the ", link: "recovery tool", href: "/recover.html", download: "filekey-offline-recovery.html", after: ", which works even without filekey.app." },
+        note: { before: "You use it in the ", ...RECOVERY_TOOL, after: ", which works even without filekey.app." },
         buttons: [{ does: "copy", label: "Copy", icon: "copy", main: true }],
         low: [{ does: "close", label: "Done" }],
       };
 
     case "link": {
-      const copy: Button = { does: "copy", label: "Copy Link", icon: "copy", main: true };
+      const copy: Button = { does: "copy", label: "Copy Link", icon: "copy", main: !step.send };
       return {
         icon: "inbox",
         title: "Get files from someone",
         text: ["Send them this link.", "They don’t need FileKey, and only you can open what they send back."],
         link: step.link,
-        buttons: step.send ? [copy, { does: "sendLink", label: "Send Link…", icon: "share" }] : [copy],
+        buttons: step.send ? [copy, { does: "sendLink", label: "Send Link…", icon: "share", main: true }] : [copy],
         low: [{ does: "close", label: "Done" }],
       };
     }
@@ -212,38 +241,40 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         title: "What works",
         list: [
           "iPhone and iPad: iOS 18.4 or later",
-          "Mac: macOS 15 or later, in Safari or Chrome",
+          "Mac: macOS 15 or later, in Safari, Chrome or Firefox",
           "Windows: Windows 11 with the latest updates, in Chrome, Edge or Firefox",
           "Android: Chrome, with Google Password Manager",
-          "Any computer: a security key, such as a YubiKey",
+          "Any computer: a security key, such as a YubiKey, in Chrome, Edge or Firefox",
         ],
         buttons: [], low: [{ does: "close", label: "Done" }],
       };
 
     case "trouble": {
-      const { place } = step;
-      const last = !place || place.n === place.of;
-      const skip: Button[] = last ? [] : [{ does: "skip", label: "Skip This File" }];
-      const onward: Button[] = last ? [FILES] : [{ does: "skip", label: "Next File", main: true }];
+      const { why, place } = step;
+      const skip = goesOn(place) ? [SKIP] : [];
+      const onward: Button[] = goesOn(place) ? [{ does: "skip", label: "Next File", main: true }] : [FILES];
       const say = (title: string, text: string[], buttons: Button[], more: Partial<Screen> = {}): Screen => ({
-        icon: "problem", x: step.why.to === "encrypt" || step.why.to === "decrypt" ? "Start Over" : "Close", title, text, part: placeOf(place), buttons, ...more,
+        icon: "problem", x: step.over ? "Close" : "Start Over", title, text, part: placeOf(place), buttons, ...more,
       });
+      /** The same about a file. With several of them, it says which one. */
+      const file = step.file ?? (several(place) && "name" in why ? why.name : "");
+      const about = (title: string, text: string[], buttons: Button[], low: Button[] = []) => say(title, text, buttons, { low, name: file ? { name: file } : undefined });
       switch (step.what) {
         case "wrongPasskey":
-          return say("It didn’t open", ["It was encrypted with a different passkey, or it’s damaged."], [{ does: "other", label: "Try Another Passkey", main: true }], { low: skip });
+          return about("It didn’t open", ["It was encrypted with a different passkey, or it’s damaged."], [{ does: "other", label: "Try Another Passkey", main: true }], skip);
         case "oldFile":
-          return say("This one needs the old FileKey", ["An earlier version encrypted it.", "Your passkey works there too."],
-            [{ does: "leave", label: `Open ${step.site}`, href: `https://${step.site}`, main: true }], { low: skip });
+          return about("This one needs the old FileKey", ["An earlier version encrypted it.", "Your passkey works there too."],
+            [{ does: "leave", label: `Open ${step.site}`, href: `https://${step.site}`, main: true }], skip);
         case "unknownFile":
-          return say("This file can’t be opened", ["It’s damaged, or a newer FileKey made it."], onward);
+          return about("This file can’t be opened", ["It’s damaged, or a newer FileKey made it."], onward);
         case "otherSite":
-          return say("It’s from another site", ["It only opens on the site where it was encrypted."], onward);
+          return about("It’s from another site", ["It only opens on the site where it was encrypted."], onward);
         case "noSpace":
-          return say("There isn’t enough space", ["Your browser can’t hold a file this big.", "Free up some space, or use a window that isn’t private."], onward);
+          return about("There isn’t enough space", ["Your browser can’t hold a file this big.", "Free up some space, or use a window that isn’t private."], onward);
         case "unreadable":
-          return say("FileKey can’t read it", ["It may have been moved or changed.", "Choose it again."], onward);
+          return about("FileKey can’t read it", ["It may have been moved or changed.", "Choose it again."], onward);
         case "failed":
-          return say("Something went wrong", ["Your file is still as it was."], [{ does: "retry", label: "Try Again", main: true }], { low: skip });
+          return about("Something went wrong", ["Your file is still as it was."], [{ does: "retry", label: "Try Again", main: true }], skip);
         case "noPrf":
           return say("This browser can’t do it yet", ["It’s missing something that FileKey needs for passkeys.", "Updating it usually helps."], [WORKS]);
         case "newPasskeyNoPrf":
@@ -259,7 +290,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         case "notSecure":
           return say("This page isn’t secure", ["Passkeys only work on a page that starts with https."], [], { x: undefined });
         case "badLink":
-          return say("This link doesn’t work", ["Part of it is missing.", "Ask for a new one."], [], { x: undefined });
+          return say("This link doesn’t work", ["It may have been cut off.", "Ask for a new one."], [], { x: undefined });
       }
     }
   }

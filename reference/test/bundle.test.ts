@@ -12,6 +12,7 @@ import {
   type Metadata,
 } from "../src/index.js";
 import {
+  collectFromDrop,
   zipBundleToBlob,
   crc32,
   zipLocalHeader,
@@ -36,6 +37,49 @@ function items(): BundleItem[] {
   ];
 }
 const entriesOf = (u: Uint8Array) => Object.keys(unzipSync(u)).sort();
+
+describe("what was dropped", () => {
+  // Enough of the browser's side of it: its list is empty as soon as anything else gets a turn.
+  const entry = (name: string, inside?: unknown[]) => ({
+    name, isFile: !inside, isDirectory: !!inside,
+    file: (done: (f: File) => void) => done(new File([name], name)),
+    createReader: () => {
+      const batches = [inside!, []];
+      return { readEntries: (done: (batch: unknown[]) => void) => done(batches.shift()!) };
+    },
+  });
+  type Item = { kind: string; webkitGetAsEntry?: () => unknown; getAsFile: () => File | null };
+  function drop(items: Item[]): DataTransfer {
+    let gone = false;
+    queueMicrotask(() => (gone = true));
+    const now = <T>(get: () => T) => () => (gone ? null : get());
+    return {
+      get items() {
+        return items.map((i) => ({ ...i, webkitGetAsEntry: i.webkitGetAsEntry && now(i.webkitGetAsEntry), getAsFile: now(i.getAsFile) }));
+      },
+    } as unknown as DataTransfer;
+  }
+  const paths = async (items: Item[]) => (await collectFromDrop(drop(items))).map((i) => [i.path, i.fromFolder]);
+  const none = () => null;
+
+  test("files, folders and what's in them, and folders with nothing in them", async () => {
+    const photos = entry("Photos", [entry("a.jpg"), entry("more", [entry("b.jpg")]), entry("empty", [])]);
+    expect(await paths([{ kind: "file", webkitGetAsEntry: () => entry("x.txt"), getAsFile: none }, { kind: "file", webkitGetAsEntry: () => photos, getAsFile: none }])).toEqual([
+      ["x.txt", false], ["Photos/a.jpg", true], ["Photos/more/b.jpg", true], ["Photos/empty/", true],
+    ]);
+  });
+
+  test("something that isn't on the disk comes along too, next to something that is", async () => {
+    const picture: Item = { kind: "file", webkitGetAsEntry: none, getAsFile: () => new File(["png"], "image.png") };
+    const onDisk: Item = { kind: "file", webkitGetAsEntry: () => entry("x.txt"), getAsFile: none };
+    expect(await paths([onDisk, picture])).toEqual([["x.txt", false], ["image.png", false]]);
+    expect(await paths([{ kind: "file", getAsFile: () => new File([], "old browser.txt") }])).toEqual([["old browser.txt", false]]);
+  });
+
+  test("text and links aren't files", async () => {
+    expect(await paths([{ kind: "string", webkitGetAsEntry: none, getAsFile: none }])).toEqual([]);
+  });
+});
 
 async function collectGen(gen: AsyncGenerator<Uint8Array>): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
@@ -234,6 +278,24 @@ describe("zip writer (web/bundle.ts)", () => {
     const out = await zipBundleToBlob([big, fileItem("F/after.txt", new Uint8Array(3))], () => { reads++; cancelled = true; }, () => cancelled);
     expect(out.size).toBe(0);
     expect(reads).toBe(1); // stopped after the first 4 MB slice
+  });
+
+  test("two of the same name both stay, in the same folder and with the same ending", async () => {
+    const one = new Uint8Array(1);
+    const twice = ["v1.2/notes", "v1.2/a.tar.gz", "F/.env", "v1.2/empty/"].flatMap((path) => [path, path, path]);
+    const zip = await zipBytes(twice.map((path) => (path.endsWith("/") ? { path, file: new File([], "empty"), fromFolder: true } : fileItem(path, one))));
+    expect(readZip(zip).entries.map((e) => e.name)).toEqual([
+      "v1.2/notes", "v1.2/notes (2)", "v1.2/notes (3)",
+      "v1.2/a.tar.gz", "v1.2/a.tar (2).gz", "v1.2/a.tar (3).gz",
+      "F/.env", "F/.env (2)", "F/.env (3)",
+      "v1.2/empty/", "v1.2/empty (2)/", "v1.2/empty (3)/",
+    ]);
+  });
+
+  test("a file that can't be read is named", async () => {
+    const gone = { size: 3, name: "b.txt", slice: () => ({ arrayBuffer: () => Promise.reject(new DOMException("gone", "NotFoundError")) }) };
+    const err = await zipBundleToBlob([fileItem("F/a.txt", new Uint8Array(1)), { path: "F/b.txt", file: gone as unknown as File, fromFolder: true }]).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "NotFoundError", file: "F/b.txt" });
   });
 
   test("a name too long for a zip's 16-bit length is refused", async () => {

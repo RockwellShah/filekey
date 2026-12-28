@@ -1,5 +1,5 @@
 // Decrypt a .filekey held as a Blob (a File is a Blob) without reading it whole, for the web app (crypt.ts and
-// worker.ts) and for the offline recovery tool (recover.ts). The file is read in slices through a ByteSource and
+// crypt-worker.ts) and for the offline recovery tool (recover.ts). The file is read in slices through a ByteSource and
 // each plaintext chunk is kept as a Blob part, which the browser can page to disk, so files too big for memory
 // still open.
 //
