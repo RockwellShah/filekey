@@ -5,6 +5,9 @@
   // This isn't in use yet. filekey.app and go.filekey.app still come from Vercel (vercel.json). The switch is a route for each
   // of them in Cloudflare's dashboard. Routes written in here would make it with the next deploy, so leave them out.
   //
+  // Cloudflare builds with the version of Bun that package.json names. It's the one that Vercel has, so the scripts come out
+  // the same, byte for byte.
+  //
   // bun run build:site && bun run cloudflare dev     tries it on your own computer
   // bun run cloudflare deploy --env=""               "filekey", from the branch main
   // bun run cloudflare deploy --env=staging          "filekey-staging", from the branch staging
