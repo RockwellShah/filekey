@@ -20,7 +20,6 @@
     "build:web": "bun run web/gen-source.ts && bun build web/app.ts web/crypt-worker.ts web/worker.ts web/selftest.ts --outdir web/dist --target browser --minify && bun run web/build-recover.ts && bun run web/build-pages.ts",
     "build:site": "bun run web/build-stars.ts && bun run build:web",
     "build:vercel": "bun run build:site",
-    "cloudflare": "npx --yes wrangler@4.177.0",
     "serve": "bun run web/serve.ts"
   },
   "dependencies": {
@@ -33,6 +32,7 @@
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "typescript": "^5.6.0"
+    "typescript": "^5.6.0",
+    "wrangler": "4.177.0"
   }
 }

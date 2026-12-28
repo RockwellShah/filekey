@@ -6,12 +6,12 @@
   // of them in Cloudflare's dashboard. Routes written in here would make it with the next deploy, so leave them out.
   //
   // Cloudflare builds with the version of Bun that package.json names. It's the one that Vercel has, so the scripts come out
-  // the same, byte for byte.
+  // the same, byte for byte. Its tool, wrangler, is a dev dependency, so bun.lock fixes the version of everything in it.
   //
-  // bun run build:site && bun run cloudflare dev     tries it on your own computer
-  // bun run cloudflare deploy --env=""               "filekey", from the branch main
-  // bun run cloudflare deploy --env=staging          "filekey-staging", from the branch staging
-  // bun run cloudflare preview                       an address of its own for any other branch
+  // bun run build:site && npx wrangler dev     tries it on your own computer
+  // npx wrangler deploy --env=""               "filekey", from the branch main
+  // npx wrangler deploy --env=staging          "filekey-staging", from the branch staging
+  // npx wrangler preview                       an address of its own for any other branch
   "name": "filekey",
   "compatibility_date": "2026-12-17",
   "assets": { "directory": "./web", "not_found_handling": "404-page" }, // web/404.html, from web/build-pages.ts
