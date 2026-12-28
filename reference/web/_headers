@@ -11,7 +11,11 @@
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Resource-Policy: same-origin
 
+# The recovery tool is for keeping. Cloudflare has it at both addresses, and as a page of the site it stays empty: the rules
+# above block its script.
 /recover.html
+  Content-Disposition: attachment; filename="filekey-recovery.html"
+/recover
   Content-Disposition: attachment; filename="filekey-recovery.html"
 
 # The Mac app's passkeys need this one: the file has no ending that would tell its type.
@@ -35,6 +39,9 @@
 /*.jpg
   Cache-Control: public, max-age=14400, must-revalidate
 /*.png
+  Cache-Control: public, max-age=14400, must-revalidate
+# The videos are at media.filekey.app. These two are for pages that were open before they moved there.
+/*.mp4
   Cache-Control: public, max-age=14400, must-revalidate
 
 # The scripts and the icons. "!" drops what the rule for every .png says. Otherwise both would be sent.
