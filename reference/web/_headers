@@ -18,9 +18,11 @@
 /.well-known/apple-app-site-association
   Content-Type: application/json
 
-# Vercel knows this type by itself, Cloudflare doesn't.
+# Vercel sends these two types by itself, Cloudflare doesn't. It never says which text encoding a file has. The pages do.
 /mac/FileKey.dmg
   Content-Type: application/x-apple-diskimage
+/source.txt
+  Content-Type: text/plain; charset=utf-8
 
 # Browsers keep images and fonts for four hours. As long as Vercel has the site, that comes from filekey.app's settings at
 # Cloudflare, which don't count for a site that Cloudflare hosts itself.

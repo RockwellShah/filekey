@@ -20,10 +20,11 @@ function onVercel(host: string, path: string) {
   const away = vercel.redirects.find(fits);
   if (away) return `${away.permanent ? 308 : 307} ${away.destination}`;
   const sent: Record<string, string> = { "Cache-Control": "public, max-age=0, must-revalidate" };
-  // The visitor gets these two without a rule: one from filekey.app's settings at Cloudflare, which Vercel's answers pass through,
-  // and one from Vercel itself.
+  // These need no rule: the first comes from filekey.app's settings at Cloudflare, which Vercel's answers pass through, the others
+  // from Vercel itself.
   if (/^\/fonts\/|\.(svg|webp|jpg|png)$/.test(path)) sent["Cache-Control"] = "public, max-age=14400, must-revalidate";
-  if (path.endsWith(".dmg")) sent["Content-Type"] = "application/x-apple-diskimage";
+  if (path === "/mac/FileKey.dmg") sent["Content-Type"] = "application/x-apple-diskimage";
+  if (path === "/source.txt") sent["Content-Type"] = "text/plain; charset=utf-8";
   for (const { key, value } of vercel.headers.filter(fits).flatMap((rule) => rule.headers)) sent[key] = value;
   return sent;
 }
