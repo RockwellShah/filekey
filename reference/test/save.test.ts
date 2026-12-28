@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
-import { safeName, saveFile } from "../web/save.js";
+import { downloadTime, safeName, saveFile } from "../web/save.js";
 
 describe("safeName", () => {
   test("has nothing in it that a name on disk can't have", () => {
@@ -41,24 +41,33 @@ describe("saveFile", () => {
   const MB = 1024 * 1024;
   const blob = new Blob([new Uint8Array(70 * MB)]);
   const on = new AbortController().signal;
-  /** A window for saving that works, or fails as told. Like Chrome, it makes an empty file, or empties the one that's there. */
-  function place(fails: { pick?: string; write?: string; close?: string } = {}) {
+  /**
+   * A window for saving that works, or fails as told. Like Chrome, it makes an empty file, or empties the one that's there.
+   * "never" is a disk that doesn't answer any more, such as one on the network that's gone.
+   */
+  function place(fails: { pick?: string; open?: string; write?: string; close?: string; tidy?: string } = {}) {
     const disk = { pieces: [] as number[], closed: false, aborted: false, there: false };
-    const fail = (name?: string) => { if (name) throw Object.assign(new Error(name), { name }); };
+    const fail = (name?: string): void | Promise<never> => {
+      if (name === "never") return new Promise<never>(() => {});
+      if (name) throw Object.assign(new Error(name), { name });
+    };
     const size = () => (disk.closed ? disk.pieces.reduce((sum, n) => sum + n, 0) : 0);
     page.window = {
       showSaveFilePicker: async () => {
-        fail(fails.pick);
+        await fail(fails.pick);
         disk.there = true;
         return {
           name: "chosen.bin",
-          getFile: async () => ({ size: size() }),
+          getFile: async () => { await fail(fails.tidy); return { size: size() }; },
           remove: async () => { disk.there = false; },
-          createWritable: async () => ({
-            write: async (piece: Blob) => { fail(fails.write); disk.pieces.push(piece.size); },
-            close: async () => { fail(fails.close); disk.closed = true; },
-            abort: async () => { disk.aborted = true; },
-          }),
+          createWritable: async () => {
+            await fail(fails.open);
+            return {
+              write: async (piece: Blob) => { await fail(fails.write); disk.pieces.push(piece.size); },
+              close: async () => { await fail(fails.close); disk.closed = true; },
+              abort: async () => { await fail(fails.tidy); disk.aborted = true; },
+            };
+          },
         };
       },
     };
@@ -111,5 +120,26 @@ describe("saveFile", () => {
       expect(disk).toMatchObject({ closed: false, there: false });
     }
     expect(clicked.map((a) => a.download)).toEqual(["a.bin", "a.bin", "a.bin"]);
+  });
+
+  test("Cancel works while the disk doesn't answer", async () => {
+    for (const fails of [{ open: "never" }, { write: "never" }, { close: "never" }]) {
+      const disk = place(fails);
+      const quit = new AbortController();
+      setTimeout(() => quit.abort(), 20);
+      expect(await saveFile(new Blob(["abc"]), "a.bin", () => {}, quit.signal)).toEqual({ how: "cancelled", name: "a.bin" });
+      expect(disk).toMatchObject({ closed: false, there: false });
+    }
+    expect(clicked).toHaveLength(0);
+  });
+
+  test("a disk that doesn't answer while things are tidied up doesn't hold up the download", async () => {
+    place({ write: "NotFoundError", tidy: "never" });
+    expect(await saveFile(new Blob(["abc"]), "a.bin", () => {}, on)).toEqual({ how: "instead", name: "a.bin" });
+    expect(clicked.map((a) => a.download)).toEqual(["a.bin"]);
+  }, 10_000);
+
+  test("a download gets a minute, and more if it's big", () => {
+    expect([0, 60 * MB, 61 * MB, 100 * MB + 1, 5000 * MB].map((bytes) => downloadTime(bytes) / 1000)).toEqual([60, 60, 61, 101, 600]);
   });
 });

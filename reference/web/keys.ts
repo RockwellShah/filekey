@@ -1,5 +1,6 @@
 // From a passkey to the keys that encrypt: the identity that's used for the rest of the visit, and the recovery code.
 import { deriveIdentity, encodeRecoveryBip39, masterPrkFromPrfSecret, Namespace, type Identity } from "../src/index.js";
+import type { PublicSide } from "./flow.js";
 import { sameIdentity } from "./identity-match.js";
 import { deploymentRpId, getPrfSecret } from "./webauthn.js";
 
@@ -27,12 +28,12 @@ export const unlock = (signal: AbortSignal): Promise<Identity> => withMasterPrk(
  * Asks for the passkey and makes its recovery code. It's asked for every time, also when it has been used on this page before,
  * so that a page somebody left open doesn't show the code to whoever comes by.
  *
- * The browser offers every FileKey passkey, so the answer can come from another one than the one in use. Its code wouldn't
- * open what was encrypted on this page, so then the answer is null.
+ * The browser offers every FileKey passkey, so the answer can come from another one than `mine`, which has been used on this
+ * page. Its code wouldn't open what was encrypted here, so then the answer is null.
  */
-export function recoveryCode(signal: AbortSignal, inUse: Identity | null): Promise<{ code: string; identity: Identity } | null> {
+export function recoveryCode(signal: AbortSignal, mine: PublicSide | null): Promise<{ code: string; identity: Identity } | null> {
   return withMasterPrk(signal, async (masterPrk, namespace) => {
-    if (inUse && !(await sameIdentity(masterPrk, inUse))) return null;
-    return { code: encodeRecoveryBip39(masterPrk), identity: inUse ?? (await deriveIdentity(masterPrk, namespace)) };
+    if (mine && !(await sameIdentity(masterPrk, mine))) return null;
+    return { code: encodeRecoveryBip39(masterPrk), identity: await deriveIdentity(masterPrk, namespace) };
   });
 }

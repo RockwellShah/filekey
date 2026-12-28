@@ -182,7 +182,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 .how{height:44px;margin:-11px 0;padding:0 14px;border:0;border-radius:12px;background:transparent;color:var(--link);font:inherit;font-weight:500;}
 .how:disabled{opacity:.4;cursor:default;}
 .mid:has(.at-how) ~ .foot .how{visibility:hidden;}
-.notice{padding:7px 8px 7px 16px;border-radius:22px;background:var(--tint);color:var(--ink);font-size:14px;line-height:20px;display:flex;align-items:center;gap:12px;}
+.notice{padding:7px 8px 7px 16px;border-radius:22px;background:var(--tint);color:var(--ink);font-size:14px;line-height:20px;display:flex;align-items:center;gap:12px;text-wrap:balance;}
 .notice a,.notice button{flex:none;height:30px;padding:0 12px;border:0;border-radius:15px;background:var(--fill);color:#fff;font-size:14px;line-height:30px;font-weight:600;white-space:nowrap;}
 .notice .notice-x{width:30px;margin-left:-8px;padding:0;background:transparent;color:var(--muted);display:grid;place-items:center;}
 .notice-x svg{width:16px;height:16px;stroke-width:2;}
@@ -259,7 +259,8 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 				<a href="/privacy/" target="_blank">Privacy</a>
 				<a href="/license/" target="_blank">License</a>
 				<a href="/changelog/" target="_blank">Changelog</a>
-				<a href="mailto:contact@filekey.app">Contact</a>
+				<!-- Without "email_off", Cloudflare changes the address and puts a script of its own on this page. -->
+				<!--email_off--><a href="mailto:contact@filekey.app">Contact</a><!--/email_off-->
 				<span id="version"></span>
 			</div>
 		</div>

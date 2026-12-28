@@ -70,13 +70,14 @@ describe("the recovery code", () => {
     expect(got.identity.staticPkRaw).toEqual((await deriveIdentityFromPrf(passkey(1), new Namespace("filekey.app"))).staticPkRaw);
   });
 
-  test("isn't shown for another passkey than the one that's in use", async () => {
+  test("isn't shown for another passkey than the one that has been used, also when its keys are gone", async () => {
     answer = passkey(1);
-    const inUse = await unlock(signal);
+    const { staticPkRaw, namespace } = await unlock(signal);
     answer = passkey(1);
-    expect((await recoveryCode(signal, inUse))!.identity).toBe(inUse);
+    const got = (await recoveryCode(signal, { staticPkRaw, namespace }))!;
+    expect(decodeRecoveryBip39(got.code)).toEqual(masterPrkFromPrfSecret(passkey(1)));
+    expect(got.identity.masterPrk).toEqual(masterPrkFromPrfSecret(passkey(1))); // it can be used again
     answer = passkey(2);
-    expect(await recoveryCode(signal, inUse)).toBeNull();
-    expect(inUse.masterPrk).toEqual(masterPrkFromPrfSecret(passkey(1))); // and that one still works
+    expect(await recoveryCode(signal, { staticPkRaw, namespace })).toBeNull();
   });
 });

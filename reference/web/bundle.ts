@@ -10,6 +10,8 @@ export interface BundleItem {
   file: File;
   /** True if this came from inside a dropped/picked folder (vs a loose top-level file). */
   fromFolder: boolean;
+  /** Set if it can't be read, or not all of it, for a folder. `file` then only has its name. */
+  unreadable?: boolean;
 }
 
 /** Collect items from a file <input> (honors webkitdirectory's relative paths). */
@@ -25,26 +27,39 @@ export async function collectFromDrop(dt: DataTransfer): Promise<BundleItem[]> {
   // The browser empties the list as soon as this waits for anything, so everything is taken out of it first. What has no
   // entry (something dragged out of another app, say, or a browser without that API) is a loose file.
   const dropped = Array.from(dt.items).filter((item) => item.kind === "file").map((item) => item.webkitGetAsEntry?.() ?? item.getAsFile());
-  const out: BundleItem[] = [];
+  const out: BundleItem[] = [], names = new Set<string>();
   for (const one of dropped) {
-    if (one instanceof File) out.push({ path: one.name, file: one, fromFolder: false });
-    else if (one) await walk(one, "", out);
+    if (!one) continue;
+    if (one instanceof File) {
+      out.push({ path: one.name, file: one, fromFolder: false });
+      continue;
+    }
+    // Two folders of the same name can come from different places, and mustn't be mixed up in the archive.
+    const name = one.isDirectory ? dedupePath(`${one.name}/`, names) : one.name;
+    names.add(name);
+    const found: BundleItem[] = [];
+    try {
+      await walk(one, name, found, false);
+      for (const item of found) out.push(item);
+    } catch (e) {
+      // A folder goes in as a whole or not at all, or nobody would notice what's missing. The others still can.
+      console.error("FileKey: this couldn't be read.", e);
+      out.push({ path: one.name, file: new File([], one.name), fromFolder: false, unreadable: true });
+    }
   }
   return out;
 }
 
-async function walk(entry: FileSystemEntry, prefix: string, out: BundleItem[]): Promise<void> {
+/** `path`: what the entry is called in the archive, with a "/" at the end if it's a folder. */
+async function walk(entry: FileSystemEntry, path: string, out: BundleItem[], fromFolder: boolean): Promise<void> {
   if (entry.isFile) {
     const file = await new Promise<File>((res, rej) => (entry as FileSystemFileEntry).file(res, rej));
-    out.push({ path: prefix + entry.name, file, fromFolder: prefix !== "" });
+    out.push({ path, file, fromFolder });
   } else if (entry.isDirectory) {
     const children = await readAll((entry as FileSystemDirectoryEntry).createReader());
-    if (children.length === 0) {
-      // Preserve an empty directory: a zero-byte entry whose path ends in "/" becomes a real dir in the zip.
-      out.push({ path: prefix + entry.name + "/", file: new File([], entry.name), fromFolder: true });
-    } else {
-      for (const c of children) await walk(c, prefix + entry.name + "/", out);
-    }
+    // Preserve an empty directory: a zero-byte entry whose path ends in "/" becomes a real dir in the zip.
+    if (!children.length) out.push({ path, file: new File([], entry.name), fromFolder: true });
+    for (const child of children) await walk(child, path + child.name + (child.isDirectory ? "/" : ""), out, true);
   }
 }
 

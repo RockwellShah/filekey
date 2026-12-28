@@ -1,4 +1,4 @@
-import { describe, test, expect } from "bun:test";
+import { describe, test, expect, spyOn } from "bun:test";
 import { unzipSync } from "fflate";
 import {
   Namespace,
@@ -39,15 +39,17 @@ function items(): BundleItem[] {
 const entriesOf = (u: Uint8Array) => Object.keys(unzipSync(u)).sort();
 
 describe("what was dropped", () => {
-  // Enough of the browser's side of it: its list is empty as soon as anything else gets a turn.
-  const entry = (name: string, inside?: unknown[]) => ({
+  // Enough of the browser's side of it: its list is empty as soon as anything else gets a turn. `unreadable` is what the person
+  // may not look into, or what's gone by now.
+  type Entry = { name: string };
+  const entry = (name: string, inside?: Entry[], unreadable = false): Entry => ({
     name, isFile: !inside, isDirectory: !!inside,
-    file: (done: (f: File) => void) => done(new File([name], name)),
+    file: (done: (f: File) => void, failed: (e: Error) => void) => (unreadable ? failed(new DOMException("gone", "NotFoundError")) : done(new File([name], name))),
     createReader: () => {
       const batches = [inside!, []];
-      return { readEntries: (done: (batch: unknown[]) => void) => done(batches.shift()!) };
+      return { readEntries: (done: (batch: Entry[]) => void, failed: (e: Error) => void) => (unreadable ? failed(new DOMException("no", "NotReadableError")) : done(batches.shift()!)) };
     },
-  });
+  }) as Entry;
   type Item = { kind: string; webkitGetAsEntry?: () => unknown; getAsFile: () => File | null };
   function drop(items: Item[]): DataTransfer {
     let gone = false;
@@ -74,6 +76,26 @@ describe("what was dropped", () => {
     const onDisk: Item = { kind: "file", webkitGetAsEntry: () => entry("x.txt"), getAsFile: none };
     expect(await paths([onDisk, picture])).toEqual([["x.txt", false], ["image.png", false]]);
     expect(await paths([{ kind: "file", getAsFile: () => new File([], "old browser.txt") }])).toEqual([["old browser.txt", false]]);
+  });
+
+  test("a folder that can't be read, or not all of it, is named, and the rest comes along", async () => {
+    const quiet = spyOn(console, "error").mockImplementation(() => {});
+    const onDisk = (e: Entry): Item => ({ kind: "file", webkitGetAsEntry: () => e, getAsFile: none });
+    const photos = entry("Photos", [entry("a.jpg"), entry("private", [], true)]);
+    const music = entry("Music", [entry("b.mp3"), entry("gone.mp3", undefined, true)]);
+    const found = await collectFromDrop(drop([photos, entry("x.txt"), music, entry("Papers", [entry("c.pdf")]), entry("gone.txt", undefined, true)].map(onDisk)));
+    expect(found.map((i) => [i.path, i.fromFolder, !!i.unreadable])).toEqual([
+      ["Photos", false, true], ["x.txt", false, false], ["Music", false, true], ["Papers/c.pdf", true, false], ["gone.txt", false, true],
+    ]);
+    expect(quiet).toHaveBeenCalledTimes(3);
+    quiet.mockRestore();
+  });
+
+  test("two folders of the same name aren't mixed up", async () => {
+    const onDisk = (e: Entry): Item => ({ kind: "file", webkitGetAsEntry: () => e, getAsFile: none });
+    expect(await paths([entry("Photos", [entry("a.jpg")]), entry("Photos", [entry("a.jpg"), entry("more", [])]), entry("Photos", [])].map(onDisk))).toEqual([
+      ["Photos/a.jpg", true], ["Photos (2)/a.jpg", true], ["Photos (2)/more/", true], ["Photos (3)/", true],
+    ]);
   });
 
   test("text and links aren't files", async () => {

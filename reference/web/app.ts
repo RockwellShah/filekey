@@ -214,28 +214,35 @@ document.querySelector(".skip")!.addEventListener("click", (e) => {
   view.focus();
 });
 $("version").textContent = versions.current;
-window.addEventListener("hashchange", () => location.reload()); // somebody's link was opened in this tab
+// Somebody's link was opened in this tab. It's a page of its own, so this one is loaded again, but not while it has something
+// that would be gone then. Its own address comes back instead, or it would look like that person's page and encrypt for another.
+window.addEventListener("hashchange", ({ oldURL }) => {
+  if (!flow.unsaved) return location.reload();
+  history.replaceState(null, "", oldURL);
+  tell("Finish with this file first, then open the link again.", null, true);
+});
 
 // ---- new versions ----
 // Every reload gets the newest version anyway (see sw.js). This only says so: in a tab that has been open since before it
 // came out, and once to those who have been here before.
 
 const SEEN = "filekey-seen-version";
-let news: HTMLElement[] = [];
+let news: Node[] = [], urgent = false;
 
 function showNotice(): void {
-  const { step } = flow, notice = $("notice");
-  // Not while a download may still need this page: Update would load it again.
-  const now = news.length > 0 && ["start", "saved", "sent"].includes(step.at) && !("keepOpen" in step && step.keepOpen);
+  const notice = $("notice");
+  const now = news.length > 0 && (urgent || flow.idle); // Update loads the page again
   if (now !== notice.hidden) return;
   notice.hidden = !now;
   notice.replaceChildren(...(now ? news : [])); // only once it shows, so that screen readers read it out
 }
 
-function tell(text: string, action: HTMLElement): void {
+/** Says it under the box, with a button if there's something to do: at once, or as soon as the box has nothing else to do. */
+function tell(text: string, action: HTMLElement | null, atOnce = false): void {
   const later = el("button", { class: "notice-x", type: "button", "aria-label": "Close" }, icon("close"));
-  for (const button of [action, later]) button.addEventListener("click", () => { news = []; showNotice(); });
-  news = [el("span", "", text), action, later];
+  for (const button of [action, later]) button?.addEventListener("click", () => { news = []; showNotice(); });
+  news = [el("span", "", text), action, later].filter((part) => part !== null);
+  urgent = atOnce;
   $("notice").hidden = true; // there may be an older one
   showNotice();
 }

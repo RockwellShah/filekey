@@ -34,9 +34,17 @@ self.addEventListener("install", (event) => {
   );
 });
 
+// Tabs that have been open since before 1.14 still ask for /dist/worker.js, also offline. The copy that's about to go has it.
+async function keepOldWorker() {
+  const worker = await caches.match("/dist/worker.js");
+  if (worker) await (await caches.open(CACHE)).put("/dist/worker.js", worker);
+}
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys()
+    keepOldWorker()
+      .catch(() => {})
+      .then(() => caches.keys())
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );

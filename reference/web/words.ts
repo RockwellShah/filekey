@@ -50,6 +50,7 @@ const FOLDER: Button = { does: "folder", label: "Choose Folder" };
 const MORE: Button = { does: "files", label: "Choose More Files" };
 const WORKS: Button = { does: "works", label: "See What Works", main: true };
 const SKIP: Button = { does: "skip", label: "Skip This File" };
+const NEXT: Button = { does: "skip", label: "Next File", main: true };
 const KEEP_OPEN = "Keep this page open until the download is done.";
 const RECOVERY_TOOL = { link: "recovery tool", href: "/recover.html", download: "filekey-offline-recovery.html" };
 
@@ -104,6 +105,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         title: "First time here?",
         text: ["Your passkey encrypts your files.", "No account, no password."],
         buttons: [{ does: "use", label: "I’ve Used FileKey Before" }, { does: "create", label: "Create a Passkey", main: true }],
+        low: goesOn(step.place) ? [SKIP] : [],
       };
 
     case "ask":
@@ -111,6 +113,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         icon: "logo", x: "Cancel", ...forWhat(step.why),
         title: step.make ? "Save your new passkey" : "Use your passkey",
         buttons: step.press ? [{ does: "use", label: "Use My Passkey", icon: "key", main: true }] : [],
+        low: step.press && goesOn(step.place) ? [SKIP] : [],
       };
 
     case "shutout": {
@@ -161,21 +164,27 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
       const missed = how === "instead" ? ["It couldn’t be saved where you chose."] : [];
       const more = step.keepOpen ? [KEEP_OPEN] : [];
       const again: Button = { does: "again", label: "Save Again" };
+      const next = goesOn(step.place), x = next ? "Start Over" : undefined;
       if (made === "forThem") {
         const place = how === "saved" ? "Any way you like." : "It’s in your downloads.";
-        return { icon: "plane", title: "Now send it to them", text: [...missed, place, "Only they can open it.", ...more], buttons: [MORE], low: [again] };
+        return { icon: "plane", x, title: "Now send it to them", text: [...missed, place, "Only they can open it.", ...more], buttons: [next ? NEXT : MORE], low: [again] };
       }
       return {
-        icon: "check",
+        icon: "check", x,
         title: how === "saved" ? "Saved" : "Saved to your downloads",
         text: [...missed, ...(made === "encrypted" ? [`Your original${step.many ? "s are" : " is"} still there, not encrypted.`] : []), ...more],
         name: made === "decrypted" ? { name: step.name } : undefined,
-        buttons: choose, low: [again],
+        buttons: next ? [NEXT] : choose, low: [again],
       };
     }
 
     case "sent":
-      return { icon: "check", title: "Done", text: ["Only they can open it."], buttons: [MORE], low: [{ does: "send", label: "Send Again…" }] };
+      return {
+        icon: "check",
+        title: "Done",
+        text: ["Only they can open it.", ...(step.keepOpen ? [KEEP_OPEN] : [])],
+        buttons: [MORE], low: [{ does: "send", label: "Send Again…" }],
+      };
 
     case "offer": {
       const { after } = step;
@@ -252,9 +261,9 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
     case "trouble": {
       const { why, place } = step;
       const skip = goesOn(place) ? [SKIP] : [];
-      const onward: Button[] = goesOn(place) ? [{ does: "skip", label: "Next File", main: true }] : [FILES];
+      const onward = goesOn(place) ? [NEXT] : [FILES];
       const say = (title: string, text: string[], buttons: Button[], more: Partial<Screen> = {}): Screen => ({
-        icon: "problem", x: step.over ? "Close" : "Start Over", title, text, part: placeOf(place), buttons, ...more,
+        icon: "problem", x: step.over ? "Close" : "Start Over", title, text, part: placeOf(place), buttons, low: skip, ...more,
       });
       /** The same about a file. With several of them, it says which one. */
       const file = step.file ?? (several(place) && "name" in why ? why.name : "");
@@ -280,7 +289,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         case "newPasskeyNoPrf":
           return say("This passkey won’t work", ["It can’t encrypt files.", `You can delete “${step.passkey}” in your passkey settings.`], [WORKS]);
         case "passkeyNoPrf":
-          return say("This passkey won’t work", ["It can’t encrypt files.", "Try another one."], [{ does: "use", label: "Try Another Passkey", main: true }], { low: [{ ...WORKS, main: false }] });
+          return say("This passkey won’t work", ["It can’t encrypt files.", "Try another one."], [{ does: "use", label: "Try Another Passkey", main: true }], { low: [...skip, { ...WORKS, main: false }] });
         case "otherPasskey":
           return say("That’s a different passkey", ["Use the one that encrypts your files here."], [{ does: "use", label: "Try Again", main: true }]);
         case "notCreated":
