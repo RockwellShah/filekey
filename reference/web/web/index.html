@@ -203,8 +203,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 
 @media (max-width:640px){
 	.hd-in{height:64px;padding:0 20px;}
-	.hd .nl,.gh-sep,.gh .gh-star,.gh-n{display:none;}
-	.gh{width:32px;padding:0;justify-content:center;}
+	.hd .nl{display:none;}
 	.menu{top:56px;right:14px;}
 	.mid{padding:14px 14px 0;align-items:stretch;}
 	.box{--rest:580px;min-height:0;border-radius:28px;}
@@ -227,6 +226,10 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 	.foot{min-height:58px;padding:14px 20px 22px;font-size:14px;line-height:20px;}
 }
 @media (max-width:379px){.words24{columns:2;}}
+@media (max-width:349px){ /* no room for the stars, next to the menu */
+	.gh-sep,.gh .gh-star,.gh-n{display:none;}
+	.gh{width:32px;padding:0;justify-content:center;}
+}
 @media (min-width:641px){.phone{display:none;}}
 @media (max-height:760px) and (min-width:641px){
 	.box{min-height:440px;}
