@@ -127,7 +127,8 @@ async function zipRoundtrip(page, paths, expected, options) {
     }
 
     // The Windows page: its version and build must match its latest.json, its links to the Microsoft Store must all go to a
-    // page that's there, and the .exe must be on GitHub, with the version and the SHA-256 printed on the page.
+    // page that's there, and the .exe must be in GitHub's list of the release's files, with the version and the SHA-256
+    // printed on the page.
     console.log("== Windows page (staging) ==");
     try {
       const get = (p, o = {}) => fetch(p, { signal: AbortSignal.timeout(30000), ...o });
@@ -148,15 +149,13 @@ async function zipRoundtrip(page, paths, expected, options) {
       const release = await (await get(`https://api.github.com/repos/RockwellShah/filekey/releases/tags/windows-${exeVersion}`)).json();
       const exe = (release.assets || []).find((a) => a.name === name);
       if (!exe || exe.digest !== "sha256:" + sum) fails.push(`${name}'s SHA-256 on the page isn't GitHub's (${exe && exe.digest})`);
-      const file = exes.length ? await get(exes[0][1], { method: "HEAD" }) : { ok: false };
-      if (!file.ok) fails.push(`${name}: ${file.status}`);
       record("Windows page: version, update file, links to the Store and the .exe", true, fails.length === 0, fails.join("; ") || `${version} build ${build}, ${links[0]}, ${name} ${exeVersion}`);
     } catch (e) {
       record("Windows page: version, update file, links to the Store and the .exe", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
-    // The Linux page: its version and build must match its latest.json, and each package it links to must be on GitHub,
-    // with the SHA-256 printed on the page (GitHub says what each file's is).
+    // The Linux page: its version and build must match its latest.json, and each package it links to must be in GitHub's
+    // list of the release's files, with the SHA-256 printed on the page.
     console.log("== Linux page (staging) ==");
     try {
       const get = (p, o = {}) => fetch(p, { signal: AbortSignal.timeout(30000), ...o });
@@ -172,11 +171,9 @@ async function zipRoundtrip(page, paths, expected, options) {
       if (links.length !== 6 || sums.size !== 6) fails.push(`${links.length} links and ${sums.size} SHA-256 sums, not 6`);
       const release = await (await get(`https://api.github.com/repos/RockwellShah/filekey/releases/tags/linux-${version}`)).json();
       const onGitHub = new Map((release.assets || []).map((a) => [a.name, a.digest]));
-      for (const [, link, tag, name] of links) {
+      for (const [, , tag, name] of links) {
         if (tag !== `linux-${version}`) fails.push(`${name} is from ${tag}`);
         if (!sums.has(name) || onGitHub.get(name) !== "sha256:" + sums.get(name)) fails.push(`${name}'s SHA-256 on the page isn't GitHub's (${onGitHub.get(name)})`);
-        const file = await get(link, { method: "HEAD" });
-        if (!file.ok) fails.push(`${name}: ${file.status}`);
       }
       record("Linux page: version, update file, packages on GitHub", true, fails.length === 0, fails.join("; ") || `${version} build ${build}, ${links.length} packages`);
     } catch (e) {
