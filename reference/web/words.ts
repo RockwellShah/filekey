@@ -290,8 +290,8 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         icon: "problem", x: step.over ? "Close" : "Cancel", title, text: step.keepOpen ? [...text, KEEP_OPEN] : text,
         part: placeOf(place), buttons, low: skip, ...more,
       });
-      /** The same about a file. With several of them, it says which one. */
-      const file = step.file ?? (several(place) && "name" in why ? why.name : "");
+      /** The same about a file, and it says which one. It may just be the wrong one. */
+      const file = step.file ?? ("name" in why ? why.name : "");
       const about = (title: string, text: string[], buttons: Button[], low: Button[] = []) => say(title, text, buttons, { low, name: file ? { name: file } : undefined });
       switch (step.what) {
         case "wrongPasskey":
