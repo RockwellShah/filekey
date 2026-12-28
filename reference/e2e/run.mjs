@@ -218,7 +218,7 @@ async function zipRoundtrip(page, paths, expected, options) {
     for (const [what, pagePath] of [["Mac page video", "/mac/"], ["Homepage video", "/"]]) {
       console.log(`== ${what} (staging) ==`);
       try {
-        const get = (p, o = {}) => fetch(STAGING + p, { signal: AbortSignal.timeout(30000), ...o });
+        const get = (p, o = {}) => fetch(new URL(p, STAGING + pagePath), { signal: AbortSignal.timeout(30000), ...o }); // the videos have an address of their own
         const fails = [];
         const page = await (await get(pagePath)).text();
         const video = (page.match(/<video\b[^>]*>/) || [""])[0];

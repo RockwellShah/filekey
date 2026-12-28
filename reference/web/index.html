@@ -301,8 +301,8 @@ a.dl-opt:hover{background:var(--surface);}
 
 <div class="film wrap rise" style="--i:3">
 	<div class="film-box">
-		<!-- ?v= changes whenever video.mp4 does: browsers and Cloudflare keep the file for 4 h, this page for none -->
-		<video src="/video.mp4?v=1" poster="/mac/video-poster.jpg" preload="none" playsinline controls aria-label="How FileKey works"></video>
+		<!-- The videos are in Cloudflare R2, in the bucket filekey-media, which filekey.app and go.filekey.app share. A new one goes in under a new name, so that a page that still shows the old one keeps it. -->
+		<video src="https://media.filekey.app/video.mp4" poster="/mac/video-poster.jpg" preload="none" playsinline controls aria-label="How FileKey works"></video>
 		<img class="film-still on-windows" src="/windows/right-click.webp" width="2016" height="1134" alt="" loading="lazy">
 		<img class="film-still on-linux" src="/linux/right-click.webp" width="2016" height="1134" alt="" loading="lazy">
 		<button class="film-play" type="button" hidden aria-label="Watch the video, 39 seconds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z"/></svg><span class="lbl">Watch the video</span><span class="len">0:39</span></button>

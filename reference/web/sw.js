@@ -54,12 +54,10 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  // Let cross-origin requests (e.g. the web font) go straight to the network.
+  // Let cross-origin requests (the videos, from media.filekey.app) go straight to the network.
   if (url.origin !== self.location.origin) return;
-  // The Mac download (/mac/FileKey.dmg, about 2 MB) and the Mac page's video (/mac/video.mp4, about 12 MB) are
-  // never worth keeping offline: pass them straight through. The video also needs its Range header, which the
-  // copy made below (new Request(req, {...}) on a no-cors request) would drop, so it would arrive whole every time.
-  if (/\.(dmg|mp4)$/.test(url.pathname)) return;
+  // The Mac download (/mac/FileKey.dmg, about 2 MB) is never worth keeping offline: pass it straight through.
+  if (url.pathname.endsWith(".dmg")) return;
   const fresh = req.mode !== "navigate" && req.cache === "default" ? new Request(req, { cache: "no-cache" }) : req;
   // A page is the same whatever its address has after a "?", so there's one copy of it. With several, an old one could stay
   // behind and meet the new scripts when there's no connection.

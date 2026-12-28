@@ -5,6 +5,8 @@
   "framework": null,
   "redirects": [
     { "source": "/web", "destination": "/web/", "permanent": true },
+    { "source": "/video.mp4", "destination": "https://media.filekey.app/video.mp4", "permanent": true },
+    { "source": "/mac/video.mp4", "destination": "https://media.filekey.app/mac/video.mp4", "permanent": true },
     { "source": "/blog", "destination": "https://filekey.substack.com", "permanent": false },
     { "source": "/blog/(.*)", "destination": "https://filekey.substack.com", "permanent": false },
     { "source": "/feed.xml", "destination": "https://filekey.substack.com/feed", "permanent": false }
@@ -15,7 +17,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; upgrade-insecure-requests"
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src https://media.filekey.app; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; upgrade-insecure-requests"
         },
         { "key": "Strict-Transport-Security", "value": "max-age=63072000; includeSubDomains; preload" },
         { "key": "X-Content-Type-Options", "value": "nosniff" },
