@@ -173,6 +173,15 @@ describe("what it says", () => {
     expect(say("forThem", "handed")).toEqual(["Now send it to them", "It’s in your downloads.", "Only they can open it."]);
   });
 
+  test("when a file was saved or sent, the blue button says that it's done, or goes on to the next one", () => {
+    for (const { step, screen } of screens) {
+      if (step.at !== "saved" && step.at !== "sent") continue;
+      const more = step.at === "saved" && step.place.n < step.place.of;
+      expect(screen.buttons).toEqual([more ? { does: "skip", label: "Next File", main: true } : { does: "close", label: "Done", main: true }]);
+      expect(screen.title).not.toBe("Done");
+    }
+  });
+
   test("which file it is, only when there are several", () => {
     const part = (place?: { n: number; of: number }) => screenOf({ at: "ready", made: "decrypted", name: NAME, place, send: false }, here).part;
     expect(PLACES.map(part)).toEqual([undefined, undefined, "1 of 3", "3 of 3"]);
