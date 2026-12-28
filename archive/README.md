@@ -22,5 +22,6 @@ Only if a security hole in 1.13.2 turns up, or a browser stops running it.
 
 1. In `reference/`, with Bun 1.3.14: `bun install --frozen-lockfile`, make the change, then `bun test && bun run build:web && bun ../archive/build.ts`. If one of the three files above changes, `build.ts` stops and wants its new SHA-256.
 2. In `archive/`, signed in to Cloudflare: `npx wrangler@4.177.0 deploy`. It only replaces the files. The route and the DNS record stay as they are.
+3. `check.mjs` tries it with made-up passkeys, next to filekey.app and the version on staging: the same keys, files that open in every direction, sharing, the recovery code, no connection. Its first lines say what it needs, also for trying a change before step 2.
 
 To take it down, delete the route first, then the DNS record and the Worker.
