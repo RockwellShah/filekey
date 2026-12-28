@@ -12,7 +12,7 @@ FileKey encrypts files with passkeys, on your own device. Use it in your browser
 - ✅ **Accountless** – No logins, no tracking.
 - ✅ **Passkey-Based Encryption** – Uses your existing passkey, password manager, or hardware security key.
 - ✅ **No Cloud** – Files are sealed with AES-256 on your device. Nothing is ever uploaded.
-- ✅ **Secure Sharing** – Encrypt a file to someone's Share Key, or post a "send me a file" link.
+- ✅ **Files From Anyone** – Send someone your link, and they can encrypt files that only you can open.
 - ✅ **Recovery Codes & Backup Keys** – Optional recovery codes and backup keys so you're never locked out.
 - ✅ **Folders & Large Files** – Encrypt whole folders and multi-gigabyte files easily.
 - ✅ **Offline** – Runs 100% offline. Installable as a PWA or desktop app.
@@ -33,7 +33,7 @@ FileKey encrypts files with passkeys, on your own device. Use it in your browser
 
 | | Where | What you get |
 |---|---|---|
-| **Web** | [filekey.app/web](https://filekey.app/web/) | Runs in your browser. Encrypt, decrypt, share, and receive files. Works offline. Can be installed as a PWA. [How it works and supported systems](docs/web.md) |
+| **Web** | [filekey.app/web](https://filekey.app/web/) | Runs in your browser. Encrypt and decrypt files, and get encrypted files from anyone with a link. Works offline. Can be installed as a PWA. [How it works and supported systems](docs/web.md) |
 | **Mac** | [filekey.app/mac](https://filekey.app/mac/) | Encrypt and decrypt from Finder's right-click menu. macOS 15 or later. |
 | **Windows (beta)** | [filekey.app/windows](https://filekey.app/windows/) | Encrypt and decrypt from File Explorer's right-click menu. Windows 11. |
 | **Linux (beta)** | [filekey.app/linux](https://filekey.app/linux/) | Encrypt and decrypt from your file manager's right-click menu. Ubuntu 22.04 or later, Fedora and more. |
@@ -44,9 +44,9 @@ FileKey encrypts files with passkeys, on your own device. Use it in your browser
 
 FileKey derives your encryption identity from a passkey. When you create your FileKey, a passkey is registered against the app's domain (`filekey.app`) as the relying party. Authenticating runs the passkey's PRF extension over a fixed input, producing a deterministic secret that never leaves your device. That secret is run through HKDF-SHA-256 to derive a master key, and from it your long-term identity key pair, so the same passkey always reproduces the same keys, and nothing has to be stored beyond the passkey itself.
 
-Files you lock for yourself use symmetric encryption only: each file gets a random 32-byte salt, and its keys are derived from your master key with HKDF-SHA-256, so every file has its own keys and no public key is involved.
+Files you encrypt for yourself use symmetric encryption only: each file gets a random 32-byte salt, and its keys are derived from your master key with HKDF-SHA-256, so every file has its own keys and no public key is involved.
 
-Shared files are encrypted to the recipient's public key with HPKE (Hybrid Public Key Encryption, [RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html)) in Auth mode, using the DHKEM-P256 + HKDF-SHA-256 suite, which derives fresh per-file keys. Either way, the file body is sealed with AES-256-GCM in a streaming, chunked construction so files of any size encrypt and decrypt without being held entirely in memory. Every operation runs entirely on your device through audited crypto libraries.
+Files that someone encrypts for you, through your link, are encrypted to your public key with HPKE (Hybrid Public Key Encryption, [RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html)) in Auth mode, using the DHKEM-P256 + HKDF-SHA-256 suite, which derives fresh per-file keys. Either way, the file body is sealed with AES-256-GCM in a streaming, chunked construction so files of any size encrypt and decrypt without being held entirely in memory. Every operation runs entirely on your device through audited crypto libraries.
 
 > 🛡️ Your passkey is the only credential. There's nothing else to store, and nothing ever leaves your device.
 
