@@ -22,18 +22,14 @@ export function collectFromInput(files: FileList): BundleItem[] {
 
 /** Collect items from a drop, recursing into folders via the (desktop) entry API. */
 export async function collectFromDrop(dt: DataTransfer): Promise<BundleItem[]> {
-  const roots: FileSystemEntry[] = [];
-  for (const item of Array.from(dt.items)) {
-    if (item.kind !== "file") continue;
-    const entry = item.webkitGetAsEntry?.();
-    if (entry) roots.push(entry);
-  }
-  if (!roots.length) {
-    // No entry API available — fall back to the flat file list (loose files only).
-    return Array.from(dt.files).map((file) => ({ path: file.name, file, fromFolder: false }));
-  }
+  // The browser empties the list as soon as this waits for anything, so everything is taken out of it first. What has no
+  // entry (something dragged out of another app, say, or a browser without that API) is a loose file.
+  const dropped = Array.from(dt.items).filter((item) => item.kind === "file").map((item) => item.webkitGetAsEntry?.() ?? item.getAsFile());
   const out: BundleItem[] = [];
-  for (const e of roots) await walk(e, "", out);
+  for (const one of dropped) {
+    if (one instanceof File) out.push({ path: one.name, file: one, fromFolder: false });
+    else if (one) await walk(one, "", out);
+  }
   return out;
 }
 
@@ -74,12 +70,10 @@ export function bundleName(items: BundleItem[]): string {
   return "filekey-bundle";
 }
 
-// Dedupe a path against already-used names: "a.txt" -> "a (2).txt".
+// Dedupe a path against already-used names: "a.txt" -> "a (2).txt", and an empty folder "a/" -> "a (2)/".
 function dedupePath(p: string, seen: Set<string>): string {
   if (!seen.has(p)) return p;
-  const dot = p.lastIndexOf(".");
-  const stem = dot > 0 ? p.slice(0, dot) : p;
-  const ext = dot > 0 ? p.slice(dot) : "";
+  const [, stem = p, ext = ""] = /^(.*[^/])(\.[^./]*|\/)$/s.exec(p) ?? [];
   let n = 2;
   while (seen.has(`${stem} (${n})${ext}`)) n++;
   return `${stem} (${n})${ext}`;
@@ -324,7 +318,10 @@ export async function zipBundleToBlob(
     const total = it.file.size; // 0 for an empty file or a preserved empty directory
     for (let off = 0; off < total; off += ZIP_READ_CHUNK) {
       if (isCancelled?.()) return new Blob([]);
-      const chunk = new Uint8Array(await it.file.slice(off, Math.min(off + ZIP_READ_CHUNK, total)).arrayBuffer());
+      const chunk = new Uint8Array(await it.file.slice(off, Math.min(off + ZIP_READ_CHUNK, total)).arrayBuffer().catch((e) => {
+        // It says which one, since a folder may have hundreds.
+        throw Object.assign(new Error((e as Error).message), { name: (e as Error).name, file: it.path });
+      }));
       crc = crc32(chunk, crc);
       size += chunk.length;
       parts.push(new Blob([chunk as unknown as BlobPart]));

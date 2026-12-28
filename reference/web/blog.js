@@ -7,7 +7,8 @@
 // The button is a two-way toggle: it always flips to the opposite of what is on screen, so every tap
 // makes a visible change. (The earlier auto -> light -> dark cycle had two states that looked the
 // same on most machines, which read as a broken switch.)
-// It also wires the Mac page's video (.film-box): see wireFilm below.
+// It also wires the Mac page's video (.film-box) and the Windows page's download menu (.dl-pick): see wireFilm
+// and wireMenus below.
 (function () {
   var el = document.documentElement;
   var KEY = "filekey-theme", LEGACY = "fk-theme"; // LEGACY: the blog's old key, read once as a fallback
@@ -89,7 +90,33 @@
     })(boxes[i]);
   }
 
-  function init() { wire(); wireFilm(); }
+  // The Windows page's download menu. It's a native details element, so with no script it still opens. Here a click
+  // anywhere else, a choice from it or Escape closes it, as home.js does for the homepage's. A download starts
+  // without leaving the page, so a choice can also open the question that says what comes next (data-then="#its-id").
+  function wireMenus() {
+    function close(but) {
+      var open = document.querySelectorAll(".dl-pick[open]");
+      for (var i = 0; i < open.length; i++) if (open[i] !== but) open[i].open = false;
+    }
+    document.addEventListener("click", function (e) {
+      var t = e.target;
+      if (!t.closest) return;
+      var choice = t.closest(".dl-opt");
+      close(choice ? null : t.closest(".dl-pick"));
+      var then = choice && choice.getAttribute("data-then");
+      var answer = then && document.querySelector(then), question = answer && answer.closest("details");
+      if (!question) return;
+      question.open = true;
+      question.querySelector("summary").focus({ preventScroll: true });
+      answer.scrollIntoView();
+    });
+    document.addEventListener("keydown", function (e) {
+      var open = e.key === "Escape" && document.querySelector(".dl-pick[open]");
+      if (open) { open.open = false; open.querySelector("summary").focus(); }
+    });
+  }
+
+  function init() { wire(); wireFilm(); wireMenus(); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
 })();

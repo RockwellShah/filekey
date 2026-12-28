@@ -1,560 +1,304 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>FileKey: encrypt and share files with passkeys</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FileKey on the web: Encrypt files with Passkeys</title>
+<meta name="description" content="Encrypt any file or folder with your passkey, right in your browser. No account, no password. Free and open source.">
+<link rel="canonical" href="https://filekey.app/web/">
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
-<link rel="manifest" href="/manifest.json">
-<meta name="theme-color" content="#ffffff">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.json">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="FileKey">
-<meta name="description" content="Encrypt and share files using passkeys. No accounts, no tracking, and nothing leaves your device. Free and open source.">
-<link rel="canonical" href="https://filekey.app/web/">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c0c0e" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="FileKey">
 <meta property="og:url" content="https://filekey.app/web/">
-<meta property="og:title" content="FileKey: encrypt and share files with passkeys">
-<meta property="og:description" content="Encrypt and share files using passkeys. No accounts, no tracking, and nothing leaves your device. Free and open source.">
+<meta property="og:title" content="FileKey on the web: Encrypt files with Passkeys">
+<meta property="og:description" content="Encrypt any file or folder with your passkey, right in your browser. No account, no password. Free and open source.">
 <meta property="og:image" content="https://filekey.app/og.png">
 <meta property="og:image:width" content="2000">
 <meta property="og:image:height" content="1050">
-<meta property="og:image:alt" content="FileKey: encrypt and share files with passkeys">
+<meta property="og:image:alt" content="FileKey: Encrypt files with Passkeys">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="FileKey: encrypt and share files with passkeys">
-<meta name="twitter:description" content="Encrypt and share files using passkeys. No accounts, no tracking, and nothing leaves your device. Free and open source.">
+<meta name="twitter:title" content="FileKey on the web: Encrypt files with Passkeys">
+<meta name="twitter:description" content="Encrypt any file or folder with your passkey, right in your browser. No account, no password. Free and open source.">
 <meta name="twitter:image" content="https://filekey.app/og.png">
+<link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<!-- The site's light and dark switch (#themeBtn), which every page shares. It's here, and not in the app's own script,
+     so that a saved choice is there before the page is first drawn. The CSP allows no inline scripts. -->
+<script src="/blog.js"></script>
 <style>
 /* ===========================================================================
-   FileKey — visual layer reproduced verbatim from filekey v1 (source.txt).
-   Layout, chat, hamburger menu, drop zone, icons, colors, spacing are v1 as-is
-   (except the hamburger icon — v1's staggered 3 lines now whirl a half-turn into an X).
-   Inter is self-hosted (web/fonts/inter.woff2) so the PWA runs fully offline.
-   =========================================================================== */
-
-@font-face{
-	font-family:'Inter';
-	font-style:normal;
-	font-weight:100 900;
-	font-display:swap;
-	src:url('/fonts/inter.woff2') format('woff2');
-}
-
-html{background-color:#fff;color:#000;height:100vh;box-sizing: border-box;font-family:'Inter', system-ui;}
-body{margin:0;}
-*, *:before, *:after {box-sizing: inherit;}
-
-#drag_window{width:100%;height:100vh;position:fixed;top:0;left:0;display:none;z-index: 110000001;}
-#file_drag_zone{position:fixed;background-color:#c0f0ff33;width:80%;height:88vh;margin:8vh 10% 4vh;display:none;}
-
-
-#main_window{display:flex;margin:0;flex-direction:row;}
-
-
-#main_container{width:100%;display:flex;background-color:#fff;height:100vh;flex-grow:1;padding:15vh 25% 0;flex-direction: column;}
-#main_inner{display:flex;flex-direction: column;flex-direction: column;flex-grow:1;padding-bottom:22vh;}
-
-
-.std_msg{border-radius:10px;margin:0;color:#000;width:100%;}
-.std_status{margin:0;color:#00000080;font-variant-numeric:tabular-nums;}
-.std_uploaded, .std_download{border:1px solid #0000001a;padding:16px;border-radius:10px;margin:10px 0;color:#000;display: flex;flex-direction: row;overflow:hidden;}
-
-
-.std_outer, .std_dl_outer, .std_upload_outer, .std_status_outer{display:flex;width:50%;margin-left: 50px;}
-.std_upload_outer{justify-content:flex-end;align-self:flex-end}
-.std_uploaded{background-color: #f4f4f4;border:none;max-width:100%;}
-
-.std_outer{margin-top:22px;margin-bottom:22px;line-height:145%}
-.std_inner_flex{display:flex;align-items: center;max-width:100%;}
-.std_msg_inner, .std_status_inner{position:relative;display:flex;width:100%}
-
-.std_status_outer{margin-top:20px;}
-
-.pub_key_textarea{width:100%;resize:none;outline:none;border: 1px solid #0000001a;border-radius: 10px;margin:10px 0;padding:16px;overflow:hidden;line-height:1.5;font-size:16px;color:#0d0d0d;font-family: 'Inter';word-break:break-all;}
-.pub_key_textarea:focus{outline:none;}
-.pub_key_actions{display:flex;justify-content:flex-end;align-items:center;gap:20px;margin-bottom:15px;}
-.msg_actions{display:flex;align-items:center;gap:24px;margin-top:10px;} /* choice row inside a chat-message bubble (duplicate-filekey heads-up, share) */
-.update_notes{margin:8px 0 0 0;padding-left:18px;} /* changelog bullets in the "new version available" notice */
-.update_notes li{margin:3px 0;line-height:1.45;}
-.confirm_pub_key, .edit_pub_key, .copy_button{cursor:pointer;color: #1377F9;font-weight: 500;display:flex;align-items:center;line-height:1;}
-.cancel_pub_key{cursor:pointer;color:#00000080;font-weight:500;line-height:1;display:flex;align-items:center;}
-.edit_pub_key{display:none;}
-
-.pub_key_textarea_cont{width:50%;}
-
-.flex_item{}
-
-.set_right{align-self: flex-end;}
-
-#chiz_container, #logo_container{height:10vh;display:flex;align-items:center;justify-content:center;position:fixed;width:25%;flex-direction: column;}
-#logo_container{}
-#chiz_container{right:0;}
-
-/* Wide screens: frame the header to the content column — align the logo with the drop zone's left edge and the menu with its right edge, instead of letting them drift to the viewport edges. */
-@media screen and (min-width:1081px){
-	#logo_container{left:25%;width:auto;z-index:1006;}
-	#chiz_container{right:25%;width:auto;z-index:1006;}
-	/* Opaque band across the top (same idea as the mobile header's white bar) so scrolled content passes cleanly under the header, never over the logo or menu. */
-	body::before{content:"";position:fixed;top:0;left:0;width:100%;height:10vh;background:#fff;z-index:1005;pointer-events:none;}
-}
-
-
-#chiz_hidden_click_container{display:none;position:fixed;top:0;height:100vh;z-index:1000;}
-#chiz_hidden_click_container{width:100vw;right:0;}
-
-#logo_bar{display:flex;align-items:center;cursor:pointer;}
-#logo_txt{color:#000;font-size:26px;font-family:'Inter', system-ui;margin-left:8px;}
-
-#outer_drop_container{position:fixed;bottom:0;left:0;width:100%;background-color:#fff;display:flex;justify-content:center;}
-#drop_container{
-	background-color:#eaf2fe;
-	display: none;
-	flex-direction: row;
-	align-items: center;
-	gap: 16px;
-	position:relative;
-	width:50%;
-	padding:16px 20px;
-	border-radius:14px;
-	margin:1.5vh 0 5vh;
-	color:#000;
-}
-
-.dc_txt_container{display: flex;flex-direction: column;justify-content: center;flex-grow:1;}
-.dc_txt_container .file_title{font-weight:600;}
-.dc_buttons{display:flex;align-items:center;gap:10px;flex-shrink:0;}
-.dc_btn{font-family:'Inter';font-size:15px;font-weight:600;line-height:1;padding:11px 18px;border-radius:10px;cursor:pointer;border:1px solid transparent;white-space:nowrap;transition:background .18s ease,transform .18s cubic-bezier(.4,0,.2,1),box-shadow .18s ease;}
-.dc_btn_primary{background:#1377F9;color:#fff;}
-.dc_btn_primary:hover{background:#0e63d6;}
-.dc_btn_ghost{background:#fff;color:#0d0d0d;border-color:#0000001f;font-weight:500;}
-.dc_btn_ghost:hover{background:#f4f4f4;}
-/* First-run auth buttons: real buttons in the chat flow (Unlock / Create), reusing the .dc_btn
-   vocabulary. The intro's two choices live in a button row, not two inline links (DESIGN.md). On hover
-   the button lifts and its icon animates: the fingerprint scales, the plus quarter-spins. */
-.auth_row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;}
-.auth_btn{display:inline-flex;align-items:center;gap:7px;font-size:14px;padding:8px 14px;}
-.auth_btn svg{width:15px;height:15px;flex:none;transition:transform .2s cubic-bezier(.4,0,.2,1);}
-.auth_btn .plus_icon{fill:#1377F9;}
-.auth_btn.dc_btn_primary:hover{transform:translateY(-1px);box-shadow:0 4px 14px #1377f940;}
-.auth_btn.dc_btn_primary:hover .fp_icon{transform:scale(1.12);}
-.auth_btn.dc_btn_ghost:hover{transform:translateY(-1px);box-shadow:0 4px 12px #00000012;}
-.auth_btn.dc_btn_ghost:hover .plus_icon{transform:rotate(90deg);}
-@media (prefers-reduced-motion:reduce){.dc_btn,.auth_btn svg{transition:none;}.auth_btn.dc_btn_primary:hover,.auth_btn.dc_btn_ghost:hover,.auth_btn.dc_btn_primary:hover .fp_icon,.auth_btn.dc_btn_ghost:hover .plus_icon{transform:none;}}
-
-
-#file_input{display:none;}
-
-.icon_container{display: flex;align-items: center;width: 50px;height:50px;background-color:#fff;padding:10px;border-radius:10px;font-size:12px;margin-right:10px;justify-content: center;}
-.some_background{background-color:#f2f0ed;}
-.dc_icon_container{display:flex;align-items:center;flex-shrink:0;}
-
-
-.icon_container, .action_icon_container{flex-shrink:0}
-
-.action_icon_container{margin-left:15px;cursor:pointer;}
-.special_action{transform: rotate(270deg);display:none;}
-
-
-
-.std_file_container{flex-direction: column;display: flex;justify-content: center;white-space: normal;padding:0 8px;overflow:hidden;min-width:0;}
-.file_title{display:block;font-weight:600;word-wrap:break-word;line-height:1;}
-.file_title.fname{display:flex;min-width:0;}
-.fname_head{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0.2em 0;margin:-0.2em 0;} /* at line-height 1 the clip cut the tails off p, j and g; the padding gives them room, the margin takes it back so nothing moves */
-.fname_tail{white-space:nowrap;flex-shrink:0;}
-.file_sub_title{display:block;}
-.file_status{display:block;opacity:0.5;margin:4px 0 8px 0;}
-
-.download_icon_container{display:flex;align-items:center;gap:18px;line-height:1;}
-
-.dl_action{display:inline-flex;align-items:center;color:#1377F9;cursor:pointer;font-weight:500}
-.slight_vert_padding{padding:1px 0;}
-
-
-.bolded_text{font-weight:700;}
-
-
-.std_dp, .failed_dp, .warning_dp{position:absolute;left:-48px;top:-5px;border-radius:20px;padding:7px 8.5px; border-radius:70px;line-height:0;}
-.std_dp{border:1px #1377F921 solid;}
-.failed_dp{border:1px #F9131321 solid;}
-.warning_dp{border:1px #e99a3221 solid;}
-
-.filekey_icon, .failed_filekey_icon, .warning_filekey_icon{height:16px;width:13px;}
-.filekey_icon{fill:#1377F9}
-.failed_filekey_icon{fill:#F91313;}
-.warning_filekey_icon{fill:#e99a32;}
-
-.filekey_logo_icon{fill:#1377F9;width:22px;height:27px}
-.file_icon{fill:#1377F9;width:25px;height:30px}
-.plus_icon{width:28px;height:27px;fill:#1377F9;}
-.import_icon{width:28px;height:28px;fill:none;stroke:#c8c8ce;stroke-width:1.8;}
-.dl_icon{width:19px;height:19px;fill:currentColor;margin-right:4px;}
-.confirm_icon, .edit_icon, .copy_icon{width:18px;height:19px;fill:currentColor;margin-right:4px;}
-.confirm_icon{padding:2px;}
-.copy_icon{padding:1px;}
-.edit_icon{padding:0;}
-.save_icon{width:18px;height:19px;fill:currentColor;margin-right:4px;padding:2px;}
-.qr_icon{width:18px;height:18px;fill:currentColor;margin-right:4px;}
-.cancel_icon{width:18px;height:18px;margin-right:4px;}
-
-
-#chiz_icon_container{cursor:pointer;opacity:0.6;z-index:10001;margin:15px 0;position:relative;width:28px;height:18px;color:#000;transition:transform .5s cubic-bezier(.45,0,.25,1);transform-origin:18px 7px;}
-#chiz_icon_container:hover{opacity:1;}
-/* FileKey menu icon: v1's staggered 3-line mark; on open it whirls a half-turn as the lines fold into an X.
-   Bars are flush-right (mirroring the flush-left logo) and tapering; the X forms at the optical center (18px,7px). */
-.chiz_bar{position:absolute;right:0;height:2px;border-radius:2px;background:currentColor;transition:all .5s cubic-bezier(.45,0,.25,1);transform-origin:center;}
-.chiz_bar_top{width:20px;top:0;}
-.chiz_bar_mid{width:14px;top:6px;}
-.chiz_bar_bot{width:9px;top:12px;}
-#chiz_icon_container.is-open{transform:rotate(180deg);}
-#chiz_icon_container.is-open .chiz_bar_top{top:6px;transform:rotate(45deg);}
-#chiz_icon_container.is-open .chiz_bar_mid{opacity:0;width:0;}
-#chiz_icon_container.is-open .chiz_bar_bot{top:6px;width:20px;transform:rotate(-45deg);}
-@media (prefers-reduced-motion: reduce){#chiz_icon_container,.chiz_bar,.slider_knob{transition:none;}}
-
-/* Your FileKey control: a sliders icon + dropdown to the left of the hamburger; appears only after auth */
-#acct_control{display:none;position:absolute;right:calc(100% + 18px);top:0;height:10vh;flex-direction:column;align-items:flex-end;justify-content:center;}
-body.fk-authed #acct_control{display:flex;}
-#acct_icon_container{cursor:pointer;opacity:0.6;z-index:10001;color:#000;line-height:0;margin:15px 0;position:relative;top:-2px;}
-#acct_icon_container:hover{opacity:1;}
-#acct_icon_container svg{width:22px;height:22px;display:block;}
-/* hollow knobs: bg-filled ring over a continuous rail; they slide (swap) when the menu opens.
-   Driven by transform, NOT the cy geometry attribute: WebKit/Safari animates transform on SVG but
-   ignores CSS transitions on cy/cx/r, so cy-based motion silently no-ops there (the hamburger works
-   because its bars are HTML divs). knob1 sits at cy=9, knob2 at cy=15; on open they swap (±6 units). */
-.slider_knob{fill:#fff;transition:transform .35s cubic-bezier(.4,0,.2,1);}
-#acct_icon_container.is-open .knob1{transform:translateY(6px);}
-#acct_icon_container.is-open .knob2{transform:translateY(-6px);}
-#acct_menu_container{position:relative;display:none;z-index:1010;}
-#acct_menu_inner{display:flex;flex-direction:column;border-radius:10px;border:#0000001A 1px solid;background-color:#fff;padding:14px 0 6px;position:absolute;right:-12px;white-space:nowrap;min-width:220px;box-shadow:2px 10px 10px #00000011;}
-/* "signed in as" identity header: identicon + 8-char fingerprint of the public key */
-#acct_identity{display:flex;align-items:center;gap:10px;padding:2px 18px 13px;margin-bottom:6px;border-bottom:1px solid #0000000d;}
-#acct_identity .id_icon{width:30px;height:30px;border-radius:8px;overflow:hidden;flex-shrink:0;line-height:0;}
-#acct_identity .id_name{font-size:14px;font-weight:600;color:#0d0d0d;line-height:1.35;}
-#acct_identity .id_fp{font-size:12px;color:#00000073;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.03em;}
-
-#chiz_menu_container{position:relative;display:none;z-index:1010;}
-
-#chiz_menu_inner{border-radius:10px;border:#0000001A 1px solid;background-color:#fff;padding:16px 0 6px 0px;position:absolute;right:-12px;white-space:nowrap;min-width:210px;box-shadow:2px 10px 10px #00000011}
-#chiz_list{display:flex;flex-direction:column;}
-.chiz_heading{color:#1377f9;font-family:system-ui;font-size:11px;padding:11px 16px;font-weight:600;margin:0;}
-.top_menu_heading{padding-top:0;}
-/* each menu's first section hugs the card top */
-#chiz_list > .chiz_heading:first-of-type{padding-top:0;}
-.chiz_item{color:#374151;font-size:15px;font-weight:420;line-height:1.25;margin:0;padding:10px 24px;cursor:pointer;text-decoration:none;}
-.chiz_item:hover{color:#000000;background-color:#77777722;}
-.theme_row{display:flex;align-items:center;padding:2px 11px 6px;}
-.theme_opt{cursor:pointer;color:#374151;font-size:15px;font-weight:420;line-height:1;padding:8px 13px;border-radius:8px;}
-.theme_opt:hover{color:#000;}
-.theme_opt.active{color:#1377F9;}
-.theme_sep{color:#00000040;user-select:none;}
-.theme_opt:focus-visible{outline:2px solid #1377F9;outline-offset:2px;}
-.plain_menu_link{text-decoration:none;color:#374151;display:flex;}
-.plain_menu_label{flex-grow:1;}
-.outbound_link{width:14px;height:14px;fill:none;stroke:#00000070;stroke-width:1;}
-.ext_icon{width:.8em;height:.8em;fill:none;stroke:currentColor;stroke-width:1.8;vertical-align:-.09em;margin-left:3px;stroke-linecap:round;stroke-linejoin:round;}
-
-/* All in-app clickables are plain blue text — no underline (blue = tappable). External links keep the ↗ icon. */
-.msg_clickable, .msg_link{color:#1377F9;cursor:pointer;font-weight: 450;}
-.borderless{border:none;}
-
-.msg_menu_heading{margin:0;font-size:17px;font-weight:600}
-.msg_number_heading{margin:15px 0 0 0;font-size:16px;font-weight:600}
-
-.no_class_yet{font-size:15px;margin-bottom:10px}
-
-.msg_no_margin_cont{margin:0;}
-.msg_line_break{}
-.msg_bp_msg{margin-left:40px}
-.msg_bullet_point{position:absolute;left:15px;font-size:20px;}
-
-.msg_link{text-decoration:none;}
-/* Unified hover "light up" for EVERY inline text/link action: blue ones brighten, gray ones deepen toward
-   ink. Color shift only (no background) so it works on links woven into a sentence and on icon+label
-   actions alike. Icons follow via currentColor (.copy_icon/.confirm_icon/.edit_icon, .dl_action svg) or
-   stroke:currentColor (.ext_icon). delete_act / contacts_clear_link keep their red hover (more specific). */
-.msg_clickable, .msg_link, .dl_action, .copy_button, .confirm_pub_key, .edit_pub_key, .cancel_pub_key, .nickname_btn, .nickname_skip, .contacts_add, .contact_act, #copy_pub{transition:color .12s ease;}
-.dl_action svg{fill:currentColor;}
-.msg_clickable:hover, .msg_link:hover, .dl_action:hover, .copy_button:hover, .confirm_pub_key:hover, .edit_pub_key:hover, .nickname_btn:hover, .contacts_add:hover, .contact_act:hover, #copy_pub:hover{color:#4d9bff;}
-.cancel_pub_key:hover, .nickname_skip:hover{color:#0d0d0d;}
-.msg_spacer{height:20px;}
-
-
-#drop_container, .chiz_item{cursor:pointer;}
-
-#chiz_icon_container, #logo_container, .chiz_item{user-select: none;-webkit-user-select: none;-moz-user-select: none;-ms-user-select: none;}
-.no_select{user-select: none;-webkit-user-select: none;-moz-user-select: none;-ms-user-select: none;}
-
-
-
-.word_broken{word-break:break-all;}
-.nobreak{white-space:nowrap;}
-
-
-#copy_pub{cursor:pointer;color:#1377F9}
-
-
-#version_container{display:flex;justify-content:center;padding:8px 0 2px 0;}
-#version_number_ele{font-size:11px;cursor:pointer;color:#9ca3af;font-weight:250;}
-
-
-/* ---- contacts (local address book): picker chips, nickname row, manager ---- */
-.contacts_picker{display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:50%;margin:4px 0 0;}
-.contacts_picker_label,.contacts_picker_empty{font-size:13px;color:#00000080;width:100%;margin:0;line-height:1.4;}
-.contact_chip{display:inline-flex;align-items:center;gap:7px;max-width:100%;background:#f4f4f4;border:1px solid #0000001a;border-radius:999px;padding:5px 13px 5px 5px;cursor:pointer;font-size:14px;color:#0d0d0d;line-height:1;}
-.contact_chip:hover{background:#1377f91a;border-color:#1377f955;}
-.contact_chip_label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.contact_avatar{flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;background:#1377f91a;color:#1377F9;font-size:12px;font-weight:600;line-height:1;}
-
-.nickname_row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:flex-end;width:50%;margin:10px 0 15px;}
-.nickname_input{flex:1 1 180px;min-width:0;border:1px solid #0000001a;border-radius:10px;padding:12px 14px;font-size:16px;font-family:'Inter';color:#0d0d0d;background:#fff;outline:none;}
-.nickname_input:focus{border-color:#1377f955;}
-.nickname_btn{cursor:pointer;color:#1377F9;font-weight:500;line-height:1;}
-.nickname_skip{cursor:pointer;color:#00000080;font-weight:500;line-height:1;}
-
-.contacts_manager{margin-top:6px;}
-.contacts_empty{font-size:14px;color:#00000080;margin:12px 0 0;line-height:1.5;}
-.contacts_list{display:flex;flex-direction:column;border:1px solid #0000001a;border-radius:10px;overflow:hidden;margin-top:12px;}
-.contact_row{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid #0000001a;}
-.contact_row:last-child{border-bottom:none;}
-.contact_main{display:flex;flex-direction:column;gap:3px;flex-grow:1;min-width:0;}
-.contact_main .nickname_input{flex:none;width:100%;}
-.contact_name{font-weight:600;font-size:15px;color:#0d0d0d;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.contact_key{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:#00000080;word-break:break-all;line-height:1.4;}
-.contact_acts{display:flex;gap:14px;flex-shrink:0;align-items:center;}
-.contact_act{cursor:pointer;color:#1377F9;font-weight:500;font-size:14px;line-height:1;}
-.contact_act.delete_act{color:#00000080;}
-.contact_act.delete_act:hover{color:#F91313;}
-.contacts_footer{display:flex;align-items:center;gap:18px;margin-top:14px;}
-.contacts_add{cursor:pointer;color:#1377F9;font-weight:500;font-size:14px;line-height:1;display:inline-flex;align-items:center;gap:5px;}
-.contacts_clear_link{cursor:pointer;color:#00000080;font-weight:500;font-size:14px;line-height:1;display:inline-flex;align-items:center;gap:5px;}
-.ca_icon{width:15px;height:15px;flex:none;}
-.contacts_clear_link:hover{color:#F91313;}
-.add_contact_form{display:flex;flex-direction:column;gap:10px;margin-top:12px;}
-.add_contact_form .pub_key_textarea{margin:0;}
-.add_contact_form .nickname_input{width:100%;flex:none;}
-.add_contact_form .pub_key_actions{margin-bottom:0;}
-
-
-@media screen and (max-width:1080px){
-	#main_window{flex-direction:column;}
-
-
-	#main_container{padding:15vh 5vw;width:100%;}
-	#logo_container{width: auto;padding-left:5vw;}
-
-
-
-	#drop_container{width:80%;margin-top:.5vh}
-
-	.std_outer, .std_dl_outer, .std_status_outer, .std_upload_outer{width:calc(100% - 70px)}
-
-
-
-	#logo_container{align-items:baseline;width:100vw;background-color:#fff;z-index:1100}
-	#chiz_container{z-index:1101;width:auto;right:5vw;}
-
-
-
-	.pub_key_textarea_cont, .contacts_picker, .nickname_row{width:85%}
-
-}
-
-/* phone: compact — hide the decorative icon, center the title, full-width buttons below */
-@media (max-width: 720px){
-	#drop_container{flex-wrap:wrap;gap:10px;padding:16px;width:90%;}
-	#drop_container .dc_icon_container{display:none;}
-	.dc_txt_container{flex-basis:100%;text-align:center;}
-	.dc_txt_container .file_title{white-space:nowrap;font-size:clamp(11px,3.6vw,15px);}
-	.dc_buttons{flex-basis:100%;gap:10px;}
-	#drop_container .dc_btn{flex:1;}
-}
-
-
-.topbar_ns_container{position:fixed;width:100%;left:0;z-index:2139002000}
-.std_notification_bar{position:relative;display:flex;align-items: center;padding:20px 40px}
-.std_notification_msg{font-size:20px;font-weight:500;flex-grow:1;line-height:20px;}
-.std_notfication_close{right:10px;cursor:pointer;}
-.std_close_container{}
-.std_close_icon{right:10px;cursor:pointer;z-index:2100000004;fill:#fff;width:15px;height:15px;margin-left:10px;}
-
-.std_icon_container{margin-right:10px;font-size:0}
-.std_icon{fill:#fff;width:24px;height:24px;}
-
-
-@media(orientation: portrait) and (max-width: 800px) {
-	.std_notification_msg{font-size:16px;}
-	.std_notification_bar{flex-direction: row;align-items:center;padding:20px 15px}
-	.std_notfication_close{position:unset;margin:0 0 0 auto;padding:0 5px}
-}
-/* ===========================================================================
-   Dark mode — opt-in via the menu toggle (default light). COLOR ONLY: this
-   block re-colors existing elements for dark; it changes no layout, size, or
-   spacing. The light rules above are untouched. A small var set (also used by
-   inline styles set in app.ts) flips per theme; the rest are scoped overrides.
+   FileKey's web app (filekey.app/web/): one box, which turns into each next step.
+   This file has what's around the box, and all the looks. What the box says is in words.ts, which step comes next in
+   flow.ts, and view.ts puts the one into the other.
+   The header is the homepage's (web/index.html), with the menu where the homepage has its blue button.
    =========================================================================== */
 :root{
-	--fk-fill:#f4f4f4; --fk-surface:#fff; --fk-ink-soft:#0d0d0d;
-	--fk-muted-2:#00000099; --fk-faint:#0000003a; --fk-link:#1377F9; --fk-error:#F91313;
+	color-scheme:light;
+	--page:#ffffff; --tint:#f1f7ff; --panel:#ffffff; --hover:#f4f4f4; --line:#e3e3e5; --edge:#0000001a; --dash:#8abbfc;
+	--ink:#0d0d0d; --text:#000000a8; --muted:#5f6166; --soft:#0000008a;
+	--accent:#1377f9; --link:#0e63d6; --fill:#0e63d6; --press:#0b55ba; --bad:#c42b1c; --track:#d3e3fa;
+	--float:0 0 0 1px var(--line),0 20px 50px #10264c2e;
 }
-html[data-theme="dark"]{
-	--fk-fill:#1f1f23; --fk-surface:#161618; --fk-ink-soft:#f2f2f5;
-	--fk-muted-2:#ffffff80; --fk-faint:#ffffff3a; --fk-link:#4d9bff; --fk-error:#ff5a52;
-	background:#0c0c0e; color:#f2f2f5;
+@media (prefers-color-scheme: dark){
+	:root:not([data-theme]){
+		color-scheme:dark;
+		--page:#0c0c0e; --tint:#131d2d; --panel:#1b1b1f; --hover:#26262b; --line:#303035; --edge:#ffffff1f; --dash:#35639f;
+		--ink:#f2f2f5; --text:#ffffffa6; --muted:#a6a6ae; --soft:#ffffff73;
+		--accent:#4d9bff; --link:#79b3ff; --press:#2071e0; --bad:#ff99a4; --track:#2b3648;
+		--float:0 0 0 1px var(--line),0 20px 50px #00000080;
+	}
 }
-html[data-theme="dark"] #main_container,
-html[data-theme="dark"] #outer_drop_container,
-html[data-theme="dark"] #logo_container,
-html[data-theme="dark"] body::before{background:#0c0c0e;}
-html[data-theme="dark"] #logo_txt,
-html[data-theme="dark"] .std_msg,
-html[data-theme="dark"] .file_title,
-html[data-theme="dark"] .contact_name{color:#f2f2f5;}
-html[data-theme="dark"] #chiz_icon_container,
-html[data-theme="dark"] #acct_icon_container{color:#f2f2f5;}
-html[data-theme="dark"] #acct_identity{border-color:#ffffff14;}
-html[data-theme="dark"] #acct_identity .id_name{color:#f2f2f5;}
-html[data-theme="dark"] #acct_identity .id_fp{color:#ffffff66;}
-html[data-theme="dark"] .slider_knob{fill:#0c0c0e;}
-html[data-theme="dark"] .std_status,
-html[data-theme="dark"] .cancel_pub_key,
-html[data-theme="dark"] .nickname_skip,
-html[data-theme="dark"] .contacts_clear_link,
-html[data-theme="dark"] .contacts_picker_label,
-html[data-theme="dark"] .contacts_picker_empty,
-html[data-theme="dark"] .contacts_empty,
-html[data-theme="dark"] .contact_key,
-html[data-theme="dark"] .contact_act.delete_act{color:#ffffff66;}
-html[data-theme="dark"] .contacts_clear_link:hover,
-html[data-theme="dark"] .contact_act.delete_act:hover{color:#ff5a52;}
-html[data-theme="dark"] .std_uploaded{background:#1f1f23;color:#f2f2f5;}
-html[data-theme="dark"] .std_download{background:#161618;border-color:#ffffff1f;color:#f2f2f5;}
-html[data-theme="dark"] .icon_container,
-html[data-theme="dark"] .some_background{background:#26262a;}
-html[data-theme="dark"] .std_dp{border-color:#1377F955;}
-html[data-theme="dark"] .dl_action,
-html[data-theme="dark"] .msg_clickable,
-html[data-theme="dark"] .msg_link,
-html[data-theme="dark"] .confirm_pub_key,
-html[data-theme="dark"] #copy_pub,
-html[data-theme="dark"] .contact_act,
-html[data-theme="dark"] .contacts_add,
-html[data-theme="dark"] .nickname_btn,
-html[data-theme="dark"] .copy_button,
-html[data-theme="dark"] .edit_pub_key{color:#4d9bff;}
-html[data-theme="dark"] .msg_clickable:hover,html[data-theme="dark"] .msg_link:hover,html[data-theme="dark"] .dl_action:hover,html[data-theme="dark"] .copy_button:hover,html[data-theme="dark"] .confirm_pub_key:hover,html[data-theme="dark"] .edit_pub_key:hover,html[data-theme="dark"] .nickname_btn:hover,html[data-theme="dark"] .contacts_add:hover,html[data-theme="dark"] .contact_act:hover,html[data-theme="dark"] #copy_pub:hover{color:#7db4ff;}
-html[data-theme="dark"] .cancel_pub_key:hover,html[data-theme="dark"] .nickname_skip:hover{color:#f2f2f5;}
-html[data-theme="dark"] .pub_key_textarea,
-html[data-theme="dark"] .nickname_input{background:#161618;color:#f2f2f5;border-color:#ffffff1f;}
-html[data-theme="dark"] .contact_chip{background:#1f1f23;border-color:#ffffff1f;color:#f2f2f5;}
-html[data-theme="dark"] .contact_chip:hover{background:#1377f933;border-color:#1377f988;}
-html[data-theme="dark"] .contact_avatar{background:#1377f933;color:#4d9bff;}
-html[data-theme="dark"] .contacts_list,
-html[data-theme="dark"] .contact_row{border-color:#ffffff1f;}
-html[data-theme="dark"] #drop_container{background:#16263f;color:#f2f2f5;}
-html[data-theme="dark"] .dc_btn_ghost{background:#1f1f23;color:#f2f2f5;border-color:#ffffff2b;}
-html[data-theme="dark"] .dc_btn_ghost:hover{background:#26262a;}
-html[data-theme="dark"] .chiz_item,
-html[data-theme="dark"] .plain_menu_link{color:#c9ced6;}
-html[data-theme="dark"] .chiz_item:hover{color:#fff;background:#ffffff14;}
-html[data-theme="dark"] #chiz_menu_inner,
-html[data-theme="dark"] #acct_menu_inner{background:#161618;border-color:#ffffff1f;box-shadow:2px 10px 10px #00000055;}
-html[data-theme="dark"] .chiz_heading{color:#4d9bff;}
-html[data-theme="dark"] .theme_opt{color:#c9ced6;}
-html[data-theme="dark"] .theme_opt:hover{color:#fff;}
-html[data-theme="dark"] .theme_opt.active{color:#4d9bff;}
-html[data-theme="dark"] .theme_sep{color:#ffffff40;}
-html[data-theme="dark"] .theme_opt:focus-visible{outline-color:#4d9bff;}
-html[data-theme="dark"] .outbound_link{stroke:#ffffff70;}
-html[data-theme="dark"] .import_icon{stroke:#6a6a70;}
-html[data-theme="dark"] #version_number_ele{color:#6a6a70;}
-html[data-theme="dark"] .failed_filekey_icon{fill:#ff5a52;}
-html[data-theme="dark"] .warning_filekey_icon{fill:#f0b86a;}
-html[data-theme="dark"] .failed_dp{border-color:#ff5a5255;}
-html[data-theme="dark"] .warning_dp{border-color:#f0b86a55;}
+:root[data-theme="dark"]{
+	color-scheme:dark;
+	--page:#0c0c0e; --tint:#131d2d; --panel:#1b1b1f; --hover:#26262b; --line:#303035; --edge:#ffffff1f; --dash:#35639f;
+	--ink:#f2f2f5; --text:#ffffffa6; --muted:#a6a6ae; --soft:#ffffff73;
+	--accent:#4d9bff; --link:#79b3ff; --press:#2071e0; --bad:#ff99a4; --track:#2b3648;
+	--float:0 0 0 1px var(--line),0 20px 50px #00000080;
+}
+
+@font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:swap;src:url('/fonts/inter.woff2') format('woff2');}
+
+*,*::before,*::after{box-sizing:border-box;}
+html{background:var(--page);-webkit-text-size-adjust:100%;text-size-adjust:100%;}
+body{min-height:100vh;min-height:100dvh;margin:0;display:flex;flex-direction:column;background:var(--page);color:var(--ink);font-family:'Inter',system-ui,sans-serif;-webkit-font-smoothing:antialiased;}
+h1,p,ol,ul{margin:0;padding:0;}
+button{font-family:inherit;cursor:pointer;}
+a{color:var(--link);text-decoration:none;}
+svg{display:block;flex:none;}
+[hidden]{display:none!important;}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px;}
+h1:focus{outline:none;} /* it gets the focus when the step changes, so that screen readers say it */
+.line-art{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+.skip{position:absolute;left:16px;top:-60px;z-index:10;padding:9px 14px;border-radius:8px;background:var(--fill);color:#fff;font-size:14px;font-weight:600;}
+.skip:focus{top:12px;}
+.guest .for-you,body:not(.guest) .for-guest{display:none;}
+
+/* ---- header ---- */
+.hd{position:relative;z-index:4;flex:none;border-bottom:1px solid var(--edge);}
+.hd-in{position:relative;max-width:1080px;height:72px;margin:0 auto;padding:0 24px;display:flex;align-items:center;}
+.brand{display:flex;align-items:center;gap:9px;color:var(--ink);font-size:19px;line-height:28px;font-weight:600;letter-spacing:-.012em;}
+.brand svg{color:var(--accent);}
+.nav{margin-left:auto;display:flex;align-items:center;gap:4px;}
+.nl{display:inline-flex;align-items:center;gap:3px;padding:8px 10px;border-radius:8px;font-size:14px;line-height:21px;font-weight:500;color:var(--text);}
+.nl svg{width:13px;height:13px;margin-top:1px;}
+.gh{display:inline-flex;align-items:center;height:32px;margin-left:6px;padding:0 10px 0 9px;border:1px solid var(--edge);border-radius:999px;color:var(--ink);font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;}
+.gh svg{width:16px;height:16px;}
+.gh-sep{width:1px;height:14px;margin:0 9px;background:var(--edge);}
+.gh .gh-star{width:12px;height:12px;margin-right:4px;color:var(--soft);}
+.theme-btn,.menu-btn{width:32px;height:32px;margin-left:6px;padding:0;border:1px solid var(--edge);border-radius:50%;background:transparent;color:var(--soft);display:grid;place-items:center;}
+.menu-btn{margin-left:4px;color:var(--ink);}
+.menu-btn[aria-expanded="true"]{background:var(--hover);}
+
+/* The menu's three lines turn into an X while it's open. */
+.menu-btn path{transform-box:fill-box;transform-origin:center;transition:transform .26s cubic-bezier(.3,.7,.2,1),opacity .13s ease;}
+.menu-btn[aria-expanded="true"] path:nth-child(1){transform:translateY(5px) rotate(45deg);}
+.menu-btn[aria-expanded="true"] path:nth-child(2){transform:scaleX(.2);opacity:0;}
+.menu-btn[aria-expanded="true"] path:nth-child(3){transform:translateY(-5px) rotate(-45deg);}
+.menu{position:absolute;top:62px;right:24px;width:282px;padding:6px;border-radius:18px;background:var(--panel);box-shadow:var(--float);visibility:hidden;opacity:0;transform:scale(.9);transform-origin:calc(100% - 18px) -26px;transition:opacity .13s ease,transform .16s ease,visibility 0s .16s;}
+.menu-btn[aria-expanded="true"] ~ .menu{visibility:visible;opacity:1;transform:none;transition:opacity .15s ease,transform .26s cubic-bezier(.2,.9,.3,1),visibility 0s;}
+.menu-row{width:100%;height:46px;padding:0 12px;border:0;border-radius:12px;background:transparent;color:var(--ink);font-size:16px;line-height:22px;text-align:left;display:flex;align-items:center;gap:12px;}
+.menu-row svg{width:20px;height:20px;}
+.menu-row:disabled{opacity:.4;cursor:default;}
+.small{margin-top:6px;padding:12px 12px 10px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;line-height:20px;color:var(--muted);}
+.small a{color:inherit;}
+.cover{position:fixed;inset:0;z-index:3;width:100%;padding:0;border:0;background:transparent;cursor:default;}
+
+/* ---- the box ---- */
+.mid{flex:1;padding:24px 24px 0;display:flex;align-items:center;justify-content:center;}
+.box{position:relative;width:100%;max-width:760px;min-height:512px;border-radius:32px;background:var(--tint);display:flex;}
+.box.waits{cursor:pointer;}
+.dashes{position:absolute;inset:0;width:100%;height:100%;visibility:hidden;pointer-events:none;}
+.dashes rect{x:1.5px;y:1.5px;width:calc(100% - 3px);height:calc(100% - 3px);rx:30px;fill:none;stroke:var(--dash);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:9 10;}
+.waits .dashes{visibility:visible;}
+.slow{margin:auto;padding:48px;color:var(--muted);font-size:18px;line-height:26px;text-align:center;animation:slow 5s step-end;}
+@keyframes slow{from{visibility:hidden;}} /* not for as long as it usually takes to load */
+.now{flex:1;min-width:0;padding:102px 48px 44px;display:flex;flex-direction:column;align-items:center;gap:34px;text-align:center;}
+.say{width:100%;display:flex;flex-direction:column;align-items:center;gap:10px;}
+.moving .say{animation:rise .24s ease-out;}
+@keyframes rise{from{opacity:0;transform:translateY(8px);}}
+
+.art{height:84px;margin-bottom:18px;display:flex;align-items:center;justify-content:center;color:var(--accent);}
+.art .line-art{width:72px;height:72px;}
+.art .check{stroke-width:2;}
+.art.bad{color:var(--bad);}
+.logo{width:66px;height:81px;fill:none;stroke:currentColor;stroke-width:1.8333;stroke-linecap:round;stroke-linejoin:round;overflow:visible;}
+.logo.full{stroke:#fff;}
+.logo.full .file{fill:var(--accent);stroke:var(--accent);}
+.shackle{transform-origin:8.25px 15.2945px;transform-box:view-box;}
+.logo.open .shackle{transform:rotate(-28deg);}
+.moving .logo.shut{animation:pop .36s cubic-bezier(.3,1.5,.5,1) backwards;}
+.moving .logo.open .shackle{animation:open .4s cubic-bezier(.3,1.5,.5,1) .15s backwards;}
+@keyframes pop{from{transform:scale(.86);}}
+@keyframes open{from{transform:rotate(0);}}
+
+.box h1,.big{font-size:44px;line-height:52px;font-weight:600;letter-spacing:-.032em;text-wrap:balance;}
+.say p{max-width:560px;font-size:21px;line-height:30px;color:var(--muted);text-wrap:balance;}
+.whole{display:inline-block;}
+.dot{margin:0 3px;font-weight:700;}
+.say .name{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.say .name.all{white-space:normal;overflow-wrap:anywhere;}
+.cut{display:flex;justify-content:center;white-space:pre;}
+.head{min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.bar{width:100%;max-width:380px;height:8px;margin-top:16px;border-radius:4px;background:var(--track);overflow:hidden;}
+.bar div{height:8px;border-radius:4px;background:var(--accent);}
+.say .part{font-size:17px;line-height:24px;font-variant-numeric:tabular-nums;}
+.say .note{font-size:16px;line-height:24px;}
+.url{width:100%;max-width:440px;height:56px;margin-top:14px;padding:0 18px;border:0;border-radius:14px;background:var(--panel);box-shadow:inset 0 0 0 1.5px var(--line);color:var(--link);font:inherit;font-size:17px;text-align:center;text-overflow:ellipsis;}
+.words24{width:100%;max-width:560px;margin:14px 0 6px;padding:18px 20px;list-style-position:inside;border-radius:16px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line);font-size:15px;line-height:28px;font-weight:500;text-align:left;columns:4;column-gap:16px;}
+.words24 li::marker{color:var(--muted);font-weight:400;font-variant-numeric:tabular-nums;}
+.list{max-width:560px;margin-top:8px;padding-left:22px;font-size:17px;line-height:26px;color:var(--muted);text-align:left;}
+.list li+li{margin-top:6px;}
+.steps{max-width:600px;margin:12px 0 10px;text-wrap:pretty;padding:0;list-style:none;counter-reset:step;font-size:19px;line-height:28px;text-align:left;}
+.steps li{counter-increment:step;display:flex;gap:16px;}
+.steps li+li{margin-top:14px;}
+.steps li::before{content:counter(step);flex:none;width:28px;height:28px;border-radius:14px;background:var(--panel);box-shadow:inset 0 0 0 1.5px var(--line);color:var(--link);font-size:15px;font-weight:600;text-align:center;}
+
+.act{display:flex;flex-direction:column;align-items:center;gap:6px;}
+.ways{display:flex;flex-wrap:wrap-reverse;justify-content:center;gap:12px;} /* without room for both, the blue one is on top */
+.btn{height:58px;padding:0 32px;border:0;border-radius:16px;font-size:18px;line-height:24px;font-weight:500;letter-spacing:-.005em;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:10px;background:var(--panel);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line);}
+.btn.main{background:var(--fill);color:#fff;font-weight:600;box-shadow:none;}
+.btn svg{width:22px;height:22px;stroke-width:2;}
+.btn:not(.main) svg{color:var(--accent);}
+.low{height:44px;padding:0 14px;border:0;border-radius:12px;background:transparent;color:var(--link);font-size:16px;line-height:44px;font-weight:500;}
+.x{position:absolute;top:14px;right:14px;width:48px;height:48px;padding:0;border:0;border-radius:14px;background:transparent;color:var(--muted);display:grid;place-items:center;}
+.x svg{width:22px;height:22px;}
+.at-code .art,.at-works .art{display:none;}
+.at-code .now,.at-link .now,.at-works .now{padding-top:60px;gap:26px;}
+
+/* While files are held over the page. It covers the box, whatever the box shows. */
+.drop{position:absolute;inset:0;border-radius:inherit;background:var(--fill);color:#fff;visibility:hidden;opacity:0;transition:opacity .12s ease,visibility 0s .12s;}
+.drop .art{color:inherit;margin-top:28px;}
+.dragging .drop{visibility:visible;opacity:1;transition:opacity .12s ease;}
+
+/* ---- below it ---- */
+.foot{flex:none;padding:18px 24px 30px;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;font-size:15px;line-height:22px;color:var(--muted);}
+.how{height:44px;margin:-11px 0;padding:0 14px;border:0;border-radius:12px;background:transparent;color:var(--link);font:inherit;font-weight:500;}
+.how:disabled{opacity:.4;cursor:default;}
+.mid:has(.at-how) ~ .foot .how{visibility:hidden;}
+.notice{padding:7px 8px 7px 16px;border-radius:22px;background:var(--tint);color:var(--ink);font-size:14px;line-height:20px;display:flex;align-items:center;gap:12px;}
+.notice a,.notice button{flex:none;height:30px;padding:0 12px;border:0;border-radius:15px;background:var(--fill);color:#fff;font-size:14px;line-height:30px;font-weight:600;white-space:nowrap;}
+.notice .notice-x{width:30px;margin-left:-8px;padding:0;background:transparent;color:var(--muted);display:grid;place-items:center;}
+.notice-x svg{width:16px;height:16px;stroke-width:2;}
+
+/* Only where there's a pointer: after a tap with a finger, it would stay. */
+@media (hover:hover){
+	.nl:hover{color:var(--ink);}
+	.gh:hover,.theme-btn:hover,.menu-btn:hover{background:var(--hover);color:var(--ink);}
+	.menu-row:not(:disabled):hover{background:var(--hover);}
+	.small a:hover{text-decoration:underline;}
+	.say a:hover,.how:not(:disabled):hover{text-decoration:underline;text-underline-offset:3px;}
+	.btn:hover{background:var(--hover);}
+	.btn.main:hover{background:var(--press);}
+	.low:hover{text-decoration:underline;text-underline-offset:3px;}
+	.x:hover{background:var(--hover);}
+}
+
+@media (max-width:640px){
+	.hd-in{height:64px;padding:0 20px;}
+	.hd .nl,.gh-sep,.gh .gh-star,.gh-n{display:none;}
+	.gh{width:32px;padding:0;justify-content:center;}
+	.menu{top:56px;right:14px;}
+	.mid{padding:14px 14px 0;align-items:stretch;}
+	.box{min-height:0;border-radius:28px;}
+	.dashes rect{rx:26px;}
+	.now,.at-code .now,.at-link .now,.at-works .now{padding:56px 20px 20px;gap:20px;justify-content:space-between;}
+	.say{flex:1;padding-top:min(17vh,150px);}
+	.at-code .say,.at-link .say,.at-how .say,.at-works .say{padding-top:min(3vh,24px);}
+	.drop .art{margin-top:0;}
+	.box h1,.big{font-size:33px;line-height:39px;}
+	.say p{max-width:320px;font-size:18px;line-height:26px;}
+	.words24{columns:3;padding:14px;font-size:14px;line-height:25px;column-gap:8px;}
+	.act,.ways{width:100%;}
+	.ways{gap:8px;}
+	.btn{flex:1 1 auto;padding:0 16px;font-size:17px;}
+	.foot{padding:14px 20px 22px;font-size:14px;line-height:20px;}
+}
+@media (max-width:379px){.words24{columns:2;}}
+@media (min-width:641px){.phone{display:none;}}
+@media (max-height:760px) and (min-width:641px){
+	.box{min-height:440px;}
+	.now{padding:76px 40px 32px;gap:28px;}
+	.at-link .art,.at-how .art{display:none;}
+}
+@media (max-height:480px){ /* a phone on its side */
+	.art{display:none;}
+	.now,.at-code .now,.at-link .now,.at-works .now{padding-top:44px;padding-bottom:28px;gap:22px;}
+	.box{min-height:0;}
+}
+@media (prefers-reduced-motion:reduce){*:not(.slow){animation:none!important;transition:none!important;}}
 </style>
-<script>/* apply saved theme before paint; default auto (follows the OS unless set to light), avoids a flash */try{var t=localStorage.getItem('filekey-theme');if(t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.dataset.theme='dark';var m=document.querySelector('meta[name="theme-color"]');if(m)m.content='#0c0c0e';}}catch(e){}</script>
 </head>
 <body>
+<a class="skip" href="#box">Skip to content</a>
 
-<div id=drag_window>
-	<div id=file_drag_zone></div>
-</div>
-
-<div id=main_window>
-
-	<div id=logo_container><div id=logo_bar></div></div>
-	<div id=chiz_container>
-		<div id=chiz_hidden_click_container></div>
-		<div id=acct_control>
-			<div id=acct_icon_container role="button" tabindex="0" aria-label="Your FileKey" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 4V20"/><path d="M16 4V20"/><circle class="slider_knob knob1" cx="8" cy="9" r="2.4"/><circle class="slider_knob knob2" cx="16" cy="15" r="2.4"/></svg></div>
-			<div id=acct_menu_container>
-				<div id=acct_menu_inner>
-					<div id=acct_identity></div>
-					<span class=chiz_item id=chiz_sendlink>Receive a file</span>
-					<span class=chiz_item id=chiz_get_public_key>Your Share Key</span>
-					<span class=chiz_item id=chiz_contacts>Contacts</span>
-					<span class=chiz_item id=chiz_recovery>Recovery Code</span>
-				</div>
+<header class="hd"><div class="hd-in">
+	<a class="brand" href="/web/" id="brand" aria-label="FileKey, start over"><svg width="19" height="23" viewBox="0 0 22 27" aria-hidden="true"><path fill="currentColor" d="M21.9873 8.81596C21.9827 8.75523 21.9678 8.69679 21.9506 8.63607C21.9334 8.57648 21.9174 8.51919 21.8899 8.46419C21.8807 8.44471 21.8796 8.42409 21.8693 8.40461C19.9924 5.27768 17.349 2.63298 14.2221 0.757408C14.2037 0.74595 14.182 0.74595 14.1625 0.735638C14.1086 0.708138 14.0525 0.692095 13.9929 0.674909C13.931 0.657721 13.8715 0.64168 13.8084 0.638242C13.7878 0.638242 13.7706 0.62793 13.75 0.62793H5.5C2.46693 0.62793 0 3.09492 0 6.12793V20.7946C0 23.8277 2.46699 26.2946 5.5 26.2946H16.5C19.5331 26.2946 22 23.8276 22 20.7946V8.87793C22 8.85616 21.9896 8.83773 21.9873 8.81596ZM19.3748 7.96116H18.3332C16.312 7.96116 14.6666 6.31573 14.6666 4.29449V3.25292C16.4793 4.55459 18.073 6.14839 19.3748 7.96116ZM16.4999 24.4612H5.49992C3.47867 24.4612 1.83325 22.8157 1.83325 20.7945V6.12783C1.83325 4.10658 3.47867 2.46116 5.49992 2.46116H12.8332V4.29449C12.8332 7.32756 15.3002 9.79449 18.3332 9.79449H20.1666V20.7945C20.1666 22.8157 18.5212 24.4612 16.4999 24.4612ZM14.6666 14.5462V12.5444C14.6666 10.5232 13.0212 8.87777 10.9999 8.87777C8.97867 8.87777 7.33325 10.5232 7.33325 12.5444V14.5462C6.26877 14.9266 5.49992 15.9338 5.49992 17.1278V19.8778C5.49992 21.3937 6.73397 22.6278 8.24992 22.6278H13.7499C15.2659 22.6278 16.4999 21.3937 16.4999 19.8778V17.1278C16.4999 15.9338 15.7311 14.9266 14.6666 14.5462ZM9.16658 12.5444C9.16658 11.5338 9.98929 10.7111 10.9999 10.7111C12.0105 10.7111 12.8332 11.5338 12.8332 12.5444V14.3778H9.16658V12.5444ZM14.6666 19.8778C14.6666 20.3831 14.2552 20.7944 13.7499 20.7944H8.24992C7.74459 20.7944 7.33325 20.3831 7.33325 19.8778V17.1278C7.33325 16.6224 7.74459 16.2111 8.24992 16.2111H13.7499C14.2552 16.2111 14.6666 16.6224 14.6666 17.1278V19.8778Z"/></svg><span>FileKey</span></a>
+	<nav class="nav" aria-label="FileKey">
+		<a class="nl" href="https://filekey.substack.com" target="_blank" rel="noopener noreferrer">Blog<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
+		<a class="nl" href="https://signal.group/#CjQKIDpdakX0nr1V00ciNv3dsWCFZgUwm_NylulFJz4VOUJ_EhBtY-bq759RNExzcCWMUGIB" target="_blank" rel="noopener noreferrer">Signal<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
+		<!-- Vercel's build fills in the star count (web/build-stars.ts), so visitors never contact GitHub. The number here shows only if GitHub can't be reached during a build. -->
+		<a class="gh" href="https://github.com/RockwellShah/filekey" target="_blank" rel="noopener noreferrer" aria-label="FileKey on GitHub, 483 stars"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg><span class="gh-sep" aria-hidden="true"></span><svg class="gh-star" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.7.8-4.9 4.6 1.3 6.6L12 17.3l-6 3.3 1.3-6.6-4.9-4.6 6.7-.8z"/></svg><span class="gh-n">483</span></a>
+		<button class="theme-btn" type="button" id="themeBtn" aria-label="Switch theme"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg></button>
+		<button class="menu-btn" type="button" id="menuBtn" aria-label="Menu" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg></button>
+		<div class="menu" id="menu">
+			<button class="menu-row for-you" type="button" data-does="link"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-inbox"/></svg>Get Files From Someone…</button>
+			<button class="menu-row for-you" type="button" data-does="code"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shield"/></svg>Recovery Code…</button>
+			<a class="menu-row for-you" href="/" target="_blank"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-desktop"/></svg>Get the Desktop App</a>
+			<a class="menu-row for-guest" href="/" target="_blank"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-question"/></svg>What’s FileKey?</a>
+			<div class="small">
+				<a class="phone" href="https://filekey.substack.com" target="_blank" rel="noopener noreferrer">Blog</a>
+				<a class="phone" href="https://signal.group/#CjQKIDpdakX0nr1V00ciNv3dsWCFZgUwm_NylulFJz4VOUJ_EhBtY-bq759RNExzcCWMUGIB" target="_blank" rel="noopener noreferrer">Signal</a>
+				<a href="/terms/" target="_blank">Terms</a>
+				<a href="/privacy/" target="_blank">Privacy</a>
+				<a href="/license/" target="_blank">License</a>
+				<a href="/changelog/" target="_blank">Changelog</a>
+				<a href="mailto:contact@filekey.app">Contact</a>
+				<span id="version"></span>
 			</div>
 		</div>
-		<div id=chiz_icon_container role="button" tabindex="0" aria-label="Menu" aria-expanded="false"></div>
-		<div id=chiz_menu_container>
-			<div id=chiz_menu_inner>
-				<div id=chiz_list>
-					<span class="chiz_heading top_menu_heading">CONNECT</span>
-					<a class="chiz_item plain_menu_link no_select" href=https://filekey.substack.com target=_blank rel="noopener noreferrer"><span class="plain_menu_label">Substack</span></a>
-					<a class="chiz_item plain_menu_link no_select" href="https://signal.group/#CjQKIDpdakX0nr1V00ciNv3dsWCFZgUwm_NylulFJz4VOUJ_EhBtY-bq759RNExzcCWMUGIB" target=_blank rel="noopener noreferrer"><span class="plain_menu_label">Signal Group</span></a>
-					<span class=chiz_item id=chiz_contact>Contact Us</span>
+	</nav>
+</div></header>
+<button class="cover" type="button" id="cover" tabindex="-1" aria-label="Close the menu" hidden></button>
 
-					<span class=chiz_heading>DEVELOPER</span>
-					<span class=chiz_item id=chiz_changelog>Changelog</span>
-					<a class="chiz_item plain_menu_link no_select" href=https://github.com/RockwellShah/filekey target=_blank rel="noopener noreferrer"><span class="plain_menu_label">GitHub</span></a>
-					<a class="chiz_item plain_menu_link no_select" href="/source.txt" target=_blank rel="noopener"><span class="plain_menu_label">Source Code</span></a>
+<main class="mid">
+	<!-- What's in here is only seen for as long as the script (web/view.ts) hasn't put the first step in its place. -->
+	<section class="box" id="box" aria-label="FileKey">
+		<p class="slow">Still loading. If nothing happens, reload this page.</p>
+		<noscript><style>.slow{display:none;}</style><div class="now"><div class="say"><p>FileKey encrypts your files right here in your browser. Turn on JavaScript to use it.</p></div></div></noscript>
+	</section>
+</main>
 
-					<span class=chiz_heading>LEGAL</span>
-					<span class=chiz_item id=chiz_terms>Terms</span>
-					<span class=chiz_item id=chiz_privacy>Privacy</span>
-					<span class=chiz_item id=chiz_license>License</span>
+<footer class="foot">
+	<div class="notice" id="notice" role="status" hidden></div>
+	<p><span class="for-guest">No account needed.</span> <button class="how" type="button" id="how">How it works</button></p>
+</footer>
 
-					<span class=chiz_heading>APPEARANCE</span>
-					<div class="theme_row no_select" id="theme_row" role="radiogroup" aria-label="Appearance">
-						<span class="theme_opt" data-mode="light" role="radio" tabindex="0">Light</span>
-						<span class="theme_sep" aria-hidden="true">·</span>
-						<span class="theme_opt" data-mode="dark" role="radio" tabindex="0">Dark</span>
-						<span class="theme_sep" aria-hidden="true">·</span>
-						<span class="theme_opt" data-mode="auto" role="radio" tabindex="0">Auto</span>
-					</div>
-				</div>
-				<div id=version_container>
-					<span id=version_number_ele></span>
-				</div>
-			</div>
-		</div>
-	</div>
+<input type="file" id="files" multiple hidden>
+<input type="file" id="folder" webkitdirectory hidden>
+<p class="sr" id="says" role="status"></p>
 
-
-	<div id=main_container>
-		<div id=main_inner>
-		</div>
-		<div id=outer_drop_container>
-			<div id=drop_container>
-				<input type="file" id="file_input" multiple>
-					<input type="file" id="folder_input" webkitdirectory hidden>
-				<div class=dc_icon_container></div>
-				<div class=dc_txt_container>
-					<span class=file_title>Drop files or folders to lock or unlock</span>
-				</div>
-				<div class=dc_buttons>
-					<button id=choose_folder class="dc_btn dc_btn_ghost no_select">Choose Folder</button>
-					<button id=choose_file class="dc_btn dc_btn_primary no_select">Choose File</button>
-				</div>
-			</div>
-		</div>
-	</div>
-
-</div>
+<!-- The icons, for the menu and for view.ts. -->
+<svg hidden aria-hidden="true">
+	<symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="16" r="4.5"/><path d="M11.2 12.8 20 4M16.4 7.6l3 3M13.2 10.8l2 2"/></symbol>
+	<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.2c2.1 1.6 4.4 2.4 7.2 2.6v5.4c0 4.4-2.7 7.7-7.2 9.6-4.5-1.9-7.2-5.2-7.2-9.6V5.8c2.8-.2 5.1-1 7.2-2.6Z"/><circle cx="12" cy="10.4" r="1.7"/><path d="M12 12.1v2.9"/></symbol>
+	<symbol id="i-inbox" viewBox="0 0 24 24"><rect x="3.75" y="3.75" width="16.5" height="16.5" rx="3.5"/><path d="M3.75 13.75h4.4a3.9 3.9 0 0 0 7.7 0h4.4"/></symbol>
+	<symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.8 5 5L19.5 7"/></symbol>
+	<symbol id="i-problem" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.6v5.2M12 16.2v.01"/></symbol>
+	<symbol id="i-plane" viewBox="0 0 24 24"><path d="M20.5 3.5 3.4 9.9l7 3.7 3.7 7ZM20.5 3.5 10.4 13.6"/></symbol>
+	<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+	<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.75" height="11.75" rx="2.75"/><path d="M15.4 5.3a2.7 2.7 0 0 0-2.4-1.5H6.5a2.7 2.7 0 0 0-2.7 2.7V13a2.7 2.7 0 0 0 1.5 2.4"/></symbol>
+	<symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14.5V3.6M7.9 7.4 12 3.5l4.1 3.9M7 10.4H6.4a2.1 2.1 0 0 0-2.1 2.1v5.9a2.1 2.1 0 0 0 2.1 2.1h11.2a2.1 2.1 0 0 0 2.1-2.1v-5.9a2.1 2.1 0 0 0-2.1-2.1H17"/></symbol>
+	<symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+	<symbol id="i-desktop" viewBox="0 0 24 24"><rect x="3" y="4.25" width="18" height="12.5" rx="2.25"/><path d="M12 16.75v3.5M8 20.25h8"/></symbol>
+	<symbol id="i-question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.6a2.5 2.5 0 1 1 3.7 2.2c-.8.4-1.2 1-1.2 1.8M12 16.4v.01"/></symbol>
+</svg>
 
 <script type="module" src="/dist/app.js"></script>
 </body>

@@ -1,5 +1,5 @@
 // Generates web/source.txt — a single readable dump of the reference source,
-// served at /source.txt (linked from the menu's "Source Code"), mirroring filekey.app.
+// served at /source.txt (linked from the license page), mirroring filekey.app.
 // Wired into `build:web` so it stays current. Run: bun run web/gen-source.ts
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -13,18 +13,27 @@ const APP_VERSION = JSON.parse(readFileSync(join(webDir, "version.json"), "utf8"
 const files = [
   "web/web/index.html",
   "web/app.ts",
-  "web/contacts.ts",
+  "web/flow.ts",
+  "web/words.ts",
+  "web/view.ts",
+  "web/keys.ts",
+  "web/webauthn.ts",
   "web/identity-match.ts",
-  "web/recover.ts",
+  "web/crypt.ts",
+  "web/blob-encrypt.ts",
   "web/blob-decrypt.ts",
   "web/bundle.ts",
+  "web/crypt-worker.ts",
   "web/worker.ts",
-  "web/webauthn.ts",
+  "web/save.ts",
+  "web/recover.ts",
   "web/serve.ts",
   "web/sw.js",
   "web/manifest.json",
+  "web/version.json",
   "web/index.html",
   "web/home.js",
+  "web/blog.js",
   "web/selftest.ts",
   "src/index.ts",
   "src/constants.ts",
@@ -36,6 +45,7 @@ const files = [
   "src/metadata.ts",
   "src/cipher.ts",
   "src/wire.ts",
+  "src/errors.ts",
 ];
 
 const bar = "=".repeat(78);

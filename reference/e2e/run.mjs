@@ -5,7 +5,7 @@
 // emits 0x01 reads as a rollback and fails loudly. For a future staged migration where
 // staging is deliberately ahead of prod, run with EXPECT_PROD_SUITE=0x01 to re-enable
 // the old-prod differential assertions (fail-closed reject of the newer suite).
-import { launch, newSession, gotoAndAuth, fingerprint, dropAndSave, dropExpectFail, sha, suiteByte, isFKEY, STAGING, PROD } from "./lib.mjs";
+import { launch, newSession, gotoAndAuth, shareKey, boxLink, firstVisit, dropAndSave, dropExpectFail, sendThroughLink, sha, suiteByte, isFKEY, STAGING, PROD } from "./lib.mjs";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,7 +41,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
   const browser = await launch();
   let stagingSmallEnc; // a suite-0x02 file, reused for the forward path + wrong-identity
   let prodSmallEncPath; // a prod-made file (0x01 or 0x02), reused for cross-deploy compat
-  let fpAlice;
+  let alice, bob; // their share keys, which tell their identities apart
   let harnessError = null;
   let workers = 0;
   try {
@@ -111,8 +111,8 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       record("site layout: homepage at /, app at /web/, Mac download + update file at /mac/", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
-    // The Windows page: its version and build must match its latest.json, and its links to the Microsoft Store must all
-    // go to a page that's there.
+    // The Windows page: its version and build must match its latest.json, its links to the Microsoft Store must all go to a
+    // page that's there, and the .exe must be on GitHub, with the version and the SHA-256 printed on the page.
     console.log("== Windows page (staging) ==");
     try {
       const get = (p, o = {}) => fetch(p, { signal: AbortSignal.timeout(30000), ...o });
@@ -124,12 +124,20 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       if (!version || latest.version !== version || latest.build !== build || versionUpTop !== version) fails.push(`the page shows version ${version} (${versionUpTop} up top), build ${build}; latest.json says ${latest.version}, ${latest.build}`);
       if (latest.url !== "https://filekey.app/windows/") fails.push("latest.json's url is " + latest.url);
       const links = [...page.matchAll(/href="(https:\/\/apps\.microsoft\.com\/[^"]+)"/g)].map((m) => m[1]);
-      if (links.length !== 3 || new Set(links).size !== 1) fails.push(`${links.length} links to the Store, not 3 of the same`);
+      if (links.length !== 4 || new Set(links).size !== 1) fails.push(`${links.length} links to the Store, not 4 of the same`);
       const store = await get(links[0]);
       if (!store.ok || !(await store.text()).includes("FileKey")) fails.push(`${links[0]} isn't FileKey's page (${store.status})`);
-      record("Windows page: version, update file, link to the Store", true, fails.length === 0, fails.join("; ") || `${version} build ${build}, ${links[0]}`);
+      const exes = [...page.matchAll(/href="(https:\/\/github\.com\/RockwellShah\/filekey\/releases\/download\/([^/"]+)\/([^/"]+))"/g)];
+      const [, name, exeVersion, sum] = page.match(/<dd>(FileKey[^ <]+\.exe) ([0-9.]+), [0-9.]+ MB<code class="sha">([0-9a-f]{64})<\/code>/) || [];
+      if (exes.length !== 1 || exes[0][2] !== `windows-${exeVersion}` || exes[0][3] !== name) fails.push(`${exes.length} links to the .exe (${exes.map((m) => m[2] + "/" + m[3])}), and ${name} ${exeVersion} under Details`);
+      const release = await (await get(`https://api.github.com/repos/RockwellShah/filekey/releases/tags/windows-${exeVersion}`)).json();
+      const exe = (release.assets || []).find((a) => a.name === name);
+      if (!exe || exe.digest !== "sha256:" + sum) fails.push(`${name}'s SHA-256 on the page isn't GitHub's (${exe && exe.digest})`);
+      const file = exes.length ? await get(exes[0][1], { method: "HEAD" }) : { ok: false };
+      if (!file.ok) fails.push(`${name}: ${file.status}`);
+      record("Windows page: version, update file, links to the Store and the .exe", true, fails.length === 0, fails.join("; ") || `${version} build ${build}, ${links[0]}, ${name} ${exeVersion}`);
     } catch (e) {
-      record("Windows page: version, update file, link to the Store", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
+      record("Windows page: version, update file, links to the Store and the .exe", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
     // The Linux page: its version and build must match its latest.json, and each package it links to must be on GitHub,
@@ -158,6 +166,35 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       record("Linux page: version, update file, packages on GitHub", true, fails.length === 0, fails.join("; ") || `${version} build ${build}, ${links.length} packages`);
     } catch (e) {
       record("Linux page: version, update file, packages on GitHub", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
+    }
+
+    // The homepage offers each visitor the download for their system: /home.js recognizes it, and the page's styles show
+    // the button and the film's picture that go with it. Phones and tablets get the Mac's. A big Android tablet asks for
+    // desktop sites and then calls itself Linux, so there it's the touch screen that counts.
+    console.log("== Homepage, by system (staging) ==");
+    try {
+      const chrome = "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+      const visitors = [
+        ["Mac", "Macintosh; Intel Mac OS X 10_15_7", false, "/mac/FileKey.dmg", null],
+        ["Windows", "Windows NT 10.0; Win64; x64", false, "/windows/", "/windows/right-click.webp"],
+        ["Linux", "X11; Linux x86_64", false, "/linux/#download", "/linux/right-click.webp"],
+        ["Android phone", "Linux; Android 10; K", true, "/mac/FileKey.dmg", null],
+        ["Android tablet", "X11; Linux x86_64", true, "/mac/FileKey.dmg", null],
+      ];
+      const fails = [];
+      for (const [who, system, touch, download, picture] of visitors) {
+        const context = await browser.newContext({ userAgent: `Mozilla/5.0 (${system}) ${chrome}`, hasTouch: touch, isMobile: touch });
+        const page = await context.newPage();
+        await page.goto(STAGING + "/", { waitUntil: "load", timeout: 60000 });
+        const shown = (selector, attribute) => page.locator(selector).evaluateAll((all, name) => all.filter((x) => x.getClientRects().length).map((x) => x.getAttribute(name)), attribute);
+        const downloads = await shown(".dl-main", "href"), pictures = await shown(".film-still", "src");
+        if (downloads.join() !== [download, download].join()) fails.push(`${who}: the buttons lead to ${downloads.join(" and ") || "nothing"}, not to ${download}`);
+        if (pictures.join() !== (picture || "")) fails.push(`${who}: the film shows ${pictures.join(" and ") || "the Mac's picture"}`);
+        await context.close();
+      }
+      record("homepage: the download for the visitor's system", true, fails.length === 0, fails.join("; ") || visitors.map((v) => v[0]).join(", "));
+    } catch (e) {
+      record("homepage: the download for the visitor's system", true, false, "failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
     // The Mac page's video and the homepage's, each read from its page. Each has to answer a Range request with a
@@ -202,7 +239,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     // on the zone.
     console.log("== Script caching (staging) ==");
     try {
-      const scripts = ["/dist/app.js", "/dist/worker.js", "/sw.js", "/home.js", "/blog.js"];
+      const scripts = ["/dist/app.js", "/dist/crypt-worker.js", "/dist/worker.js", "/sw.js", "/home.js", "/blog.js"];
       const bad = [];
       for (const path of scripts) {
         const res = await fetch(STAGING + path, { signal: AbortSignal.timeout(15000) });
@@ -232,11 +269,20 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       record("homepage star count filled in by the build", false, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
+    console.log("== A new visitor's first file (staging) ==");
+    try {
+      const { encrypted, words, decrypted } = await firstVisit(browser, small.p);
+      const ok = encrypted.name === small.name + ".filekey" && suiteByte(encrypted.bytes) === 0x02 && words === 24 && decrypted.name === small.name && sha(decrypted.bytes) === small.hash;
+      record("a new visitor: file, passkey, the browser's save window, recovery code", true, ok, `${encrypted.name}, suite 0x${suiteByte(encrypted.bytes).toString(16)}, ${words} words, ${decrypted.name}, match=${sha(decrypted.bytes) === small.hash}`);
+    } catch (e) {
+      record("a new visitor: file, passkey, the browser's save window, recovery code", true, false, "failed: " + String((e && e.message) || e).slice(0, 120));
+    }
+
     console.log("== STAGING self-encryption (suite 0x02), Alice ==");
     const A = await newSession(browser);
-    A.page.on("worker", () => workers++); // count Web Workers (large files route to web/worker.ts)
+    A.page.on("worker", () => workers++); // count Web Workers (large files route to web/crypt-worker.ts)
     await gotoAndAuth(A.page, STAGING, { create: true });
-    fpAlice = await fingerprint(A.page);
+    alice = await shareKey(A.page);
 
     const rSmall = await selfRoundtrip(A.page, small);
     stagingSmallEnc = rSmall.encBytes;
@@ -270,8 +316,8 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
 
     console.log("== Cross-version differential (adapts to prod's deployed suite) ==");
     await gotoAndAuth(A.page, PROD, { create: false });
-    const fpProd = await fingerprint(A.page);
-    record("identity is the same on prod and staging", true, fpProd === fpAlice, `${fpProd} == ${fpAlice}`);
+    const aliceOnProd = await shareKey(A.page);
+    record("identity is the same on prod and staging", true, aliceOnProd === alice, `${aliceOnProd.slice(0, 18)}… == ${alice.slice(0, 18)}…`);
 
     // Prod must emit the suite we EXPECT (default 0x02, steady state). An unexpected
     // 0x01 here is a rollback to pre-PQ code, not a benign differential state; only an
@@ -304,46 +350,30 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     console.log("== Second identity (Bob) ==");
     const B = await newSession(browser);
     await gotoAndAuth(B.page, STAGING, { create: true });
-    const fpBob = await fingerprint(B.page);
-    record("Bob is a distinct identity from Alice", false, fpBob !== fpAlice, `${fpBob} != ${fpAlice}`);
+    bob = await shareKey(B.page);
+    record("Bob is a distinct identity from Alice", false, bob !== alice, `${bob.slice(0, 18)}… != ${alice.slice(0, 18)}…`);
 
     // wrong identity: Bob cannot decrypt Alice's 0x02 file
     const wrong = await dropExpectFail(B.page, fcPath);
     record("wrong identity cannot decrypt a 0x02 self file", true, wrong.processed && wrong.rejected && !wrong.newOutputCard && !wrong.plaintextDownloaded, `processed=${wrong.processed}, rejected=${wrong.rejected}, noPlaintext=${!wrong.plaintextDownloaded}`);
 
-    // Sharing still emits suite 0x01 (HPKE), so this cell doubles as the deployed
+    // What a link's visitor encrypts is suite 0x01 (HPKE), so this cell doubles as the deployed
     // legacy-decrypt gate: once prod is on 0x02, no differential cell mints a 0x01
     // file any more, and without this a broken 0x01 decryptor would strand every
     // pre-0x02 ciphertext while the suite stayed green. Critical for that reason.
-    console.log("== Sharing (suite 0x01 HPKE; also the deployed legacy-decrypt gate) ==");
-    try {
-      // get Bob's share key from the menu
-      await B.page.click("#acct_icon_container");
-      await B.page.click("#chiz_get_public_key");
-      await B.page.waitForFunction(() => /fkey1[a-z0-9]+/i.test(document.body.innerText), { timeout: 15000 });
-      const bobKey = ((await B.page.locator("body").innerText()).match(/fkey1[a-z0-9]+/i) || [])[0];
-      if (!bobKey) throw new Error("could not read Bob's share key");
-      // Alice shares `small` to Bob
-      const beforeCards = await A.page.locator(".std_download").count();
-      await A.page.setInputFiles("#file_input", small.p);
-      await A.page.waitForFunction((n) => document.querySelectorAll(".std_download").length > n, beforeCards, { timeout: 30000 });
-      await A.page.locator(".std_download .share_act").last().click();
-      await A.page.waitForSelector(".pub_key_textarea", { timeout: 15000 });
-      await A.page.locator(".pub_key_textarea").fill(bobKey);
-      await A.page.locator(".confirm_pub_key").filter({ hasText: "Confirm" }).first().click();
-      const saveBtn = A.page.locator(".confirm_pub_key").filter({ hasText: "Save" });
-      await saveBtn.first().waitFor({ timeout: 30000 });
-      const [dl] = await Promise.all([
-        A.page.waitForEvent("download", { timeout: 30000 }),
-        saveBtn.first().click(),
-      ]);
-      const shared = readFileSync(await dl.path());
-      const sharedPath = save(dl.suggestedFilename(), shared);
-      // Bob decrypts
-      const decShared = await dropAndSave(B.page, sharedPath);
-      record("sharing: Alice -> Bob round-trip (suite 0x01)", true, suiteByte(shared) === 0x01 && sha(decShared.bytes) === small.hash, `suite 0x${suiteByte(shared).toString(16)}, match=${sha(decShared.bytes) === small.hash}`);
-    } catch (e) {
-      record("sharing: Alice -> Bob round-trip (suite 0x01)", true, false, "sharing flow failed: " + String(e.message || e).slice(0, 120));
+    // One is the link that the page gives now. The other is one that people have already sent: to the homepage, from when the
+    // app was there, and with a name.
+    console.log("== Files through a link (suite 0x01 HPKE; also the deployed legacy-decrypt gate) ==");
+    for (const [what, link] of [["a link", await boxLink(B.page)], ["an old link", `${STAGING}/#to=${bob}&name=Bob`]]) {
+      try {
+        if (!link.startsWith(`${STAGING}/`) || !link.includes(`#to=${bob}`)) throw new Error("it leads to " + link);
+        const sent = await sendThroughLink(browser, link, small.p);
+        const got = await dropAndSave(B.page, save(sent.name, sent.bytes));
+        const ok = suiteByte(sent.bytes) === 0x01 && sha(got.bytes) === small.hash && got.name === small.name;
+        record(`${what}: a visitor without a passkey -> Bob (suite 0x01)`, true, ok, `${sent.name}, suite 0x${suiteByte(sent.bytes).toString(16)}, match=${sha(got.bytes) === small.hash}`);
+      } catch (e) {
+        record(`${what}: a visitor without a passkey -> Bob (suite 0x01)`, true, false, "failed: " + String(e.message || e).slice(0, 120));
+      }
     }
   } catch (e) {
     harnessError = String((e && e.stack) || e);
@@ -358,11 +388,13 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
   const EXPECTED_CRITICAL = [
     "static assets served (icons + og card)",
     "site layout: homepage at /, app at /web/, Mac download + update file at /mac/",
-    "Windows page: version, update file, link to the Store",
+    "Windows page: version, update file, links to the Store and the .exe",
     "Linux page: version, update file, packages on GitHub",
+    "homepage: the download for the visitor's system",
     "Mac page video: range requests, index up front, poster",
     "Homepage video: range requests, index up front, poster",
     "scripts revalidate on every load (Cache-Control: no-cache)",
+    "a new visitor: file, passkey, the browser's save window, recovery code",
     "staging self round-trip: small",
     "staging self round-trip: empty file",
     "staging self round-trip: unicode/long filename",
@@ -373,7 +405,8 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     "forward path: prod handles staging's 0x02 file correctly",
     "cross-deploy compat: staging opens prod's file",
     "wrong identity cannot decrypt a 0x02 self file",
-    "sharing: Alice -> Bob round-trip (suite 0x01)",
+    "a link: a visitor without a passkey -> Bob (suite 0x01)",
+    "an old link: a visitor without a passkey -> Bob (suite 0x01)",
   ];
   const ran = new Set(results.map((r) => r.name));
   const missing = EXPECTED_CRITICAL.filter((n) => !ran.has(n));

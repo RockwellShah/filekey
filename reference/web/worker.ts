@@ -1,3 +1,7 @@
+// For tabs that were opened before version 1.14 came out, and haven't been reloaded since. Such a page still asks for
+// /dist/worker.js when it gets a file of 64 MB or more, in its own way, so this is the worker as it was in 1.13.2. The page
+// of today uses crypt-worker.ts. This one can go once those tabs are gone, a month or so after 1.14.
+//
 // Off-main-thread encrypt / decrypt / zip (v1 dev review, point #1: keep the UI responsive during big
 // operations). The whole crypto pipeline is already async-chunked and AES runs off-thread in Chrome, so
 // this mainly moves the residual per-chunk JS (nonce/concat glue, the zip's CRC32, Blob assembly, GC

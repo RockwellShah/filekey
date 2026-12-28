@@ -1,5 +1,5 @@
-// Builds the site's Terms, Privacy and License pages from the Markdown in reference/pages/ into
-// web/<path>/index.html, plus web/sitemap.xml, and checks that web/version.json has release notes.
+// Builds the site's Terms, Privacy and License pages from the Markdown in reference/pages/, and its Changelog from
+// web/version.json, into web/<path>/index.html, plus web/sitemap.xml, and checks that web/version.json has release notes.
 // Zero runtime JS on the pages except /blog.js (the site's theme switch). Hand-rolled Markdown
 // (no deps): we write every page, so the supported subset is enough.
 // Run: bun run web/build-pages.ts  (also invoked by build:web)
@@ -121,12 +121,14 @@ const FOOTER = fromHome('<footer class="ft">', "</footer>", "footer");
 // What the pages add to the homepage's styles: the title on the left, held in view, and the text on the right,
 // laid out like the homepage's FAQ, with its text styles.
 const PAGE_CSS = `
-/* ---- Terms, Privacy, License (web/build-pages.ts) ---- */
+/* ---- Terms, Privacy, License, Changelog (web/build-pages.ts) ---- */
 .legal{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(32px,7vw,104px);align-items:start;padding-top:clamp(56px,10vh,112px);}
 .legal h1{position:sticky;top:104px;margin:0;font-size:clamp(1.8rem,1.25rem + 2.1vw,2.85rem);line-height:1.08;letter-spacing:-.035em;font-weight:600;text-wrap:balance;}
 .md-body{max-width:40em;font-size:15.5px;line-height:1.6;color:var(--text);}
 .md-body p{margin:0 0 18px;text-wrap:pretty;}
+.md-body>:first-child{margin-top:0;}
 .md-body h2{margin:36px 0 10px;font-size:19px;font-weight:600;line-height:1.3;letter-spacing:-.01em;color:var(--ink);}
+.md-body h2 small{margin-left:10px;font-size:14px;font-weight:400;letter-spacing:0;color:var(--muted);}
 .md-body h3{margin:28px 0 8px;font-size:16.5px;font-weight:600;line-height:1.35;color:var(--ink);}
 .md-body ul,.md-body ol{margin:0 0 18px;padding-left:22px;}
 .md-body li{margin-bottom:8px;}
@@ -179,8 +181,8 @@ function layout(o: { title: string; description: string; canonical: string; path
 function write(path: string, html: string) { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, html); }
 
 // ---- Release notes check ----
-// version.json is the single source for release notes: the app reads it at runtime to say what's new
-// after an update. The build FAILS if the current version has no notes, so a release can never ship
+// version.json is the single source for release notes: the Changelog page below is made from it, and the app reads its
+// current version to say that there's a new one. The build FAILS if the current version has no notes, so a release can never ship
 // without them.
 let versionManifest: { current?: string; releases?: Record<string, { date?: string; notes?: string[] }> };
 try {
@@ -204,6 +206,18 @@ for (const f of readdirSync(pagesSrc).filter((f) => f.endsWith(".md")).sort()) {
   const safePath = "/" + meta.path.replace(/^\/+/, "").split("/").map(slugify).filter(Boolean).join("/");
   pages.push({ title: meta.title || "", description: meta.description || "", path: safePath, html: mdToHtml(body) });
 }
+// The web app's release notes, newest first. The app links to them after an update.
+const releases = Object.entries(versionManifest.releases ?? {})
+  .map(([version, { date = "", notes = [] }]) => ({ version, date, notes: notes.filter(Boolean) }))
+  .sort((a, b) => b.date.localeCompare(a.date));
+const when = (date: string) => new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+pages.push({
+  title: "Changelog",
+  description: "What's new in the FileKey web app, version by version.",
+  path: "/changelog",
+  html: releases.map(({ version, date, notes }) =>
+    "<h2>" + esc(version) + (date ? " <small>" + when(date) + "</small>" : "") + '</h2>\n<ul class="md-ul">' + notes.map((n) => "<li>" + esc(n) + "</li>").join("") + "</ul>").join("\n"),
+});
 for (const pg of pages) {
   const main = "<h1>" + esc(pg.title) + '</h1>\n<div class="md-body">\n' + pg.html + "\n</div>";
   write(join(webDir, pg.path.replace(/^\//, ""), "index.html"), layout({ title: pg.title + " \u00b7 FileKey", description: pg.description, canonical: SITE + pg.path + "/", path: pg.path, main }));

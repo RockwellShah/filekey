@@ -51,15 +51,16 @@ export function deploymentRpId(): string {
   return parts.length > 2 ? parts.slice(-2).join(".") : host;
 }
 
-/** A passkey was saved, but it can't do PRF. */
+/** This passkey can't do PRF, so it can't encrypt files. One that was being created has been saved all the same. */
 export class PasskeyWithoutPrf extends Error {}
 
 /**
  * Enroll a new passkey with the PRF extension enabled (§4.1). Throws PasskeyWithoutPrf if it was saved but can't do PRF.
- * Returns nothing persistent — the credential is discoverable.
+ * Returns nothing persistent — the credential is discoverable. `signal` closes the browser's window.
  */
-export async function enrollPasskey(displayName: string): Promise<void> {
+export async function enrollPasskey(displayName: string, signal?: AbortSignal): Promise<void> {
   const cred = (await navigator.credentials.create({
+    signal,
     publicKey: {
       rp: { id: deploymentRpId(), name: "FileKey" },
       user: { id: bs(randomBytes(16)), name: displayName || "FileKey", displayName: displayName || "FileKey" },
@@ -89,7 +90,8 @@ export async function enrollPasskey(displayName: string): Promise<void> {
 
   if (!cred) throw new Error("passkey creation returned null");
   const ext = cred.getClientExtensionResults() as { prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } } };
-  // Some give the PRF secret right away. It isn't used (the sign-in after this gives it), so scrub it (best-effort).
+  // Some give the PRF secret right away. It isn't used, so scrub it (best-effort). Files are encrypted with what the
+  // sign-in after this gives: that's the secret that has to come back every time, so it's also the one to start with.
   const first = ext.prf?.results?.first;
   if (first) new Uint8Array(first).fill(0);
   // One that gave it can do PRF, even if it doesn't say so.
@@ -99,11 +101,12 @@ export async function enrollPasskey(displayName: string): Promise<void> {
 }
 
 /**
- * Perform a PRF assertion and return the 32-byte prf_secret (§4.1).
- * Uses a discoverable-credential get() with no allowCredentials.
+ * Perform a PRF assertion and return the 32-byte prf_secret (§4.1). Throws PasskeyWithoutPrf if the passkey gives none.
+ * Uses a discoverable-credential get() with no allowCredentials. `signal` closes the browser's window.
  */
-export async function getPrfSecret(): Promise<Uint8Array> {
+export async function getPrfSecret(signal?: AbortSignal): Promise<Uint8Array> {
   const assertion = (await navigator.credentials.get({
+    signal,
     publicKey: {
       rpId: deploymentRpId(),
       challenge: bs(randomBytes(32)),
@@ -118,10 +121,11 @@ export async function getPrfSecret(): Promise<Uint8Array> {
   if (!assertion) throw new Error("assertion returned null");
   const ext = assertion.getClientExtensionResults() as { prf?: { results?: { first?: ArrayBuffer } } };
   const first = ext.prf?.results?.first;
-  if (!first) {
-    throw new Error("no PRF output returned (authenticator may not support PRF, or no passkey enrolled here)");
-  }
+  if (!first) throw new PasskeyWithoutPrf("no PRF output returned");
   const out = new Uint8Array(first);
-  if (out.length !== 32) throw new Error(`PRF output is ${out.length} bytes, expected 32`);
+  if (out.length !== 32) {
+    out.fill(0);
+    throw new Error(`PRF output is ${out.length} bytes, expected 32`);
+  }
   return out;
 }

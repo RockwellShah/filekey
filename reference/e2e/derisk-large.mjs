@@ -1,5 +1,5 @@
 // De-risk #3 (codex): large-file (>=64 MiB) worker path. On staging, self-encrypt a 65 MiB file
-// (routes to web/worker.ts, which uses selfEncryptStream with the plumbed master_prk), capture it,
+// (routes to web/crypt-worker.ts, which uses selfEncryptStream with the plumbed master_prk), capture it,
 // assert suite 0x02, decrypt it back (worker path with masterPrk), assert byte-identical.
 import { launch, newSession, gotoAndAuth, dropAndSave, sha, suiteByte, STAGING } from "./lib.mjs";
 import { mkdtempSync, writeFileSync } from "node:fs";
