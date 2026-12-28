@@ -25,8 +25,9 @@ export type Trouble =
 
 export type Step =
   | { at: "start" }
-  | { at: "first"; place?: Place }
-  /** The browser's passkey window is open. `press`: it only opens after a click, so there's a button. */
+  /** With a new passkey, or with one that they have? `known`: one has been created or used here before. */
+  | { at: "which"; why: Why; known: boolean; place?: Place }
+  /** The browser's passkey window is open. `press`: it may not open without a click, so there's a button. */
   | { at: "ask"; why: Why; make: boolean; press: boolean; place?: Place }
   | { at: "shutout"; why: Why; place?: Place }
   | { at: "work"; doing: "reading" | "encrypting" | "decrypting" | "saving"; name: string; done: number; total: number; place?: Place }
@@ -56,6 +57,11 @@ export type Action =
 export interface Outside {
   /** Can the browser do what FileKey needs from passkeys? undefined: it doesn't say. */
   canPrf(): Promise<boolean | undefined>;
+  /**
+   * A phone or a tablet. When a file has been chosen there, most browsers only let the page use a passkey after another tap,
+   * because until then it doesn't have the focus.
+   */
+  touch: boolean;
   /** Does the keyboard go to this page, or will it in a moment? If not, the browser turns a passkey down without asking. */
   focused(): Promise<boolean>;
   createPasskey(name: string, signal: AbortSignal): Promise<void>;
@@ -101,7 +107,7 @@ const A_WHILE = 15 * 60_000;
 
 /** In these, the files are waiting for a passkey. */
 const waiting = (step: Step) =>
-  ["first", "ask", "shutout"].includes(step.at) ||
+  ["which", "ask", "shutout"].includes(step.at) ||
   (step.at === "trouble" && ["noPrf", "newPasskeyNoPrf", "passkeyNoPrf", "notCreated"].includes(step.what));
 
 const day = (at: number) => {
@@ -340,14 +346,16 @@ export class Flow {
     const { job } = this;
     if (job.is !== "encrypt" && job.is !== "decrypt") return this.trouble(job.is);
     if (this.link || this.keysTo(job.is)) return void this.work(job);
-    // Someone who has never used a passkey here may not have one. A locked file, though, always comes from a passkey.
-    if (job.is === "encrypt" && !this.known) return this.show({ at: "first", place: this.place });
+    // Someone who has never used a passkey here may not have one. And where it takes a tap anyway, they can say which one it
+    // should be. A locked file, though, always comes from a passkey that they have.
+    if (job.is === "encrypt" && (!this.known || this.o.touch)) return this.askWhich();
     void this.usePasskey(false);
   }
 
   /** Back to the files' own step. If they've been waiting for a passkey, there may be one in use by now. */
   private resume(own: Step): void {
     if (waiting(own) && this.keysTo(this.why.to)) return this.go();
+    if (own.at === "which") return this.askWhich(); // or one that has been created
     this.show("place" in own ? { ...own, place: this.place } : own); // more files may have joined
   }
 
@@ -475,6 +483,10 @@ export class Flow {
     this.identity = null;
   }
 
+  private askWhich(): void {
+    this.show({ at: "which", why: this.why, known: this.known, place: this.placeOfFile });
+  }
+
   private async createPasskey(): Promise<void> {
     const before = this.step, { why } = this;
     // The first one here is just "FileKey". Later ones get a date, so that they can be told apart in the browser's window.
@@ -501,19 +513,25 @@ export class Flow {
     if (run !== this.run) return;
     this.stop = null;
     // Creating it isn't using it: the key that encrypts comes from signing in with it.
-    await this.usePasskey(false);
+    await this.usePasskey(false, true);
   }
 
-  /** `clicked`: the person has just clicked for it. Without a click, the browser may turn it down before it asks anything. */
-  private async usePasskey(clicked: boolean): Promise<void> {
+  /**
+   * `clicked`: the person has just clicked for it. Without a click, the browser may turn it down before it asks anything.
+   * `created`: this passkey has just been created, so there's no need to ask which one it should be.
+   */
+  private async usePasskey(clicked: boolean, created = false): Promise<void> {
     const { goal, why, placeOfFile: place } = this;
     const quit = new AbortController();
     const run = this.begin(() => quit.abort());
     const askToPress = () => {
       this.stop = null;
+      if (this.step.at === "ask" && this.step.press) return; // that's what it shows already
+      if (why.to === "encrypt" && !created) return this.askWhich();
       this.show({ at: "ask", why, make: false, press: true, place });
     };
-    this.show({ at: "ask", why, make: false, press: false, place });
+    // Where it probably takes a tap, the button is there from the start, and the window opens over it if it does without.
+    this.show({ at: "ask", why, make: false, press: this.o.touch && !clicked, place });
     // Dropped from another window, which is still the one in front.
     if (!clicked && !(await this.o.focused())) return run === this.run ? askToPress() : undefined;
     if (run !== this.run) return;
@@ -545,8 +563,7 @@ export class Flow {
       const no = turnedDown(e);
       if (no && !clicked && this.o.now() - asked < AT_ONCE) return askToPress();
       if (no && goal === "code") return this.show({ at: "offer" });
-      // Someone who said that they've used FileKey before may find that they haven't.
-      if (no && why.to !== "decrypt" && !this.known) return this.show({ at: "first", place });
+      if (no && why.to !== "decrypt") return this.askWhich();
       if (!no) console.error("FileKey: the passkey couldn't be used.", e);
       return this.show({ at: "shutout", why, place });
     }
@@ -567,7 +584,7 @@ export class Flow {
     if (goal === "code") this.show({ at: "offer" });
     else if (this.keysTo("link")) this.showLink();
     else if (this.known) void this.usePasskey(true);
-    else this.show({ at: "first" });
+    else this.askWhich();
   }
 
   private showLink(): void {
