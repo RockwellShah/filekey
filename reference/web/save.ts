@@ -11,8 +11,8 @@ export interface Saved {
   /** What it's called there. In the browser's window, the person can give it another name. */
   name: string;
   /**
-   * It's "cancelled", but they had chosen a place already. The browser empties a file as soon as it's to be replaced, so if
-   * this one had been saved there before, it's gone.
+   * It's "cancelled", but they had chosen a place already, which is the one with that `name`. The browser empties a file as soon
+   * as it's to be replaced, so whatever was there before is gone.
    */
   emptied?: boolean;
 }
@@ -60,19 +60,24 @@ const unless = <T>(signal: AbortSignal, work: Promise<T>) => new Promise<T>((res
   work.then(resolve, reject);
 });
 
+/** That long, in ms, tidying up can take without anybody having to know. */
+const SOON = 2000;
+
 /**
  * The places where something is being taken away again. Whatever is saved there next waits until that's done, or it would be
  * taken away too.
  */
 const leaving = new Map<FileHandle, Promise<void>>();
+/** If the page was closed now, something that was cancelled could stay there. */
+export const tidying = () => leaving.size > 0;
 
 /**
  * Saves it. Where the browser has a window for that (Chrome and Edge), the person chooses the place, and it's known when the
  * file is written; `onProgress` is called while that lasts, and `signal` gives it up. If they do that so late that the file is
- * there all the same, it's deleted again; `left` is called if that doesn't work. Everywhere else the browser downloads it, the
- * way it does with any file.
+ * there all the same, it's deleted again. `left` is called if that takes long or doesn't work, and what it returns once the
+ * file is gone after all. Everywhere else the browser downloads it, the way it does with any file.
  */
-export async function saveFile(blob: Blob, name: string, onProgress: Progress, signal: AbortSignal, left: (name: string) => void): Promise<Saved> {
+export async function saveFile(blob: Blob, name: string, onProgress: Progress, signal: AbortSignal, left: (name: string) => () => void): Promise<Saved> {
   const picker = (window as unknown as { showSaveFilePicker?: (o: { suggestedName: string }) => Promise<FileHandle> }).showSaveFilePicker;
   if (!picker) return download(blob, name, "handed");
   let place: FileHandle;
@@ -89,13 +94,13 @@ export async function saveFile(blob: Blob, name: string, onProgress: Progress, s
     await write(blob, place, onProgress, signal, left);
     return { how: "saved", name: place.name };
   } catch (e) {
-    if (signal.aborted) return { how: "cancelled", name, emptied: true };
+    if (signal.aborted) return { how: "cancelled", name: place.name, emptied: true };
     console.error("FileKey: it couldn't be saved there, so it's downloaded instead.", e);
     return download(blob, name, "instead");
   }
 }
 
-async function write(blob: Blob, place: FileHandle, onProgress: Progress, signal: AbortSignal, left: (name: string) => void): Promise<void> {
+async function write(blob: Blob, place: FileHandle, onProgress: Progress, signal: AbortSignal, left: (name: string) => () => void): Promise<void> {
   let opening: Promise<Writing> | undefined, closing: Promise<void> | undefined;
   try {
     signal.throwIfAborted(); // the disk may have been so slow that they gave up before the place was known
@@ -112,32 +117,34 @@ async function write(blob: Blob, place: FileHandle, onProgress: Progress, signal
     closing = file.close();
     await unless(signal, closing);
   } catch (e) {
-    // What was written so far goes away. But once the browser is finishing it, it can't be stopped any more.
-    const came = closing ? closing.then(() => true) : Promise.resolve(opening).then((file) => file?.abort()).then(() => false);
-    const gone = takeAway(place, came.catch(() => false), left).catch(() => {}).then(() => void leaving.delete(place));
-    leaving.set(place, gone);
+    // What was written so far goes away. But once the browser is finishing the file, that can't be stopped any more. For a big one
+    // it takes seconds, because it's checked first, and on a slow disk much longer.
+    const came = closing ? closing.then(() => blob.size) : Promise.resolve(opening).then((file) => file?.abort()).then(() => 0);
+    const gone = came.catch(() => 0).then((size) => takeAway(place, size));
+    const over = gone.catch(() => {}).then(() => void leaving.delete(place));
+    leaving.set(place, over);
+    if (closing && signal.aborted) {
+      let takeBack = () => {};
+      const soon = setTimeout(() => (takeBack = left(place.name)), SOON);
+      gone.then(() => (clearTimeout(soon), takeBack()), (e) => console.error("FileKey: what was cancelled couldn't be deleted.", e));
+    }
     // The download that comes instead may be for the same folder, where the name is free after this. It isn't held up for long, though.
-    if (!signal.aborted) await Promise.race([gone, new Promise((done) => setTimeout(done, 2000))]);
+    if (!signal.aborted) await Promise.race([over, new Promise((done) => setTimeout(done, SOON))]);
     throw e;
   }
 }
 
 /**
  * The browser makes an empty file as soon as the place is chosen, before the page gets to know it, and empties one that's to
- * be replaced. If nothing gets written after all, it mustn't stay there and look like the real one.
- *
- * `came`: is the whole file there all the same? It was cancelled while the browser was finishing it then. For a big one that
- * takes seconds, because it's checked first.
+ * be replaced. If nothing gets written after all, it mustn't stay there and look like the real one, and neither must a whole
+ * one that was cancelled. `size`: how much of it is there. With any other size, it's something that has been saved there
+ * since, from another tab, say.
  */
-async function takeAway(place: FileHandle, came: Promise<boolean>, left: (name: string) => void): Promise<void> {
-  const whole = await came;
-  if (!whole && (await place.getFile()).size) return; // that isn't the empty one
+async function takeAway(place: FileHandle, size: number): Promise<void> {
   try {
-    await place.remove!();
+    if ((await place.getFile()).size === size) await place.remove!();
   } catch (e) {
-    if (!whole || (e as Error).name === "NotFoundError") return;
-    console.error("FileKey: what was cancelled couldn't be deleted.", e);
-    left(place.name);
+    if ((e as Error).name !== "NotFoundError") throw e; // or it's gone already
   }
 }
 

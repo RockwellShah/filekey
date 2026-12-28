@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
-import { downloadTime, safeName, saveFile } from "../web/save.js";
+import { downloadTime, safeName, saveFile, tidying } from "../web/save.js";
 
 describe("safeName", () => {
   test("has nothing in it that a name on disk can't have", () => {
@@ -42,7 +42,11 @@ describe("saveFile", () => {
   const blob = new Blob([new Uint8Array(70 * MB)]);
   const on = new AbortController().signal;
   const save = (what: Blob | string, onProgress: (done: number) => void = () => {}, signal = on) =>
-    saveFile(typeof what === "string" ? new Blob([what]) : what, "a.bin", onProgress, signal, (name) => left.push(name));
+    saveFile(typeof what === "string" ? new Blob([what]) : what, "a.bin", onProgress, signal, says(left));
+  const says = (list: string[]) => (name: string) => {
+    list.push(name);
+    return () => void list.splice(list.indexOf(name), 1);
+  };
   const moment = (ms = 10) => new Promise((done) => setTimeout(done, ms));
   const error = (name: string) => Object.assign(new Error(name), { name });
 
@@ -54,7 +58,7 @@ describe("saveFile", () => {
     const disk = { pieces: [] as number[], closed: false, aborted: false, there: false };
     const fail = (name?: string): void | Promise<never> => {
       if (name === "never") return new Promise<never>(() => {});
-      if (name === "soon" || name === "late") return moment(name === "soon" ? 40 : 2200) as Promise<never>;
+      if (name === "soon" || name === "late") return moment(name === "soon" ? 40 : 2700) as Promise<never>;
       if (name) throw error(name);
     };
     const size = () => (disk.closed ? disk.pieces.reduce((sum, n) => sum + n, 0) : 0);
@@ -104,12 +108,15 @@ describe("saveFile", () => {
     expect(clicked).toHaveLength(0);
   });
 
-  test("giving up halfway leaves nothing behind, not even an empty file", async () => {
+  test("giving up halfway leaves nothing behind, not even an empty file, and until that's gone, the page has something to do", async () => {
     const disk = place();
     const quit = new AbortController();
-    expect(await save(blob, (done) => { if (done) quit.abort(); }, quit.signal)).toEqual({ how: "cancelled", name: "a.bin", emptied: true });
+    expect(tidying()).toBe(false);
+    expect(await save(blob, (done) => { if (done) quit.abort(); }, quit.signal)).toEqual({ how: "cancelled", name: "chosen.bin", emptied: true });
+    expect(tidying()).toBe(true);
     await moment();
     expect(disk).toEqual({ pieces: [32 * MB], closed: false, aborted: true, there: false });
+    expect(tidying()).toBe(false);
     expect(clicked).toHaveLength(0);
   });
 
@@ -140,7 +147,7 @@ describe("saveFile", () => {
       const quit = new AbortController();
       const seen: number[] = [];
       setTimeout(() => quit.abort(), 20);
-      expect(await save("abc", (done) => seen.push(done), quit.signal)).toEqual({ how: "cancelled", name: "a.bin", emptied: true });
+      expect(await save("abc", (done) => seen.push(done), quit.signal)).toEqual({ how: "cancelled", name: "chosen.bin", emptied: true });
       expect(seen[0]).toBe(0); // that's when the page shows a Cancel
       expect(disk.closed).toBe(false);
     }
@@ -173,7 +180,7 @@ describe("saveFile", () => {
    * anybody else. Finishing it, or deleting it, can take until go() is called.
    */
   function lockedPlace(slow: "close" | "remove") {
-    const disk = { file: "", locked: false, happened: [] as string[] };
+    const disk = { file: "", locked: false, happened: [] as string[], /** Another tab, the moment it isn't locked any more. */ then: () => {} };
     const waits: (() => void)[] = [];
     const wait = (what: typeof slow) => (what === slow ? new Promise<void>((done) => waits.push(done)) : undefined);
     const lock = () => {
@@ -209,6 +216,7 @@ describe("saveFile", () => {
                   await wait("close");
                   Object.assign(disk, { file: written, locked: false });
                   disk.happened.push(`${mine} is there`);
+                  disk.then();
                 },
                 abort: async () => { disk.locked = false; },
               };
@@ -265,21 +273,47 @@ describe("saveFile", () => {
     expect(clicked).toHaveLength(1);
   });
 
-  test("if one that was cancelled can't be deleted any more, the page gets to know what it's called", async () => {
-    for (const [remove, when, then] of [
-      ["NoModificationAllowedError", "finishing", ["chosen.bin"]], ["missing", "finishing", ["chosen.bin"]],
-      ["NotFoundError", "finishing", []], [undefined, "finishing", []],
-      ["NoModificationAllowedError", "writing", []], ["missing", "writing", []], // that's just an empty one
-    ] as const) {
-      const disk = place(when === "finishing" ? { close: "soon", remove } : { write: "soon", remove });
-      const quit = new AbortController();
-      setTimeout(() => quit.abort(), 15);
-      expect((await save("abc", () => {}, quit.signal)).how).toBe("cancelled");
-      await moment(60);
-      expect(disk.closed).toBe(when === "finishing");
-      expect(left.splice(0)).toEqual([...then]);
-    }
+  test("what another tab has saved there since isn't deleted with it", async () => {
+    const disk = lockedPlace("close");
+    disk.then = () => (disk.file = "something else");
+    const quit = new AbortController();
+    const first = saveIn(disk, "one", quit);
+    await moment();
+    quit.abort();
+    await first;
+    await disk.go();
+    expect([disk.file, disk.happened]).toEqual(["something else", ["1 begins", "1 is there"]]);
   });
+
+  test("if one that was cancelled isn't gone soon, the page gets to know what it's called, until it is", async () => {
+    const cases = ([
+      // When it was cancelled, what's wrong with the disk, and whether that's said after two seconds, and in the end.
+      ["finishing", { close: "soon" }, false, false],
+      ["finishing", { close: "soon", remove: "NotFoundError" }, false, false],
+      ["finishing", { close: "soon", remove: "NoModificationAllowedError" }, true, true],
+      ["finishing", { close: "soon", remove: "missing" }, true, true],
+      ["finishing", { close: "soon", remove: "never" }, true, true],
+      ["finishing", { close: "late" }, true, false],
+      ["writing", { write: "soon", remove: "NoModificationAllowedError" }, false, false], // that's just an empty one
+      ["writing", { write: "soon", remove: "missing" }, false, false],
+    ] as const).map(([when, fails, soon, end]) => {
+      const disk = place(fails), said: string[] = [], quit = new AbortController();
+      const saved = saveFile(new Blob(["abc"]), "a.bin", () => {}, quit.signal, says(said));
+      setTimeout(() => quit.abort(), 15);
+      return { when, disk, said, saved, soon, end };
+    });
+    const check = (now: "soon" | "end") => {
+      for (const one of cases) expect([one.when, one.said]).toEqual([one.when, one[now] ? ["chosen.bin"] : []]);
+    };
+    for (const { saved } of cases) expect((await saved).how).toBe("cancelled");
+    await moment(100);
+    for (const { said } of cases) expect(said).toEqual([]);
+    await moment(2100);
+    check("soon");
+    await moment(900);
+    check("end");
+    for (const { when, disk } of cases) expect(disk.closed).toBe(when === "finishing");
+  }, 10_000);
 
   test("a slow disk doesn't hold up the download, and if something else is in that place by then, it stays", async () => {
     const [alone, taken] = [0, 1].map(() => {
@@ -289,7 +323,7 @@ describe("saveFile", () => {
     for (const { saved } of [alone!, taken!]) expect(await saved).toEqual({ how: "instead", name: "a.bin" });
     expect(clicked).toHaveLength(2);
     Object.assign(taken!.disk, { pieces: [3], closed: true });
-    await moment(400);
+    await moment(1000);
     expect([alone!.disk.there, taken!.disk.there]).toEqual([false, true]);
   }, 10_000);
 

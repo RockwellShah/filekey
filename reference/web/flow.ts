@@ -2,7 +2,7 @@
 //
 // There's no page in here. words.ts says what a step looks like, view.ts draws it, and app.ts hands in everything that
 // reaches outside (the browser's passkey window, the encryption, saving), so the tests can play all of that.
-import { FileKeyError, HEADER_LEN, type DecodedShareKey, type Identity } from "../src/index.js";
+import { equalCT, FileKeyError, HEADER_LEN, type DecodedShareKey, type Identity } from "../src/index.js";
 import type { Progress } from "./blob-encrypt.js";
 import type { BundleItem } from "./bundle.js";
 import { BIG, freeName, parcelOf, type Decrypted, type Going, type Parcel } from "./crypt.js";
@@ -20,7 +20,7 @@ export type Made = "encrypted" | "forThem" | "decrypted";
 
 export type Trouble =
   | "wrongPasskey" | "oldFile" | "unknownFile" | "otherSite" | "noSpace" | "unreadable" | "failed"
-  | "noPrf" | "newPasskeyNoPrf" | "passkeyNoPrf" | "otherPasskey" | "notCreated"
+  | "noPrf" | "passkeyNoPrf" | "otherPasskey" | "notCreated"
   | "noPasskeys" | "notSecure" | "badLink";
 
 export type Step =
@@ -38,11 +38,12 @@ export type Step =
   | { at: "ready"; made: Made; name: string; place?: Place; send: boolean }
   /** They want to start over, and what's ready hasn't been saved. */
   | { at: "sure"; made: Made; name: string; place?: Place }
-  | { at: "saved"; made: Made; name: string; how: How; many: boolean; keepOpen: boolean; place: Place }
+  /** `original`: what was encrypted is still there, too. */
+  | { at: "saved"; made: Made; name: string; how: How; many: boolean; original: boolean; keepOpen: boolean; place: Place }
   | { at: "sent"; keepOpen: boolean }
   /** What the recovery code is for. `after`: it comes up by itself, once the first file has been saved like this. */
   | { at: "offer"; after?: { how: How; keepOpen: boolean } }
-  /** `several`: there's more than one passkey, and each has its own code. */
+  /** `several`: there may be more than one passkey, and each has its own code. */
   | { at: "code"; code: string; several: boolean }
   | { at: "link"; link: string; send: boolean }
   /** How it works, and the list of what it works on. */
@@ -95,15 +96,15 @@ export interface Notes {
   /** What they're called, also the ones that turned out not to encrypt. */
   names(): string[];
   addName(name: string): void;
-  /** "used": a passkey has worked here before. "recovery_acked": its recovery code was offered or shown. */
+  /** "used": a passkey has worked here before. "recovery_acked": the recovery code of the newest one was offered. */
   has(note: "used" | "recovery_acked"): boolean;
   set(note: "used" | "recovery_acked", to: boolean): void;
 }
 
 type Doable = { is: "encrypt"; parcel: Parcel } | { is: "decrypt"; file: File };
 type Job = Doable | { is: "oldFile" | "unknownFile" | "unreadable"; file: File };
-/** `bundle`: the .zip that went into it, if it's one. */
-interface Result { blob: Blob; name: string; made: Made; bundle?: string }
+/** `bundle`: the .zip that went into it, if it's one. `original`: nothing was saved where what went into it may have been. */
+interface Result { blob: Blob; name: string; made: Made; bundle?: string; original: boolean }
 
 /** Files that the first FileKey made have no FKEY header, only the name. That app still opens them, at v1.filekey.app. */
 const OLD_NAME = /\.(shared[._])?filekey$/i;
@@ -113,11 +114,12 @@ const AT_ONCE = 700;
 const A_WHILE = 15 * 60_000;
 
 const publicSide = ({ staticPkRaw, namespace }: Identity): PublicSide => ({ staticPkRaw, namespace });
+const same = (one: PublicSide | undefined, other: PublicSide | undefined) => !!one && !!other && equalCT(one.staticPkRaw, other.staticPkRaw);
 
 /** In these, the files are waiting for a passkey. */
 const waiting = (step: Step) =>
   ["which", "ask", "shutout"].includes(step.at) ||
-  (step.at === "trouble" && ["noPrf", "newPasskeyNoPrf", "passkeyNoPrf", "notCreated"].includes(step.what));
+  (step.at === "trouble" && ["noPrf", "passkeyNoPrf", "notCreated"].includes(step.what));
 
 /** The date, with the time of day if one isn't enough. */
 const day = (at: number, time = false) => {
@@ -136,12 +138,14 @@ export class Flow {
   private usedAt = 0;
   /**
    * The passkey that the recovery code has to come from: the last one that a file here came out right with. As long as there's
-   * none, it's the one that the last link was made with. They're still known when their keys have been forgotten.
+   * none, it's the one that the last link was made with. `code`: the one whose code was shown last. They're still known when
+   * their keys have been forgotten.
    */
-  private mine: { file?: PublicSide; link?: PublicSide } = {};
+  private mine: { file?: PublicSide; link?: PublicSide; code?: PublicSide } = {};
   /**
-   * A file hasn't opened with the passkey in use. It may have been the wrong one, and so may the next one that's tried on the
-   * file. So before anything gets encrypted, it's asked for again.
+   * The passkey in use may not be the one that's meant to encrypt. A file hasn't opened with it: it may have been the wrong one,
+   * and so may the next one that's tried on the file. Or it was used from the menu while files were waiting, which doesn't say
+   * that it's for them. So before anything gets encrypted, it's asked for again.
    */
   private doubtful = false;
   private jobs: Job[] = [];
@@ -253,7 +257,8 @@ export class Flow {
       case "use": return void this.usePasskey(true, "only" in step ? step.only : undefined);
       case "other":
         this.forget();
-        return void this.usePasskey(true);
+        // A new one may do as well, but it's no help with what an old one encrypted.
+        return ["encrypt", "link"].includes(this.why.to) ? this.askWhich() : void this.usePasskey(true);
       case "create": return void this.createPasskey();
       case "save": case "again":
         if (step.at === "sure") this.show(this.before.pop()!); // whatever comes of it, that question is done with
@@ -383,14 +388,10 @@ export class Flow {
     void this.usePasskey(false);
   }
 
-  /**
-   * Back to the files' own step. A locked one that has been waiting for a passkey is tried with the one that's in use by now,
-   * if there is one. Which passkey encrypts a file, though, the person says on that step, and not by what they did from the
-   * menu in the meantime.
-   */
+  /** Back to the files' own step. If they've been waiting for a passkey, there may be one in use by now. */
   private resume(own: Step): void {
-    if (waiting(own) && this.why.to === "decrypt" && this.keysTo("decrypt")) return this.go();
-    if (own.at === "which") return this.askWhich(); // there may be one that has been created
+    if (waiting(own) && this.keysTo(this.why.to)) return this.go();
+    if (own.at === "which") return this.askWhich(); // or one that has been created
     this.show("place" in own ? { ...own, place: this.place } : own); // more files may have joined
   }
 
@@ -415,7 +416,7 @@ export class Flow {
         this.stop = going.cancel;
         const blob = await going.result;
         const name = safeName(`${parcel.name}${link ? ".shared" : ""}.filekey`);
-        result = { blob, name, made: link ? "forThem" : "encrypted", bundle: parcel.zip ? parcel.name : undefined };
+        result = { blob, name, made: link ? "forThem" : "encrypted", bundle: parcel.zip ? parcel.name : undefined, original: true };
       } else {
         const { doubtful } = this;
         this.doubtful = true; // until it has opened, so also if they cancel it before that
@@ -423,7 +424,7 @@ export class Flow {
         this.stop = going.cancel;
         const { blob, metadata } = await going.result;
         if (run === this.run) this.doubtful = doubtful;
-        result = { blob, name: safeName(metadata.filename), made: "decrypted" };
+        result = { blob, name: safeName(metadata.filename), made: "decrypted", original: true };
       }
     } catch (e) {
       if (run !== this.run) return;
@@ -467,10 +468,12 @@ export class Flow {
       console.error("FileKey: saving didn't work.", e);
       return { how: "cancelled", name: "", emptied: true };
     });
+    // The browser empties a place as soon as it's chosen. That may have been the original's, which has no .filekey at its end.
+    if (how === "instead" || !/\.filekey$/i.test(name)) result.original = false;
     if (run !== this.run) return;
     this.saving = -1;
     this.stop = null;
-    // This may have been the place where it was before, also if that's in the downloads. Then that one is gone now.
+    // Or it's where this one was before, also if that's in the downloads. Then that one is gone now.
     if (emptied && step.at === "saved") return this.showResult();
     if (how === "cancelled") return this.show(step);
     if (result.bundle) this.bundles.add(result.bundle);
@@ -479,9 +482,9 @@ export class Flow {
     const goesOn = this.n + 1 < this.jobs.length;
     // Straight on to the next file, unless this one isn't where it was meant to be.
     if (goesOn && how !== "instead") return this.next();
-    const { downloading: keepOpen, place } = this;
-    const saved: Step = { at: "saved", made: result.made, name, how, many: !!result.bundle, keepOpen, place };
-    if (goesOn || step.at !== "ready" || how === "instead" || result.made === "forThem" || !this.offersCode()) return this.show(saved);
+    const { downloading: keepOpen, place } = this, { made, bundle, original } = result;
+    const saved: Step = { at: "saved", made, name, how, many: !!bundle, original, keepOpen, place };
+    if (goesOn || step.at !== "ready" || how === "instead" || made === "forThem" || !this.offersCode()) return this.show(saved);
     this.before.push(saved);
     this.goal = "code";
     this.show({ at: "offer", after: { how, keepOpen } });
@@ -525,6 +528,7 @@ export class Flow {
     this.identity = identity;
     this.usedAt = this.o.now();
     if (to === "encrypt") this.doubtful = false;
+    else if (to !== "decrypt" && this.n + (this.result ? 1 : 0) < this.jobs.length) this.doubtful = true; // files are still in line
   }
 
   private forget(): void {
@@ -556,7 +560,7 @@ export class Flow {
       if (run !== this.run) return;
       this.stop = null;
       if (e instanceof NoPrf) return this.trouble("noPrf");
-      if (e instanceof PasskeyWithoutPrf) return this.trouble("newPasskeyNoPrf");
+      if (e instanceof PasskeyWithoutPrf) return this.trouble("passkeyNoPrf");
       if (turnedDown(e)) return this.show(before);
       console.error("FileKey: the passkey couldn't be created.", e);
       return this.trouble("notCreated");
@@ -614,7 +618,7 @@ export class Flow {
         if (got) {
           code = got.code;
           this.take(got.identity, "code");
-          this.o.notes.set("recovery_acked", true);
+          this.mine.code = publicSide(got.identity);
         }
       } else {
         const identity = await this.o.unlock(quit.signal, only);
@@ -637,7 +641,7 @@ export class Flow {
     this.stop = null;
     if (goal === "files") this.go();
     else if (goal === "link") this.showLink();
-    else if (code) this.show({ at: "code", code, several: this.o.notes.created().length > 1 });
+    else if (code) this.show({ at: "code", code, several: this.o.notes.created().length > 1 || this.owesCode });
     else this.trouble("otherPasskey");
   }
 
@@ -659,12 +663,17 @@ export class Flow {
     this.show({ at: "link", link: this.o.linkOf(this.identity!), send: this.o.canSendLink() });
   }
 
-  /** Once for each passkey that was created in this browser: after the first file, unless they've had its code already. */
-  private offersCode(): boolean {
+  /** A passkey was created in this browser, and its recovery code hasn't been offered yet. */
+  private get owesCode(): boolean {
     const { notes } = this.o;
-    if (notes.has("recovery_acked") || !notes.created().length) return false;
-    notes.set("recovery_acked", true);
-    return true;
+    return notes.created().length > 0 && !notes.has("recovery_acked");
+  }
+
+  /** That's done once for each of them: after its first file, unless its code is the one that was shown last. */
+  private offersCode(): boolean {
+    if (!this.owesCode) return false;
+    this.o.notes.set("recovery_acked", true);
+    return !same(this.mine.code, this.mine.file);
   }
 
   // ---- the rest ----
