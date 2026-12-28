@@ -1,6 +1,6 @@
 {
-  "name": "FileKey",
-  "short_name": "FileKey",
+  "name": "FileKey 1.13",
+  "short_name": "FileKey 1.13",
   "description": "Encrypt and share files using passkeys. No accounts, no tracking, and nothing leaves your device. Free and open source.",
   "id": "/",
   "start_url": "/web/",

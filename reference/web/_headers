@@ -1,0 +1,21 @@
+# What Cloudflare sends along with each file of the copy at v113.filekey.app. The first eight are filekey.app's own, from
+# ../vercel.json. The ninth keeps the copy out of search engines.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-K40ntzV/JtQILQorxN/KDhC8GCsPowJYD4kS92m06y4='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; upgrade-insecure-requests
+  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY
+  Permissions-Policy: publickey-credentials-get=(self), publickey-credentials-create=(self), accelerometer=(), camera=(), microphone=(), geolocation=(), gyroscope=(), magnetometer=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  X-Robots-Tag: noindex, nofollow
+
+# The recovery tool is for keeping. Cloudflare has it at both addresses.
+/recover.html
+  Content-Disposition: attachment; filename="filekey-recovery.html"
+/recover
+  Content-Disposition: attachment; filename="filekey-recovery.html"
+
+/source.txt
+  Content-Type: text/plain; charset=utf-8

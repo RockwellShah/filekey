@@ -3,22 +3,18 @@
 // (the crypto is all client-side). Strategy: network-first, so an online reload
 // always gets fresh code, falling back to cache when offline.
 //
-// "Network" has to mean the server, not the browser's HTTP cache: Cloudflare's Browser Cache TTL stretches
-// the scripts (/dist/*.js, /sw.js, /home.js, /blog.js) to max-age=14400, and a plain fetch(req) would
-// serve that copy for up to 4 hours after a deploy (the Update button's reload included). So the shell is
-// precached and subresources are fetched with cache: "no-cache", which revalidates every time (a cheap 304
-// when nothing changed). vercel.json also sends Cache-Control: no-cache for those scripts. Navigations keep
+// "Network" has to mean the server, not the browser's HTTP cache. So the shell is precached and subresources are
+// fetched with cache: "no-cache", which revalidates every time (a cheap 304 when nothing changed). Navigations keep
 // their own mode (HTML is served max-age=0, and a reload already revalidates), as do requests that set one
 // (version.json is fetched no-store).
 const CACHE = "filekey-ref-v9";
-// The app lives at /web/; / is the homepage. The homepage and /home.js are precached too: a copy installed
-// before the app moved still starts at /, and home.js sends that launch on to /web/, so it must work offline.
+// This copy has no homepage: / only leads to the app at /web/, here as on the server (web/_redirects).
 // /dist/worker.js is precached so large-file (>=64MB) encrypt/decrypt works offline on first run, not
 // only after a prior online large-file op network-cached it.
-const SHELL = ["/web/", "/dist/app.js", "/dist/worker.js", "/recover.html", "/manifest.json", "/icon.svg", "/logo.svg", "/fonts/inter.woff2", "/", "/home.js"];
+const SHELL = ["/web/", "/dist/app.js", "/dist/worker.js", "/recover.html", "/manifest.json", "/icon.svg", "/logo.svg", "/fonts/inter.woff2", "/older.js"];
 // The raster icons (~9 KB) are cosmetic offline, so they precache best-effort: a flaky
 // icon fetch must never abort the whole shell upgrade (addAll is all-or-nothing).
-const SHELL_OPTIONAL = ["/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon.ico", "/blog.js"];
+const SHELL_OPTIONAL = ["/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon.ico"];
 
 const revalidate = (urls) => urls.map((u) => new Request(u, { cache: "no-cache" }));
 
@@ -44,10 +40,6 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   // Let cross-origin requests (e.g. the web font) go straight to the network.
   if (url.origin !== self.location.origin) return;
-  // The Mac download (/mac/FileKey.dmg, about 2 MB) and the Mac page's video (/mac/video.mp4, about 12 MB) are
-  // never worth keeping offline: pass them straight through. The video also needs its Range header, which the
-  // copy made below (new Request(req, {...}) on a no-cors request) would drop, so it would arrive whole every time.
-  if (/\.(dmg|mp4)$/.test(url.pathname)) return;
   const fresh = req.mode !== "navigate" && req.cache === "default" ? new Request(req, { cache: "no-cache" }) : req;
   event.respondWith(
     fetch(fresh)
@@ -63,12 +55,11 @@ self.addEventListener("fetch", (event) => {
       .catch(() =>
         caches.match(req).then((cached) => {
           if (cached) return cached;
-          // Offline and uncached (say, the address had a query string): the app's address gets the app,
-          // the homepage's gets the homepage. The policy and Mac pages are their own documents, so
-          // don't pass another page off as them; a missed sub-resource gets a real 504, not the wrong page.
+          // Offline and uncached (say, the address had a query string): the app's address gets the app, and / leads
+          // there. A missed sub-resource gets a real 504, not the wrong page.
           const path = url.pathname;
           if (req.mode === "navigate" && /^\/web(\/|$)/.test(path)) return caches.match("/web/");
-          if (req.mode === "navigate" && (path === "/" || path === "/index.html")) return caches.match("/");
+          if (req.mode === "navigate" && path === "/") return Response.redirect("/web/");
           return new Response("offline", { status: 504, statusText: "Offline" });
         }),
       ),

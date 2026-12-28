@@ -3,27 +3,26 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>FileKey: encrypt and share files with passkeys</title>
+<title>FileKey 1.13 (older version)</title>
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#ffffff">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="FileKey">
+<meta name="apple-mobile-web-app-title" content="FileKey 1.13">
 <meta name="description" content="Encrypt and share files using passkeys. No accounts, no tracking, and nothing leaves your device. Free and open source.">
-<link rel="canonical" href="https://filekey.app/web/">
+<meta name="robots" content="noindex, nofollow">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="FileKey">
-<meta property="og:url" content="https://filekey.app/web/">
-<meta property="og:title" content="FileKey: encrypt and share files with passkeys">
+<meta property="og:title" content="FileKey 1.13 (older version)">
 <meta property="og:description" content="Encrypt and share files using passkeys. No accounts, no tracking, and nothing leaves your device. Free and open source.">
 <meta property="og:image" content="https://filekey.app/og.png">
 <meta property="og:image:width" content="2000">
 <meta property="og:image:height" content="1050">
 <meta property="og:image:alt" content="FileKey: encrypt and share files with passkeys">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="FileKey: encrypt and share files with passkeys">
+<meta name="twitter:title" content="FileKey 1.13 (older version)">
 <meta name="twitter:description" content="Encrypt and share files using passkeys. No accounts, no tracking, and nothing leaves your device. Free and open source.">
 <meta name="twitter:image" content="https://filekey.app/og.png">
 <style>
@@ -474,9 +473,28 @@ html[data-theme="dark"] .warning_filekey_icon{fill:#f0b86a;}
 html[data-theme="dark"] .failed_dp{border-color:#ff5a5255;}
 html[data-theme="dark"] .warning_dp{border-color:#f0b86a55;}
 </style>
+<style>
+/* Only in this copy: the line at the top. What the page above keeps in place up there moves down by the line's height. */
+:root{--older:40px;}
+#older{position:fixed;top:0;left:0;width:100%;height:var(--older);z-index:1200;display:flex;align-items:center;justify-content:center;gap:.4em;background:#eaf2fe;color:#0d0d0d;font-size:14px;line-height:1;white-space:nowrap;}
+#older a{padding:13px 0;color:#0e63d6;font-weight:500;text-decoration:none;}
+#older a:hover{color:#1377F9;}
+#older a:focus-visible{outline:2px solid #1377F9;outline-offset:-6px;}
+#logo_container, #chiz_container{top:var(--older);}
+#main_container{padding-top:calc(15vh + var(--older));}
+html{scroll-padding-top:var(--older);} /* the changelog scrolls to just below the header */
+@media screen and (min-width:1081px){body::before{top:var(--older);}}
+@media (max-width:480px){#older{font-size:13px;}#older_start{display:none;}}
+@media (max-width:360px){#older{font-size:11.5px;}}
+html[data-theme="dark"] #older{background:#16263f;color:#f2f2f5;}
+html[data-theme="dark"] #older a{color:#79b3ff;}
+html[data-theme="dark"] #older a:hover{color:#a9cfff;}
+</style>
 <script>/* apply saved theme before paint; default auto (follows the OS unless set to light), avoids a flash */try{var t=localStorage.getItem('filekey-theme');if(t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.dataset.theme='dark';var m=document.querySelector('meta[name="theme-color"]');if(m)m.content='#0c0c0e';}}catch(e){}</script>
 </head>
 <body>
+
+<div id=older><span><span id=older_start>This is </span>FileKey 1.13, an older version.</span><a href="https://filekey.app/web/">Go to the current one</a></div>
 
 <div id=drag_window>
 	<div id=file_drag_zone></div>
@@ -557,5 +575,6 @@ html[data-theme="dark"] .warning_dp{border-color:#f0b86a55;}
 </div>
 
 <script type="module" src="/dist/app.js"></script>
+<script src="/older.js"></script>
 </body>
 </html>
