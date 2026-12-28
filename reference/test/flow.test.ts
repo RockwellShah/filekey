@@ -1094,6 +1094,16 @@ describe("saving", () => {
     expect(page.at).toBe("saved");
   });
 
+  test("Done goes back to the start, and the next file doesn't need the passkey again", async () => {
+    const page = await ready({});
+    await page.press("Save");
+    await page.press("Done");
+    expect(page.at).toBe("start");
+    await page.drop(...loose(file("b.txt")));
+    expect(page.screen).toMatchObject({ title: "Encrypted with your passkey", name: { name: "b.txt.filekey" }, part: undefined });
+    expect(page.asked).toEqual(["use"]);
+  });
+
   test("one that isn't where it was meant to be says so, also with more files behind it", async () => {
     const hows = ["instead", "instead", "saved", "saved"] as const;
     let n = 0;
@@ -1549,6 +1559,16 @@ describe("the page that somebody's link opens", () => {
     await page.press("Send Again…");
     expect(page.screen.title).toBe("Now send it to them");
     expect(page.saved).toHaveLength(1);
+  });
+
+  test("Done goes back to the start, where there's room for the next one", async () => {
+    const page = open({ link: mine, canSend: () => true });
+    for (const way of ["Send…", "Save"]) {
+      await page.drop(...loose(file("a.txt")));
+      await page.press(way);
+      await page.press("Done");
+      expect(page.screen.title).toBe("Drop files in to encrypt them");
+    }
   });
 
   test("a file that joined later gets its turn after the first was sent", async () => {
