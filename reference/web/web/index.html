@@ -138,14 +138,15 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 @keyframes pop{from{transform:scale(.86);}}
 @keyframes open{from{transform:rotate(0);}}
 
-.box h1,.big{font-size:44px;line-height:52px;font-weight:600;letter-spacing:-.032em;text-wrap:balance;}
+.box h1,.big{font-size:44px;line-height:52px;font-weight:600;letter-spacing:-.032em;text-wrap:balance;overflow-wrap:break-word;}
 .say p{max-width:560px;font-size:21px;line-height:30px;color:var(--muted);text-wrap:balance;}
 .whole{display:inline-block;}
 .dot{margin:0 3px;font-weight:700;}
 .say .name{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .say .name.all{white-space:normal;overflow-wrap:anywhere;}
 .cut{display:flex;justify-content:center;white-space:pre;}
-.head{min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.head{min-width:0;flex-shrink:9999;overflow:hidden;text-overflow:ellipsis;}
+.tail{min-width:0;overflow:hidden;display:flex;justify-content:flex-end;} /* if not even this has room, it still ends with its end */
 .bar{width:100%;max-width:380px;height:8px;margin-top:16px;border-radius:4px;background:var(--track);overflow:hidden;}
 .bar div{height:8px;border-radius:4px;background:var(--accent);}
 .say .part{font-size:17px;line-height:24px;font-variant-numeric:tabular-nums;}
@@ -241,6 +242,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 	.now,.at-code .now,.at-link .now,.at-works .now{padding-top:44px;padding-bottom:28px;gap:22px;}
 	.box{min-height:0;}
 }
+@media (max-height:480px) and (max-width:640px){.now,.at-code .now,.at-link .now,.at-works .now{padding-top:62px;}} /* below the X */
 /* On a phone, nothing gets dropped. So there's no outline for it, and the page itself is the box. Under the buttons there's
    one line of small ones, always in the same place: at the start it's the one below the box, and then it's the box's own. */
 @media (max-width:640px) and (hover:none){
