@@ -31,6 +31,7 @@ const STEPS: Step[] = [
   ...PLACES.flatMap((place) => [
     ...(["reading", "encrypting", "decrypting", "saving"] as const).map((doing): Step => ({ at: "work", doing, name: NAME, done: 0, total: 0, place })),
     ...(["encrypted", "forThem", "decrypted"] as Made[]).map((made): Step => ({ at: "ready", made, name: NAME, place, send: made === "forThem" })),
+    { at: "sure", made: "encrypted", name: NAME, place } as Step,
     ...WHYS.flatMap((why) => TROUBLES.map((what): Step => ({
       at: "trouble", what, why, place, over: !("name" in why),
       site: what === "oldFile" ? "v1.filekey.app" : undefined, passkey: what === "newPasskeyNoPrf" ? "FileKey" : undefined,
@@ -74,9 +75,10 @@ describe("every step", () => {
   });
 
   // On a phone, it stands right under the buttons, in words.
-  test("where the X gives something up, it says Cancel", () => {
+  test("the X says Start Over where something is ready, and Cancel before that", () => {
     for (const { step, screen: { x } } of screens) {
-      if (step.at === "saved") expect(x).toBe(step.place.n < step.place.of ? "Start Over" : undefined);
+      if (step.at === "ready") expect(x).toBe("Start Over");
+      else if (step.at === "saved") expect(x).toBe(step.place.n < step.place.of ? "Start Over" : undefined);
       else if (step.at === "trouble" && step.over) expect(x).toBe(STUCK.includes(step.what) ? undefined : "Close");
       else if (x) expect(x).toBe("Cancel");
     }
@@ -88,7 +90,7 @@ describe("every step", () => {
       return [...buttons, ...low].map((b) => b.does);
     };
     for (const step of STEPS) {
-      if (!("place" in step) || step.at === "work" || (step.at === "ask" && !step.press)) continue; // these have a Cancel
+      if (!("place" in step) || step.at === "work" || step.at === "sure" || (step.at === "ask" && !step.press)) continue; // these have a Cancel
       expect(ways(step).includes("skip")).toBe(step.place?.n === 1 && step.place.of === 3);
     }
   });

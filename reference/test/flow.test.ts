@@ -114,6 +114,12 @@ function open(settings: { known?: boolean; created?: number[]; link?: Identity; 
       flow.act(action);
       await page.settle();
     },
+    /** Starts over, although what's ready hasn't been saved. */
+    async giveUp() {
+      await page.press("Start Over");
+      expect(page.at).toBe("sure");
+      await page.press("Start Over");
+    },
   };
   return page;
 }
@@ -231,7 +237,7 @@ describe("encrypting for the first time", () => {
     const page = open({ known: true });
     page.passkeys.push(mine, another);
     await page.drop(...loose(file("a.txt")));
-    await page.press("Cancel");
+    await page.giveUp();
     expect(page.at).toBe("start");
     for (const name of ["b.txt", "c.txt"]) {
       page.wait(10);
@@ -586,7 +592,7 @@ describe("several at once", () => {
     page.passkeys.push(mine);
     const two = () => page.drop(...loose(file("a"), file("b")));
     await two();
-    await page.press("Cancel");
+    await page.giveUp();
     for (const name of ["filekey-bundle.zip.filekey", "filekey-bundle-2.zip.filekey"]) {
       await two();
       expect(page.screen.name).toEqual({ name });
@@ -713,13 +719,46 @@ describe("saving", () => {
     expect(page.flow.free).toBe(true);
   });
 
+  test("starting over asks first, and every answer does what it says", async () => {
+    const page = await ready({});
+    await page.press("Start Over");
+    expect(page.screen).toMatchObject({ title: "Start over without saving?", name: { name: "a.txt.filekey" } });
+    expect(page.flow.unsaved).toBe(true);
+    await page.press("Cancel");
+    expect(page.at).toBe("ready");
+    await page.press("Start Over");
+    await page.press("Save");
+    expect(page.at).toBe("saved");
+    expect(page.saved).toHaveLength(1);
+    await page.drop(...loose(file("b.txt")));
+    await page.giveUp();
+    expect(page.at).toBe("start");
+    expect(page.flow.unsaved).toBe(false);
+    expect(page.saved).toHaveLength(1);
+  });
+
+  test("whatever comes instead of an answer leads back to the result", async () => {
+    const page = await ready({ saveFile: async () => ({ how: "cancelled", name: "" }) });
+    await page.press("Start Over");
+    await page.press("Save");
+    expect(page.at).toBe("ready");
+    await page.press("Start Over");
+    page.flow.act("link");
+    await page.settle();
+    await page.press("Done");
+    expect(page.at).toBe("ready");
+    await page.press("Start Over");
+    await page.drop(...loose(file("b.txt")));
+    expect(page.screen).toMatchObject({ title: "Encrypted with your passkey", name: { name: "a.txt.filekey" }, part: "1 of 2" });
+  });
+
   test("leaving while the file is still being opened doesn't hold up the page", async () => {
     let quit = false;
     const page = await ready({ saveFile: (_blob, _name, _onProgress, signal) => new Promise(() => signal.addEventListener("abort", () => (quit = true))) });
     await page.press("Save");
     expect(page.at).toBe("ready");
     expect(page.flow.busy).toBe(true);
-    await page.press("Cancel");
+    await page.giveUp();
     expect(quit).toBe(true);
     expect(page.at).toBe("start");
     expect(page.flow.free).toBe(true);
@@ -971,7 +1010,7 @@ describe("from the menu", () => {
     page.passkeys.push(mine);
     await menu(page, "link");
     await page.drop(...loose(file("a.txt")));
-    await page.press("Cancel");
+    await page.giveUp();
     expect(page.at).toBe("start");
   });
 
@@ -1017,7 +1056,7 @@ describe("how it works", () => {
     const page = read();
     await page.drop(...loose(file("a.txt")));
     expect(page.at).toBe("ready");
-    await page.press("Cancel");
+    await page.giveUp();
     expect(page.at).toBe("start");
   });
 

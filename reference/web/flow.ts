@@ -31,6 +31,8 @@ export type Step =
   | { at: "shutout"; why: Why; place?: Place }
   | { at: "work"; doing: "reading" | "encrypting" | "decrypting" | "saving"; name: string; done: number; total: number; place?: Place }
   | { at: "ready"; made: Made; name: string; place?: Place; send: boolean }
+  /** They want to start over, and what's ready hasn't been saved. */
+  | { at: "sure"; made: Made; name: string; place?: Place }
   /** `keepOpen`: the browser may still be busy with a big download from this page. */
   | { at: "saved"; made: Made; name: string; how: How; many: boolean; keepOpen: boolean; place: Place }
   | { at: "sent"; keepOpen: boolean }
@@ -48,7 +50,7 @@ type How = Exclude<Saved["how"], "cancelled">;
 /** What a button does. The page takes care of the first ones itself. */
 export type Action =
   | "files" | "folder" | "copy" | "sendLink" | "leave"
-  | "use" | "other" | "create" | "save" | "again" | "send" | "retry" | "skip" | "code" | "link" | "how" | "works" | "close";
+  | "use" | "other" | "create" | "save" | "again" | "send" | "retry" | "skip" | "code" | "link" | "how" | "works" | "close" | "restart";
 
 /** Everything outside this file. */
 export interface Outside {
@@ -130,7 +132,10 @@ export class Flow {
   private downloads = 0;
   /** What the passkey is wanted for: the files, or something from the menu. */
   private goal: "files" | "code" | "link" = "files";
-  /** What's under the box's step: the files' own step under something from the menu, and either of them under the list of what works. */
+  /**
+   * What's under the box's step: the files' own step under something from the menu, either of them under the list of what works,
+   * and a result under the question whether to start over without it.
+   */
   private readonly before: Step[] = [];
   /** Goes up when something new begins, so that an answer to anything older is dropped. */
   private run = 0;
@@ -228,7 +233,9 @@ export class Flow {
         this.forget();
         return void this.usePasskey(true);
       case "create": return void this.createPasskey();
-      case "save": case "again": return void this.save();
+      case "save": case "again":
+        if (step.at === "sure") this.step = this.before.pop()!; // whatever comes of it, that question is done with
+        return void this.save();
       case "send": return void this.send();
       case "retry": return this.go();
       case "skip": return this.next();
@@ -236,6 +243,7 @@ export class Flow {
       case "how": case "works":
         this.before.push(step);
         return this.show({ at: action });
+      case "restart": return this.restart();
     }
   }
 
@@ -243,6 +251,12 @@ export class Flow {
   close(): void {
     const { step } = this;
     if (step === this.home) return;
+    if (step.at === "ready") {
+      this.begin(); // ends saving it, if the disk doesn't answer
+      this.before.push(step);
+      const { made, name, place } = step;
+      return this.show({ at: "sure", made, name, place });
+    }
     if (step.at === "work" && step.doing === "saving") return this.stop?.(); // and then save() shows the result again
     this.begin();
     if (step.at === "work" && step.doing === "reading") return; // what was there before is back

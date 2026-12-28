@@ -150,7 +150,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
     case "ready": {
       const save: Button = { does: "save", label: "Save", icon: "download", main: !step.send };
       return {
-        icon: step.made === "decrypted" ? "unlocked" : "locked", x: "Cancel",
+        icon: step.made === "decrypted" ? "unlocked" : "locked", x: "Start Over",
         title: step.made === "decrypted" ? "Decrypted" : step.made === "encrypted" ? "Encrypted with your passkey" : "Encrypted",
         name: { name: step.name },
         part: placeOf(step.place),
@@ -158,6 +158,15 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         low: goesOn(step.place) ? [SKIP] : [],
       };
     }
+
+    case "sure":
+      return {
+        icon: step.made === "decrypted" ? "unlocked" : "locked", x: "Cancel",
+        title: "Start over without saving?",
+        name: { name: step.name },
+        part: placeOf(step.place),
+        buttons: [{ does: "restart", label: "Start Over" }, { does: "save", label: "Save", icon: "download", main: true }],
+      };
 
     case "saved": {
       const { made, how } = step;
