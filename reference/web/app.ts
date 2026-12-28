@@ -227,11 +227,18 @@ window.addEventListener("keydown", (e) => {
     menuButton.focus();
   } else if (flow.step.at !== "ready") flow.close(); // what isn't saved yet only goes away with its own button
 });
-$("brand").addEventListener("click", (e) => {
-  if (e.metaKey || e.ctrlKey || e.shiftKey) return; // it opens in another tab or window
-  e.preventDefault();
-  if (!flow.busy && !flow.unsaved) flow.reset();
-});
+const brand = $<HTMLAnchorElement>("brand");
+if (guest) {
+  // They may want to know what FileKey is. If there's something that isn't saved, the browser asks first.
+  brand.href = "/";
+  brand.setAttribute("aria-label", "FileKey home");
+} else {
+  brand.addEventListener("click", (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return; // it opens in another tab or window
+    e.preventDefault();
+    if (!flow.busy && !flow.unsaved) flow.reset();
+  });
+}
 document.querySelector(".skip")!.addEventListener("click", (e) => {
   e.preventDefault();
   view.focus();
