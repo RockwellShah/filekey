@@ -206,7 +206,7 @@ export class Flow {
     const before = this.step;
     const run = this.begin(() => { // stopping it leaves everything as it was
       this.show(before);
-      if (before.at === "code" && this.expired) this.close(); // by now, it may be somebody else who'd see it
+      this.tick();
     });
     this.show({ at: "work", doing: "reading", name: "", done: 0, total: 0 });
     let jobs: Job[] | null = null;
@@ -248,7 +248,7 @@ export class Flow {
         return void this.usePasskey(true);
       case "create": return void this.createPasskey();
       case "save": case "again":
-        if (step.at === "sure") this.step = this.before.pop()!; // whatever comes of it, that question is done with
+        if (step.at === "sure") this.show(this.before.pop()!); // whatever comes of it, that question is done with
         return void this.save();
       case "send": return void this.send();
       case "retry": return this.go();
@@ -286,6 +286,11 @@ export class Flow {
     this.begin();
     this.startOver();
     this.show(this.home);
+  }
+
+  /** The page calls this now and then. A recovery code doesn't stay open for long: by now it may be somebody else who sees it. */
+  tick(): void {
+    if (this.step.at === "code" && this.expired) this.close();
   }
 
   /** As if the page had just been opened: the passkey isn't in use any more, either. */

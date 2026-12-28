@@ -284,7 +284,10 @@ async function checkVersion(): Promise<void> {
 document.body.classList.toggle("guest", guest);
 draw();
 void checkVersion();
+setInterval(() => flow.tick(), 30_000);
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") void checkVersion();
+  if (document.visibilityState !== "visible") return;
+  flow.tick();
+  void checkVersion();
 });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {}); // it works offline, and can be installed

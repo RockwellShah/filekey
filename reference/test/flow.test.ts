@@ -856,6 +856,15 @@ describe("saving", () => {
     expect(page.screen).toMatchObject({ title: "Encrypted with your passkey", name: { name: "a.txt.filekey" }, part: "1 of 2" });
   });
 
+  test("while the browser asks where to save it, the page shows the result again, with a Start Over that works", async () => {
+    const page = await ready({ saveFile: (_, name, __, signal) => new Promise((done) => signal.addEventListener("abort", () => done({ how: "cancelled", name }))) });
+    await page.press("Start Over");
+    await page.press("Save");
+    expect(page.seen.slice(-2)).toEqual(["sure", "ready"]);
+    await page.giveUp();
+    expect(page.at).toBe("start");
+  });
+
   test("leaving while the file is still being opened doesn't hold up the page", async () => {
     let quit = false;
     const page = await ready({ saveFile: (_blob, _name, _onProgress, signal) => new Promise(() => signal.addEventListener("abort", () => (quit = true))) });
@@ -1081,16 +1090,18 @@ describe("from the menu", () => {
     expect(nothingYet.flow.step).toMatchObject({ at: "code", code: "the code of another" });
   });
 
-  test("a code that has been open for long isn't shown again, once files were on top of it", async () => {
-    for (const [minutes, then] of [[1, "code"], [16, "start"]] as const) {
+  test("a code doesn't stay open for long, also when files are on top of it", async () => {
+    for (const covered of [false, true]) for (const [minutes, then] of [[1, "code"], [16, "ready"]] as const) {
       const page = open({ known: true });
-      page.passkeys.push(mine);
+      page.passkeys.push(mine, mine);
+      await page.drop(...loose(file("a.txt")));
       await menu(page, "code");
       await page.press("Show My Code");
       page.wait(minutes);
-      void page.flow.add(new Promise(() => {})); // a folder that takes its time
-      await page.press("Cancel");
-      expect(page.at).toBe(then);
+      if (covered) void page.flow.add(new Promise(() => {})); // a folder that takes its time
+      page.flow.tick();
+      if (covered) await page.press("Cancel");
+      expect(page.at).toBe(then); // and nothing that isn't saved goes with it
     }
   });
 
