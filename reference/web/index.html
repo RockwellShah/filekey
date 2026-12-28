@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FileKey: Encrypt files with Passkeys</title>
-<meta name="description" content="Encrypt any file or folder with your passkey. Free and open source.">
+<meta name="description" content="Encrypt any file or folder with your passkey, right on your device. Free and open source, for Mac, Windows, Linux and your browser.">
 <link rel="canonical" href="https://filekey.app/">
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
@@ -326,7 +326,7 @@ a.dl-opt:hover{background:var(--surface);}
 		</div></li>
 		<li><div>
 			<h3>It's secure</h3>
-			<p>Files are encrypted locally on your device using your own passkey with AES-256 encryption, the same standard trusted by the US government for top secret information.</p>
+			<p>Files are encrypted locally on your device using your own passkey with AES-256 encryption, the same standard trusted by the US government for top secret information. <a href="/passkey-encryption/">How passkey encryption works</a></p>
 		</div></li>
 		<li><div>
 			<h3>It's free</h3>
@@ -366,7 +366,7 @@ a.dl-opt:hover{background:var(--surface);}
 		<details class="q"><summary>Where do my files go?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary>
 			<p>Nowhere. Encryption happens on your device, in the app or in your browser. FileKey has no server, no upload path, and no cloud. You keep the <code>.filekey</code> file wherever you like and send it however you like.</p></details>
 		<details class="q"><summary>How does the encryption work?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary>
-		<p>FileKey derives your encryption identity from a passkey. When you create your FileKey, a passkey is registered against the app's domain (filekey.app) as the relying party. Authenticating runs the passkey's PRF extension over a fixed input, producing a deterministic secret that never leaves your device. That secret is run through HKDF-SHA-256 to derive your long-term identity key pair, so the same passkey always reproduces the same identity, and nothing has to be stored beyond the passkey itself. For the full details, see <a href="https://github.com/RockwellShah/filekey" target="_blank" rel="noopener noreferrer">FileKey on GitHub<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a>.</p></details>
+		<p>FileKey derives your encryption identity from a passkey. When you create your FileKey, a passkey is registered against the app's domain (filekey.app) as the relying party. Authenticating runs the passkey's PRF extension over a fixed input, producing a deterministic secret that never leaves your device. That secret is run through HKDF-SHA-256 to derive your long-term identity key pair, so the same passkey always reproduces the same identity, and nothing has to be stored beyond the passkey itself. Our guide to <a href="/passkey-encryption/">encrypting files with a passkey</a> explains it in plain words. For the full details, see <a href="https://github.com/RockwellShah/filekey" target="_blank" rel="noopener noreferrer">FileKey on GitHub<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a>.</p></details>
 		<details class="q"><summary>What if I lose my passkey?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary>
 			<p>Passkeys sync through iCloud Keychain or Google Password Manager, so they follow you to a new phone or computer. For the worst case, save your 24-word recovery code once. It restores access to everything, and the <a href="/recover.html" download="filekey-offline-recovery.html">offline recovery tool<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></a> works even without filekey.app.</p></details>
 		<details class="q"><summary>Is it free?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary>

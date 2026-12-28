@@ -7,6 +7,8 @@ import { join } from "node:path";
 type Rule = { source: string; has?: { value: string }[] };
 type Redirect = Rule & { destination: string; permanent: boolean };
 type Headers = Rule & { headers: { key: string; value: string }[] };
+/** Where a visitor is sent, or else the headers that come with the file. */
+type Answer = string | Record<string, string>;
 
 const read = (name: string) => readFileSync(join(import.meta.dir, "..", name), "utf8");
 const lines = (name: string) => read(name).split("\n").filter((line) => line.trim() && !line.startsWith("#"));
@@ -14,8 +16,8 @@ const vercel: { redirects: Redirect[]; headers: Headers[] } = JSON.parse(read("v
 const redirects = lines("web/_redirects").map((line) => line.split(/\s+/) as [from: string, to: string, status: string]);
 const headers = lines("web/_headers");
 
-/** Where Vercel sends the visitor of an address, or else the headers that come with the file. */
-function onVercel(host: string, path: string) {
+/** What Vercel answers. */
+function onVercel(host: string, path: string): Answer {
   const fits = ({ source, has = [] }: Rule) => new RegExp(`^${source}$`).test(path) && has.every(({ value }) => value === host);
   const away = vercel.redirects.find(fits);
   if (away) return `${away.permanent ? 308 : 307} ${away.destination}`;
@@ -29,8 +31,8 @@ function onVercel(host: string, path: string) {
   return sent;
 }
 
-/** The same on Cloudflare, where a second rule's header is added to the first one's, and "!" drops what's there. */
-function onCloudflare(host: string, path: string) {
+/** What Cloudflare answers. There, a second rule's header is added to the first one's, and "!" drops what's there. */
+function onCloudflare(host: string, path: string): Answer {
   const fits = (rule: string, address: string) =>
     new RegExp(`^${rule.replace(/[.+?^$()[\]{}|\\]/g, "\\$&").replaceAll("*", ".*").replace(/:[a-z]+/g, "[^/.]+")}$`).test(address);
   const away = redirects.find(([from, , status]) => status !== "200" && fits(from, path));

@@ -7,6 +7,7 @@
     { "source": "/web", "destination": "/web/", "permanent": true },
     { "source": "/video.mp4", "destination": "https://media.filekey.app/video.mp4", "permanent": true },
     { "source": "/mac/video.mp4", "destination": "https://media.filekey.app/mac/video.mp4", "permanent": true },
+    { "source": "/blog/(passkey-to-encryption-key|what-happens-if-you-lose-your-passkey|what-is-a-filekey-file|encrypt-a-file-on-iphone)(/?)", "destination": "/passkey-encryption/", "permanent": true },
     { "source": "/blog", "destination": "https://filekey.substack.com", "permanent": false },
     { "source": "/blog/(.*)", "destination": "https://filekey.substack.com", "permanent": false },
     { "source": "/feed.xml", "destination": "https://filekey.substack.com/feed", "permanent": false }
