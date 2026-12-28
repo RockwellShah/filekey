@@ -27,8 +27,9 @@ function headersOf(site, path, answer) {
   // Search engines get filekey.app and nothing else.
   if (/noindex/.test(sent["x-robots-tag"]) === (site === "https://filekey.app")) differs(`x-robots-tag: ${sent["x-robots-tag"] ?? "none"}, from ${site}`, path);
   delete sent["x-robots-tag"];
-  // Cloudflare doesn't say which text encoding a file has (the pages do), and Vercel has the old name for scripts.
-  sent["content-type"] = sent["content-type"]?.replace(/; ?charset=utf-8/i, "").replace("application/javascript", "text/javascript");
+  // Vercel has the old name for scripts. Cloudflare doesn't say which text encoding a file has: the pages do, the source can't.
+  sent["content-type"] = sent["content-type"]?.replace("application/javascript", "text/javascript");
+  if (path !== "/source.txt") sent["content-type"] = sent["content-type"]?.replace(/; ?charset=utf-8/i, "");
   // Cloudflare keeps images from Vercel with the rules of an older release. They only count for pages and scripts.
   if (!/^text\/(html|javascript)$/.test(sent["content-type"])) delete sent["content-security-policy"];
   // Vercel says "inline" to every file, which is what browsers do anyway.
@@ -40,7 +41,8 @@ function headersOf(site, path, answer) {
 
 /**
  * A page without what others put into it on the way: Cloudflare hides mail addresses when Vercel has the site, and Vercel adds
- * its toolbar on go. The number of GitHub stars is from the minute of each build, so it doesn't count either.
+ * its toolbar on go. The number of GitHub stars is from the minute of each build, so it doesn't count either. /source.txt has
+ * it too.
  */
 function asWritten(page) {
   const plain = (hex) => Buffer.from(hex, "hex").subarray(1).map((byte) => byte ^ parseInt(hex.slice(0, 2), 16)).toString();
@@ -66,12 +68,17 @@ const files = readdirSync(join(reference, "web"), { recursive: true, withFileTyp
   .filter((path) => !["/_headers", "/_redirects", "/404.html"].includes(path))
   .map((path) => path.replace(/\/index\.html$/, "/"));
 const { redirects } = JSON.parse(readFileSync(join(reference, "vercel.json"), "utf8"));
-const addresses = [...new Set([...files, ...redirects.flatMap(({ source }) => ways(source)), "/no-such-page"])].sort();
+/** The addresses, and the status that each has to answer with: a fault that both copies share would make no difference. */
+const expected = new Map([
+  ...files.map((path) => [path, 200]),
+  ...redirects.flatMap(({ source, permanent }) => ways(source).map((path) => [path, permanent ? 308 : 307])),
+  ["/no-such-page", 404],
+]);
 
 async function get(site, path, again = 2) {
   let answer, body;
   try {
-    answer = await fetch(site + path, { redirect: "manual", signal: AbortSignal.timeout(20_000) });
+    answer = await fetch(site + path, { redirect: "manual", signal: AbortSignal.timeout(60_000) });
     if (answer.status >= 500 && again) throw new Error(`${answer.status}`);
     body = Buffer.from(await answer.arrayBuffer());
   } catch (error) {
@@ -80,16 +87,16 @@ async function get(site, path, again = 2) {
     return get(site, path, again - 1);
   }
   const headers = headersOf(site, path, answer);
-  if (headers["content-type"] === "text/html") body = Buffer.from(asWritten(body.toString()));
+  if (/^text\/(html|plain)/.test(headers["content-type"])) body = Buffer.from(asWritten(body.toString()));
   return { status: answer.status, headers, body };
 }
 
-const queue = [...addresses];
+const queue = [...expected.keys()].sort();
 await Promise.all(Array.from({ length: 6 }, async () => {
   for (let path; (path = queue.shift()); ) {
     const [one, two] = await Promise.all(sites.map((site) => get(site, path)));
     if (one.status !== two.status) { differs(`status: ${one.status} and ${two.status}`, path); continue; }
-    if (typeof one.status !== "number") { differs(`no answer from either: ${one.status}`, path); continue; }
+    if (one.status !== expected.get(path)) { differs(`status: ${one.status} from both, not ${expected.get(path)}`, path); continue; }
     if (!one.headers.location && !one.body.equals(two.body)) differs("content", path);
     for (const name of new Set([...Object.keys(one.headers), ...Object.keys(two.headers)]))
       if (one.headers[name] !== two.headers[name]) differs(`${name}: ${one.headers[name] ?? "none"}\n${" ".repeat(name.length + 4)}${two.headers[name] ?? "none"}`, path);
@@ -97,9 +104,9 @@ await Promise.all(Array.from({ length: 6 }, async () => {
 }));
 
 const different = new Set([...found.values()].flat());
-console.log(`${addresses.length} addresses, ${addresses.length - different.size} the same at ${sites.join(" and ")}`);
+console.log(`${expected.size} addresses, ${expected.size - different.size} the same at ${sites.join(" and ")}`);
 for (const [what, paths] of found) {
   const where = [...new Set(paths)].sort();
-  console.log(`\n  ${what}\n    at ${where.length === addresses.length ? "every address" : where.length > 8 ? `${where.slice(0, 8).join(", ")} and ${where.length - 8} more` : where.join(", ")}`);
+  console.log(`\n  ${what}\n    at ${where.length === expected.size ? "every address" : where.length > 8 ? `${where.slice(0, 8).join(", ")} and ${where.length - 8} more` : where.join(", ")}`);
 }
 process.exit(different.size ? 1 : 0);
