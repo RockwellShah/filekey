@@ -167,8 +167,11 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 .btn svg{width:22px;height:22px;stroke-width:2;}
 .btn:not(.main) svg{color:var(--accent);}
 .low{height:44px;padding:0 14px;border:0;border-radius:12px;background:transparent;color:var(--link);font-size:16px;line-height:44px;font-weight:500;}
-.x{position:absolute;top:14px;right:14px;width:48px;height:48px;padding:0;border:0;border-radius:14px;background:transparent;color:var(--muted);display:grid;place-items:center;}
+/* The X is in the box's corner. Only on a phone, where there's no box to close, it's in words, next to the other small ones. */
+.lows{display:contents;}
+.x{position:absolute;top:14px;right:14px;width:48px;height:48px;padding:0;border-radius:14px;color:var(--muted);display:grid;place-items:center;}
 .x svg{width:22px;height:22px;}
+.x span{display:none;}
 .at-code .art,.at-works .art{display:none;}
 .at-code .now,.at-link .now,.at-works .now{padding-top:60px;gap:26px;}
 
@@ -178,10 +181,8 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 .dragging .drop{visibility:visible;opacity:1;transition:opacity .12s ease;}
 
 /* ---- below it ---- */
-.foot{flex:none;padding:18px 24px 30px;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;font-size:15px;line-height:22px;color:var(--muted);}
+.foot{flex:none;min-height:70px;padding:18px 24px 30px;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;font-size:15px;line-height:22px;color:var(--muted);}
 .how{height:44px;margin:-11px 0;padding:0 14px;border:0;border-radius:12px;background:transparent;color:var(--link);font:inherit;font-weight:500;}
-.how:disabled{opacity:.4;cursor:default;}
-.mid:has(.at-how) ~ .foot .how{visibility:hidden;}
 .notice{padding:7px 8px 7px 16px;border-radius:22px;background:var(--tint);color:var(--ink);font-size:14px;line-height:20px;display:flex;align-items:center;gap:12px;text-wrap:balance;}
 .notice a,.notice button{flex:none;height:30px;padding:0 12px;border:0;border-radius:15px;background:var(--fill);color:#fff;font-size:14px;line-height:30px;font-weight:600;white-space:nowrap;}
 .notice .notice-x{width:30px;margin-left:-8px;padding:0;background:transparent;color:var(--muted);display:grid;place-items:center;}
@@ -193,7 +194,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 	.gh:hover,.theme-btn:hover,.menu-btn:hover{background:var(--hover);color:var(--ink);}
 	.menu-row:not(:disabled):hover{background:var(--hover);}
 	.small a:hover{text-decoration:underline;}
-	.say a:hover,.how:not(:disabled):hover{text-decoration:underline;text-underline-offset:3px;}
+	.say a:hover,.how:hover{text-decoration:underline;text-underline-offset:3px;}
 	.btn:hover{background:var(--hover);}
 	.btn.main:hover{background:var(--press);}
 	.low:hover{text-decoration:underline;text-underline-offset:3px;}
@@ -223,14 +224,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 	.act,.ways,.btn{width:100%;}
 	.ways{flex-direction:column-reverse;gap:10px;}
 	.btn{padding:0 16px;font-size:17px;}
-	.foot{padding:14px 20px 22px;font-size:14px;line-height:20px;}
-}
-/* On a phone, nothing gets dropped. So there's no outline for it, and the page itself is the box. */
-@media (max-width:640px) and (hover:none){
-	.mid{padding:0 20px;}
-	.box{--rest:546px;background:none;}
-	.now,.at-code .now,.at-link .now,.at-works .now{padding-left:0;padding-right:0;padding-bottom:0;}
-	.x{top:8px;right:-8px;}
+	.foot{min-height:58px;padding:14px 20px 22px;font-size:14px;line-height:20px;}
 }
 @media (max-width:379px){.words24{columns:2;}}
 @media (min-width:641px){.phone{display:none;}}
@@ -243,6 +237,24 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 	.art{display:none;}
 	.now,.at-code .now,.at-link .now,.at-works .now{padding-top:44px;padding-bottom:28px;gap:22px;}
 	.box{min-height:0;}
+}
+/* On a phone, nothing gets dropped. So there's no outline for it, and the page itself is the box. Under the buttons there's
+   one line of small ones, always in the same place: at the start it's the one below the box, and then it's the box's own. */
+@media (max-width:640px) and (hover:none){
+	.mid{padding:0 20px;}
+	.box{--rest:546px;background:none;}
+	.now,.at-code .now,.at-link .now,.at-works .now{padding:24px 0 6px;}
+	.lows{min-height:44px;display:flex;flex-wrap:wrap;justify-content:center;}
+	.x{position:static;width:auto;height:44px;padding:0 14px;color:var(--link);display:block;}
+	.x svg{display:none;}
+	.x span{display:inline;}
+	.at-start .now{padding-bottom:0;}
+	.at-start .lows{display:none;}
+	.foot{min-height:0;padding:0 20px;gap:0;}
+	.foot p{padding:17px 0;font-size:16px;line-height:22px;}
+	.how{margin:-11px -14px -11px -8px;}
+	.notice{margin:10px 0 16px;}
+	.notice:not([hidden]) + p{padding-top:0;}
 }
 @media (prefers-reduced-motion:reduce){*:not(.slow){animation:none!important;transition:none!important;}}
 </style>
@@ -290,7 +302,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 
 <footer class="foot">
 	<div class="notice" id="notice" role="status" hidden></div>
-	<p><span class="for-guest">No account needed.</span> <button class="how" type="button" id="how">How it works</button></p>
+	<p id="about"><span class="for-guest">No account needed.</span> <button class="how" type="button" id="how">How it works</button></p>
 </footer>
 
 <input type="file" id="files" multiple hidden>

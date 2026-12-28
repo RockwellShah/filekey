@@ -73,6 +73,15 @@ describe("every step", () => {
     for (const { step, where, screen } of screens) expect(!!screen.waits).toBe(step.at === "start" && !where.touch);
   });
 
+  // On a phone, it stands right under the buttons, in words.
+  test("where the X gives something up, it says Cancel", () => {
+    for (const { step, screen: { x } } of screens) {
+      if (step.at === "saved") expect(x).toBe(step.place.n < step.place.of ? "Start Over" : undefined);
+      else if (step.at === "trouble" && step.over) expect(x).toBe(STUCK.includes(step.what) ? undefined : "Close");
+      else if (x) expect(x).toBe("Cancel");
+    }
+  });
+
   test("with more files behind this one, there's a way to them that doesn't go through this one", () => {
     const ways = (step: Step) => {
       const { buttons, low = [] } = screenOf(step, PLACES_TO_BE[0]!);

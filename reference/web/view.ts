@@ -175,8 +175,14 @@ export class View {
       say.append(el("p", "note", before, el("a", download ? { href, download } : { href, target: "_blank" }, label), after));
     }
 
-    const act = el("div", "act", buttons.length > 0 && el("div", "ways", ...buttons.map((b) => button(b, "btn"))), ...low.map((b) => button(b, "low")));
-    this.now.replaceChildren(...(x ? [el("button", { class: "x", type: "button", "data-does": "close", "aria-label": x, title: x }, icon("close"))] : []), say, act);
+    const act = el("div", "act",
+      buttons.length > 0 && el("div", "ways", ...buttons.map((b) => button(b, "btn"))),
+      el("div", "lows",
+        ...low.map((b) => button(b, "low")),
+        x && el("button", { class: "low x", type: "button", "data-does": "close", "aria-label": x, title: x }, icon("close"), el("span", "", x)),
+      ),
+    );
+    this.now.replaceChildren(say, act);
     this.now.inert = false;
     this.box.className = `box at-${step.at}${waits ? " waits" : ""}${first ? "" : " moving"}`;
     this.box.dataset.at = step.at;

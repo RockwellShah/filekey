@@ -39,7 +39,7 @@ export interface Screen {
   buttons: Button[];
   /** Below them, as plain text. */
   low?: Button[];
-  /** What the X in the corner does. */
+  /** What the X in the corner does. On a phone, it's written out under the buttons instead. */
   x?: string;
   /** The box is waiting for files to be dropped. Then it has an outline, and all of it can be clicked. */
   waits?: boolean;
@@ -150,7 +150,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
     case "ready": {
       const save: Button = { does: "save", label: "Save", icon: "download", main: !step.send };
       return {
-        icon: step.made === "decrypted" ? "unlocked" : "locked", x: "Start Over",
+        icon: step.made === "decrypted" ? "unlocked" : "locked", x: "Cancel",
         title: step.made === "decrypted" ? "Decrypted" : step.made === "encrypted" ? "Encrypted with your passkey" : "Encrypted",
         name: { name: step.name },
         part: placeOf(step.place),
@@ -263,7 +263,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
       const skip = goesOn(place) ? [SKIP] : [];
       const onward = goesOn(place) ? [NEXT] : [FILES];
       const say = (title: string, text: string[], buttons: Button[], more: Partial<Screen> = {}): Screen => ({
-        icon: "problem", x: step.over ? "Close" : "Start Over", title, text, part: placeOf(place), buttons, low: skip, ...more,
+        icon: "problem", x: step.over ? "Close" : "Cancel", title, text, part: placeOf(place), buttons, low: skip, ...more,
       });
       /** The same about a file. With several of them, it says which one. */
       const file = step.file ?? (several(place) && "name" in why ? why.name : "");

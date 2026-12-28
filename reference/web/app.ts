@@ -87,7 +87,7 @@ const outside: Outside = {
   now: Date.now,
 };
 
-const files = $<HTMLInputElement>("files"), folder = $<HTMLInputElement>("folder"), how = $<HTMLButtonElement>("how");
+const files = $<HTMLInputElement>("files"), folder = $<HTMLInputElement>("folder");
 const where = { guest, touch: matchMedia("(hover: none)").matches && onTouch(), folders: "webkitdirectory" in folder };
 let shown: Screen;
 
@@ -98,7 +98,7 @@ function draw(): void {
   shown = screenOf(flow.step, where);
   view.show(flow.step, shown);
   document.querySelectorAll<HTMLButtonElement>("#menu [data-does]").forEach((item) => (item.disabled = !flow.free));
-  how.disabled = flow.busy;
+  $("about").hidden = flow.step.at !== "start";
   // Then the browser asks before it leaves the page, in words of its own.
   window.onbeforeunload = flow.unsaved ? () => true : null;
   showNotice();
@@ -114,7 +114,7 @@ function press(action: Action): void {
   }
 }
 
-how.addEventListener("click", () => press("how"));
+$("how").addEventListener("click", () => press("how"));
 
 async function copy(text: string): Promise<void> {
   const { step } = flow;
@@ -202,7 +202,7 @@ window.addEventListener("keydown", (e) => {
   if (menuOpen()) {
     openMenu(false);
     menuButton.focus();
-  } else if (flow.step.at !== "ready") flow.close(); // what isn't saved yet only goes away with the X
+  } else if (flow.step.at !== "ready") flow.close(); // what isn't saved yet only goes away with its own button
 });
 $("brand").addEventListener("click", (e) => {
   if (e.metaKey || e.ctrlKey || e.shiftKey) return; // it opens in another tab or window

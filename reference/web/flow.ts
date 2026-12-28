@@ -130,7 +130,7 @@ export class Flow {
   private downloads = 0;
   /** What the passkey is wanted for: the files, or something from the menu. */
   private goal: "files" | "code" | "link" = "files";
-  /** What's under the box's step: the files' own step under something from the menu, and either of them under a page to read. */
+  /** What's under the box's step: the files' own step under something from the menu, and either of them under the list of what works. */
   private readonly before: Step[] = [];
   /** Goes up when something new begins, so that an answer to anything older is dropped. */
   private run = 0;
@@ -234,7 +234,6 @@ export class Flow {
       case "skip": return this.next();
       case "code": case "link": return this.free ? this.aside(action) : undefined;
       case "how": case "works":
-        if (step.at === action) return;
         this.before.push(step);
         return this.show({ at: action });
     }
@@ -242,16 +241,14 @@ export class Flow {
 
   /** The X, Done, Not Now, and Escape. */
   close(): void {
-    let { step } = this;
+    const { step } = this;
     if (step === this.home) return;
     if (step.at === "work" && step.doing === "saving") return this.stop?.(); // and then save() shows the result again
     this.begin();
     if (step.at === "work" && step.doing === "reading") return; // what was there before is back
-    let under = this.before.pop();
-    // Whoever comes back to a code after a while may be somebody else.
-    if (under?.at === "code" && this.o.now() - this.usedAt > A_WHILE) [step, under] = [under, this.before.pop()];
+    const under = this.before.pop();
     if (!under || under === this.home) return this.restart();
-    if (step.at !== "how" && step.at !== "works") this.goal = "files"; // something from the menu is done with
+    if (step.at !== "works") this.goal = "files"; // something from the menu is done with
     if (this.goal === "files") this.resume(under);
     else this.show(under);
   }

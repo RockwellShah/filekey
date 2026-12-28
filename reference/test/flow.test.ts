@@ -231,7 +231,7 @@ describe("encrypting for the first time", () => {
     const page = open({ known: true });
     page.passkeys.push(mine, another);
     await page.drop(...loose(file("a.txt")));
-    await page.press("Start Over");
+    await page.press("Cancel");
     expect(page.at).toBe("start");
     for (const name of ["b.txt", "c.txt"]) {
       page.wait(10);
@@ -472,7 +472,7 @@ describe("decrypting", () => {
     await page.press("Skip This File");
     expect(page.screen.title).toBe("This file can’t be opened");
     expect(page.screen.buttons.map((b) => b.label)).toEqual(["Choose Files"]);
-    await page.press("Start Over");
+    await page.press("Cancel");
     expect(page.at).toBe("start");
     expect(page.asked).toEqual([]);
   });
@@ -586,7 +586,7 @@ describe("several at once", () => {
     page.passkeys.push(mine);
     const two = () => page.drop(...loose(file("a"), file("b")));
     await two();
-    await page.press("Start Over");
+    await page.press("Cancel");
     for (const name of ["filekey-bundle.zip.filekey", "filekey-bundle-2.zip.filekey"]) {
       await two();
       expect(page.screen.name).toEqual({ name });
@@ -636,7 +636,7 @@ describe("files that come later", () => {
     const page = open({ known: true });
     page.passkeys.push(mine);
     await page.drop(...loose(file("a.txt")));
-    for (const [n, what] of (["link", "code", "how"] as const).entries()) {
+    for (const [n, what] of (["link", "code"] as const).entries()) {
       page.flow.act(what);
       await page.settle();
       expect(page.at).not.toBe("ready");
@@ -657,7 +657,7 @@ describe("files that come later", () => {
     await page.press("Close");
     expect(page.at).toBe("start");
     await page.drop(...loose(file("a.txt")));
-    page.flow.act("how");
+    page.flow.act("code");
     await broken();
     await broken();
     expect(page.flow.unsaved).toBe(true);
@@ -719,7 +719,7 @@ describe("saving", () => {
     await page.press("Save");
     expect(page.at).toBe("ready");
     expect(page.flow.busy).toBe(true);
-    await page.press("Start Over");
+    await page.press("Cancel");
     expect(quit).toBe(true);
     expect(page.at).toBe("start");
     expect(page.flow.free).toBe(true);
@@ -867,7 +867,7 @@ describe("cancelling", () => {
 });
 
 describe("from the menu", () => {
-  const menu = async (page: ReturnType<typeof open>, what: "code" | "link" | "how") => {
+  const menu = async (page: ReturnType<typeof open>, what: "code" | "link") => {
     page.flow.act(what);
     await page.settle();
   };
@@ -971,7 +971,7 @@ describe("from the menu", () => {
     page.passkeys.push(mine);
     await menu(page, "link");
     await page.drop(...loose(file("a.txt")));
-    await page.press("Start Over");
+    await page.press("Cancel");
     expect(page.at).toBe("start");
   });
 
@@ -989,52 +989,45 @@ describe("from the menu", () => {
     expect(page.at).toBe("ready");
   });
 
-  test("how it works can be read at any time, and then everything is as it was", async () => {
-    const page = open({ known: true });
-    page.passkeys.push(mine, mine);
-    await menu(page, "how");
-    await page.press("Got It");
-    expect(page.at).toBe("start");
-    await page.drop(...loose(file("a.txt")));
-    for (const what of ["ready", "code"]) {
-      if (what === "code") {
-        await menu(page, "code");
-        await page.press("Show My Code");
-      }
-      await menu(page, "how");
-      await menu(page, "how");
-      expect(page.at).toBe("how");
-      expect(page.flow.unsaved).toBe(true);
-      await page.press("Got It");
-      expect(page.at).toBe(what as Step["at"]);
-    }
-    // Something else from the menu takes the place of both, and what comes back after that is the result.
-    await menu(page, "how");
-    await menu(page, "link");
-    await page.press("Done");
-    expect(page.at).toBe("ready");
-  });
-
-  test("a code that was left open isn't shown again after a while", async () => {
-    const page = open({ known: true });
-    page.passkeys.push(mine, mine);
-    await page.drop(...loose(file("a.txt")));
-    await menu(page, "code");
-    await page.press("Show My Code");
-    await menu(page, "how");
-    page.wait(16);
-    await page.press("Got It");
-    expect(page.at).toBe("ready");
-    await page.press("Save");
-    expect(page.at).toBe("saved");
-  });
-
-  test("how it works has to wait for what's under way", async () => {
+  test("it has to wait for what's under way", async () => {
     const page = open({ known: true });
     await page.drop(...loose(file("a.txt")));
     expect(page.flow.busy).toBe(true);
-    await menu(page, "how");
+    await menu(page, "code");
     expect(page.at).toBe("ask");
+  });
+});
+
+describe("how it works", () => {
+  const read = () => {
+    const page = open({ known: true });
+    page.passkeys.push(mine);
+    page.flow.act("how");
+    expect(page.screen.title).toBe("How it works");
+    return page;
+  };
+
+  test("leads back to the start", async () => {
+    const page = read();
+    await page.press("Got It");
+    expect(page.at).toBe("start");
+  });
+
+  test("files can be dropped on it, and then it's done with", async () => {
+    const page = read();
+    await page.drop(...loose(file("a.txt")));
+    expect(page.at).toBe("ready");
+    await page.press("Cancel");
+    expect(page.at).toBe("start");
+  });
+
+  test("so is it with something from the menu", async () => {
+    const page = read();
+    page.flow.act("link");
+    await page.settle();
+    expect(page.at).toBe("link");
+    await page.press("Done");
+    expect(page.at).toBe("start");
   });
 });
 
