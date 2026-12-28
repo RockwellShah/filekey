@@ -11,7 +11,7 @@ import { collectFromDrop, collectFromInput, type BundleItem } from "./bundle.js"
 import { decrypt, encrypt, kindOf } from "./crypt.js";
 import { Flow, type Action, type Outside, type Step } from "./flow.js";
 import { recoveryCode, unlock } from "./keys.js";
-import { canSend, onTouch, saveFile, sendFile, tooBigFor } from "./save.js";
+import { canSend, onTouch, saveFile, sendFile, tidying, tooBigFor } from "./save.js";
 import versions from "./version.json";
 import { el, icon, View } from "./view.js";
 import { checkSupport, deploymentRpId, enrollPasskey, prfBrowserSupport } from "./webauthn.js";
@@ -22,26 +22,34 @@ const RP_ID = deploymentRpId();
 
 // ---- what the browser remembers (flow.ts says what the notes are for) ----
 
+/** What the browser didn't keep. Some keep nothing for this page: everything works there, it's just always the first visit. */
+const kept = new Map<string, string>();
 const recall = (key: string) => {
   try {
-    return localStorage.getItem(key);
+    return kept.get(key) ?? localStorage.getItem(key);
   } catch {
-    return null; // The browser keeps nothing for this page. Everything works, it's just always the first visit.
+    return null;
   }
 };
 const note = (key: string, value: string) => {
   try {
     localStorage.setItem(key, value);
-  } catch {}
+    kept.delete(key);
+  } catch {
+    kept.set(key, value);
+  }
 };
-const created = (): number[] => {
+/** Everything in a list of notes. */
+const recallAll = <T extends number | string>(key: string, is: (one: unknown) => one is T): T[] => {
   try {
-    const list: unknown = JSON.parse(recall("filekey.created") ?? "[]");
-    return Array.isArray(list) ? list.filter((at) => typeof at === "number") : [];
+    const list: unknown = JSON.parse(recall(key) ?? "[]");
+    return Array.isArray(list) ? list.filter(is) : [];
   } catch {
     return [];
   }
 };
+const created = () => recallAll("filekey.created", (at) => typeof at === "number");
+const names = () => recallAll("filekey.names", (name) => typeof name === "string");
 
 // ---- the link that opened this page, if it's one to send files with: /web/#to=<share key> ----
 
@@ -79,13 +87,16 @@ const outside: Outside = {
     return document.hasFocus();
   },
   createPasskey: enrollPasskey,
-  unlock, recoveryCode, kindOf, encrypt, decrypt, saveFile, canSend, sendFile, tooBigFor,
+  unlock, recoveryCode, kindOf, encrypt, decrypt, canSend, sendFile, tooBigFor,
+  saveFile: (...job) => saveFile(...job, (name) => tell(`“${name}” may have been saved anyway.`, null, true, true)),
   linkOf: ({ staticPkRaw, namespace }) => `${location.origin}/web/#to=${encodeShareKey(staticPkRaw, namespace)}`,
   canSendLink: canShare,
   oldSite: RP_ID.includes(".") ? `v1.${RP_ID}` : "v1.filekey.app",
   notes: {
     created,
     addCreated: (at) => note("filekey.created", JSON.stringify([...created(), at])),
+    names,
+    addName: (name) => note("filekey.names", JSON.stringify([...names(), name])),
     has: (name) => recall(`filekey.${name}`) === "1",
     set: (name, to) => note(`filekey.${name}`, to ? "1" : "0"),
   },
@@ -105,7 +116,8 @@ function draw(): void {
   document.querySelectorAll<HTMLButtonElement>("#menu [data-does]").forEach((item) => (item.disabled = !flow.free));
   $("about").hidden = flow.step.at !== "start";
   // Then the browser asks before it leaves the page, in words of its own.
-  window.onbeforeunload = flow.unsaved ? () => true : null;
+  const asks = () => flow.unsaved || tidying();
+  window.onbeforeunload = asks() ? () => asks() || undefined : null;
   showNotice();
 }
 
@@ -239,24 +251,35 @@ window.addEventListener("hashchange", () => {
 // came out, and once to those who have been here before.
 
 const SEEN = "filekey-seen-version";
-let news: Node[] = [], urgent = false;
+
+/** What there is to say under the box, the newest first. They come one at a time, and each stays until it's closed. */
+interface Notice { text: string; parts: Node[]; urgent: boolean }
+let news: Notice[] = [], telling: Notice | undefined;
 
 function showNotice(): void {
+  const now = news.find(({ urgent }) => urgent) ?? (flow.idle ? news[0] : undefined); // Update loads the page again
+  if (now === telling) return;
+  telling = now;
   const notice = $("notice");
-  const now = news.length > 0 && (urgent || flow.idle); // Update loads the page again
-  if (now !== notice.hidden) return;
   notice.hidden = !now;
-  notice.replaceChildren(...(now ? news : [])); // only once it shows, so that screen readers read it out
+  notice.replaceChildren(...(now?.parts ?? [])); // only once it shows, so that screen readers read it out
 }
 
-/** Says it under the box, with a button if there's something to do: at once, or as soon as the box has nothing else to do. */
-function tell(text: string, action: HTMLElement | null, atOnce = false): void {
+/**
+ * Says it under the box, with a button if there's something to do: at once, or as soon as the box has nothing else to do.
+ * What it returns takes it back. `each`: the same words again are about another file, so each is closed on its own.
+ */
+function tell(text: string, action: HTMLElement | null, urgent = false, each = false): () => void {
   const later = el("button", { class: "notice-x", type: "button", "aria-label": "Close" }, icon("close"));
-  for (const button of [action, later]) button?.addEventListener("click", () => { news = []; showNotice(); });
-  news = [el("span", "", text), action, later].filter((part) => part !== null);
-  urgent = atOnce;
-  $("notice").hidden = true; // there may be an older one
+  const one: Notice = { text, parts: [el("span", "", text), action, later].filter((part) => part !== null), urgent };
+  const drop = (which: (other: Notice) => boolean) => () => {
+    news = news.filter((other) => !which(other));
+    showNotice();
+  };
+  for (const button of [action, later]) button?.addEventListener("click", drop((other) => other === one || (!each && other.text === text))); // it may have been said twice
+  news.unshift(one);
   showNotice();
+  return drop((other) => other === one);
 }
 
 /** The version that they've been told about. */
@@ -272,7 +295,7 @@ async function checkVersion(): Promise<void> {
     told = latest;
     const update = el("button", { type: "button" }, "Update");
     update.addEventListener("click", () => location.reload());
-    return tell("A new version of FileKey is ready.", update);
+    return void tell("A new version of FileKey is ready.", update);
   }
   const seen = recall(SEEN);
   note(SEEN, current);

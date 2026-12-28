@@ -89,11 +89,12 @@ export function bundleName(items: BundleItem[]): string {
 /**
  * A name as it counts here, without the "/" at the end of a folder, because a file and a folder can't have the same one either.
  * At the top, where things from different places come together, "Photos" and "photos" are the same: on a Mac and on Windows,
- * unpacking them would lose one. What's inside a folder was on one disk, and keeps its names.
+ * unpacking them would lose one. So are "Straße" and "STRASSE" on a Mac, which is why it goes to small letters and then to
+ * capitals, with the accents apart. What's inside a folder was on one disk, and keeps its names.
  */
 function bare(p: string): string {
   const name = p.replace(/\/$/, "");
-  return name.includes("/") ? name : name.normalize("NFC").toLowerCase();
+  return name.includes("/") ? name : name.normalize("NFD").toLowerCase().toUpperCase();
 }
 
 // Dedupe a path against already-used names (without the "/"): "a.txt" -> "a (2).txt", and a folder "a/" -> "a (2)/".

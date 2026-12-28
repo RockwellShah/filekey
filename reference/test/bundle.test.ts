@@ -100,9 +100,9 @@ describe("what was dropped", () => {
 
   test("nor are two that a Mac or Windows takes for the same", async () => {
     const onDisk = (e: Entry): Item => ({ kind: "file", webkitGetAsEntry: () => e, getAsFile: none });
-    const [one, two] = ["r\u00e9sum\u00e9.txt", "Re\u0301sume\u0301.txt"]; // two ways to write an é
-    expect(await paths([entry("Photos", [entry("a.jpg")]), entry("photos", [entry("a.jpg")]), entry(one), entry(two)].map(onDisk))).toEqual([
-      ["Photos/a.jpg", true], ["photos (2)/a.jpg", true], [one, false], [two.replace(".", " (2)."), false],
+    const [one, two] = ["r\u00e9sum\u00e9.txt", "Re\u0301sume\u0301.txt"], greek = ["\u1fb4", "\u1fb3\u0301"]; // two ways to write an é, and an ᾴ
+    expect(await paths([entry("Photos", [entry("a.jpg")]), entry("photos", [entry("a.jpg")]), entry(one), entry(two), entry("Straße"), entry("STRASSE"), ...greek.map((name) => entry(name))].map(onDisk))).toEqual([
+      ["Photos/a.jpg", true], ["photos (2)/a.jpg", true], [one, false], [two.replace(".", " (2)."), false], ["Straße", false], ["STRASSE (2)", false], [greek[0]!, false], [`${greek[1]} (2)`, false],
     ]);
     // Files can be chosen from different places too, in a list of search results say. What's inside a folder keeps its names.
     const chosen = (path: string, fromFolder: boolean): BundleItem => ({ path, file: new File([path], path.split("/").pop()!), fromFolder });
