@@ -90,7 +90,8 @@ Companion scripts: `gen-icons.mjs` and `gen-og.mjs` regenerate the raster icons 
 og share card (both self-check their output); `prod-verify.mjs` polls prod post-deploy
 for version liveness, assets, and a crypto smoke round-trip. It expects the version in
 `web/version.json` (override with `EXPECT_VERSION`), and `EXPECT_COPY` / `FORBID_COPY`
-add an optional copy gate for wording deploys.
+add an optional copy gate for wording deploys. `compare.mjs` is for the move from Vercel to Cloudflare: it
+compares two addresses of the site file by file, and needs no browser.
 
 ## How the virtual passkey works
 
