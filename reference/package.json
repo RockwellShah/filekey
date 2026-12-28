@@ -1,6 +1,6 @@
 {
   "name": "filekey-ref",
-  "version": "1.13.2",
+  "version": "1.14",
   "type": "module",
   "description": "Reference implementation of FileKey: passkey + PRF end-to-end file encryption.",
   "license": "GPL-3.0-or-later",
@@ -26,8 +26,7 @@
     "@noble/hashes": "^2.2.0",
     "@scure/base": "^2.2.0",
     "@scure/bip39": "^2.2.0",
-    "fflate": "^0.8.3",
-    "qrcode-generator": "^2.0.4"
+    "fflate": "^0.8.3"
   },
   "devDependencies": {
     "@types/bun": "latest",

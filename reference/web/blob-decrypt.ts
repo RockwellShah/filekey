@@ -1,6 +1,7 @@
-// Decrypt a .filekey held as a Blob (a File is a Blob) without reading it whole, for the offline recovery
-// tool (recover.ts). The file is read in slices through a ByteSource and each plaintext chunk is kept as a
-// Blob part, which the browser can page to disk, so files too big for memory still open.
+// Decrypt a .filekey held as a Blob (a File is a Blob) without reading it whole, for the web app (crypt.ts and
+// worker.ts) and for the offline recovery tool (recover.ts). The file is read in slices through a ByteSource and
+// each plaintext chunk is kept as a Blob part, which the browser can page to disk, so files too big for memory
+// still open.
 //
 // Release is all-or-nothing: the plaintext Blob is only built after decryptStream's generator finishes
 // without throwing, which means every chunk authenticated and the stream ended where the header said.
@@ -10,10 +11,11 @@
 // The browser has to be able to keep the result, too. Chrome holds Blob data in memory up to a quota and
 // pages the rest to disk; where it can't (a private window never pages, or the disk is full) it marks the
 // Blob unreadable instead of failing where it was built. ensureReadable checks the finished Blob, so that
-// case is an error here rather than a Download link whose download fails.
+// case is an error here rather than a Download link whose download fails. blob-encrypt.ts checks what it made
+// the same way.
 import { FileKeyError, decryptStream, type ByteSource, type Identity, type Metadata, type Namespace, type NamespaceSet } from "../src/index.js";
 
-/** A Blob as a random-access ByteSource (the same contract as blobSource in app.ts and worker.ts). */
+/** A Blob as a random-access ByteSource. */
 export function blobSource(blob: Blob): ByteSource {
   return {
     size: blob.size,
@@ -52,6 +54,6 @@ export async function ensureReadable(blob: Blob): Promise<void> {
   try {
     await blob.slice(blob.size - 1).arrayBuffer();
   } catch {
-    throw new FileKeyError("the browser couldn't keep the decrypted file", "out_of_space");
+    throw new FileKeyError("the browser couldn't keep the finished file", "out_of_space");
   }
 }

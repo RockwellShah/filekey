@@ -6,6 +6,7 @@ web/sitemap.xml
 web/privacy/
 web/terms/
 web/license/
+web/changelog/
 # Output of the old blog build (the blog was removed in Nov 2026), ignored so a stale local copy is never committed.
 web/blog/
 web/feed.xml

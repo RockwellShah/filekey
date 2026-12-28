@@ -10,15 +10,16 @@
 // when nothing changed). vercel.json also sends Cache-Control: no-cache for those scripts. Navigations keep
 // their own mode (HTML is served max-age=0, and a reload already revalidates), as do requests that set one
 // (version.json is fetched no-store).
-const CACHE = "filekey-ref-v9";
-// The app lives at /web/; / is the homepage. The homepage and /home.js are precached too: a copy installed
-// before the app moved still starts at /, and home.js sends that launch on to /web/, so it must work offline.
+const CACHE = "filekey-ref-v10";
+// The app lives at /web/, with /blog.js for its light and dark switch; / is the homepage. The homepage and /home.js
+// are precached too: a copy installed before the app moved still starts at /, and home.js sends that launch on to
+// /web/, so it must work offline.
 // /dist/worker.js is precached so large-file (>=64MB) encrypt/decrypt works offline on first run, not
 // only after a prior online large-file op network-cached it.
-const SHELL = ["/web/", "/dist/app.js", "/dist/worker.js", "/recover.html", "/manifest.json", "/icon.svg", "/logo.svg", "/fonts/inter.woff2", "/", "/home.js"];
+const SHELL = ["/web/", "/blog.js", "/dist/app.js", "/dist/worker.js", "/recover.html", "/manifest.json", "/icon.svg", "/logo.svg", "/fonts/inter.woff2", "/", "/home.js"];
 // The raster icons (~9 KB) are cosmetic offline, so they precache best-effort: a flaky
 // icon fetch must never abort the whole shell upgrade (addAll is all-or-nothing).
-const SHELL_OPTIONAL = ["/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon.ico", "/blog.js"];
+const SHELL_OPTIONAL = ["/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon.ico"];
 
 const revalidate = (urls) => urls.map((u) => new Request(u, { cache: "no-cache" }));
 

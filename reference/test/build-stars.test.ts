@@ -32,6 +32,7 @@ test("fills the visible number and the label on the real homepage", () => {
 });
 
 test("every page with the badge can be filled, and they all start from the same number", () => {
+  expect(PAGES).toContain("web/index.html");
   expect(PAGES).toContain("mac/index.html");
   expect(PAGES).toContain("windows/index.html");
   expect(PAGES).toContain("linux/index.html");
