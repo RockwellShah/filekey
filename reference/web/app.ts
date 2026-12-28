@@ -125,8 +125,8 @@ function press(action: Action): void {
   switch (action) {
     case "files": return files.click();
     case "folder": return folder.click();
-    case "copy": return void copy(shown.code ?? shown.link ?? "");
-    case "sendLink": return void sendLink(shown.link!);
+    case "copy": return void copy(shown.code ?? shown.link?.url ?? "");
+    case "sendLink": return void sendLink(shown.link!.url);
     default: flow.act(action);
   }
 }

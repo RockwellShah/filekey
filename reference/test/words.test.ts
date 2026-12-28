@@ -48,8 +48,8 @@ describe("every step", () => {
   test("has its words, and none that are left over from the code", () => {
     for (const { screen } of screens) {
       expect(screen.title).toBeTruthy();
-      const { title, text = [], facts = [], name, part, list = [], steps = [], note, buttons, low = [] } = screen;
-      const all = [title, ...text, ...facts, name?.before?.trim(), part, ...list, ...steps, note?.before.trim(), note?.link, note?.after, ...[...buttons, ...low].map((b) => b.label)];
+      const { title, text = [], facts = [], name, part, link, list = [], steps = [], note, buttons, low = [] } = screen;
+      const all = [title, ...text, ...facts, name?.before?.trim(), part, link?.lead, link?.button?.label, ...list, ...steps, note?.before.trim(), note?.link, note?.after, ...[...buttons, ...low].map((b) => b.label)];
       for (const words of all) if (words) expect(words).not.toMatch(/undefined|null|NaN|\[object|'|—| $/);
     }
   });
@@ -59,7 +59,7 @@ describe("every step", () => {
       expect(screen.buttons.filter((b) => b.main).length).toBeLessThanOrEqual(1);
       expect(screen.buttons.length).toBeLessThanOrEqual(2);
       expect(screen.low?.filter((b) => b.main) ?? []).toHaveLength(0);
-      const does = [...screen.buttons, ...(screen.low ?? [])].map((b) => b.does);
+      const does = [...screen.buttons, ...(screen.low ?? []), ...(screen.link?.button ? [screen.link.button] : [])].map((b) => b.does);
       expect(new Set(does).size).toBe(does.length);
     }
   });
@@ -151,8 +151,13 @@ describe("what it says", () => {
     const labels = (step: Step) => screenOf(step, here).buttons.map((b) => (b.main ? `[${b.label}]` : b.label));
     expect(labels({ at: "ready", made: "forThem", name: NAME, send: true })).toEqual(["Save", "[Send…]"]);
     expect(labels({ at: "ready", made: "forThem", name: NAME, send: false })).toEqual(["[Save]"]);
-    expect(labels({ at: "link", link: "l", send: true })).toEqual(["Copy Link", "[Send Link…]"]);
-    expect(labels({ at: "link", link: "l", send: false })).toEqual(["[Copy Link]"]);
+  });
+
+  test("the link says the same everywhere, and can be copied; a phone's blue button sends it on", () => {
+    const [phone, computer] = both.map((send) => screenOf({ at: "link", link: "l", send }, here));
+    expect(phone).toMatchObject({ link: { url: "l", button: { does: "copy", label: "Copy" } }, buttons: [{ does: "sendLink", label: "Send Link…", main: true }] });
+    expect(computer).toMatchObject({ link: { url: "l" }, buttons: [{ does: "copy", label: "Copy Link", main: true }] });
+    expect([phone!.link!.lead, ...phone!.text!]).toEqual(computer!.text!);
   });
 
   test("where the file went", () => {
