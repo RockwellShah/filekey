@@ -42,7 +42,7 @@ const picture = (name: Icon) =>
 
 /** Each sentence stays in one piece, if there's room for it. */
 const sentences = (text: string[]) => text.flatMap((sentence) => [el("span", "whole", sentence), " "]);
-const dotted = (facts: string[]) => facts.flatMap((fact, i) => [i > 0 && el("span", { class: "dot", "aria-hidden": "true" }, " · "), fact]);
+const dotted = (facts: string[]) => facts.flatMap((fact, i) => (i ? [" ", el("span", { class: "dot", "aria-hidden": "true" }, "·"), " ", fact] : fact));
 
 /** Hebrew, Arabic and the other scripts that are written from right to left. */
 const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
@@ -89,7 +89,7 @@ export class View {
   private frame = 0;
 
   constructor(private readonly box: HTMLElement, press: (action: Action) => void) {
-    const over = el("div", { class: "now drop", "aria-hidden": "true" }, el("div", "say", el("div", "art", logo()), el("p", "big", "Let go")));
+    const over = el("div", { class: "now drop", "aria-hidden": "true" }, el("div", "say", el("div", "art", logo()), el("div", "big", "Let go")));
     box.replaceChildren(svg("dashes", undefined, ["rect", {}]), this.now, over);
     box.addEventListener("click", ({ target }) => {
       const clicked = target as Element;

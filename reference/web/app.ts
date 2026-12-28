@@ -176,9 +176,11 @@ menu.addEventListener("click", (e) => {
   openMenu(false);
   if (item.dataset.does) press(item.dataset.does as Action);
 });
-menu.addEventListener("focusout", ({ relatedTarget: next }) => {
-  if (next instanceof Node && next !== menuButton && !menu.contains(next)) openMenu(false);
-});
+for (const part of [menuButton, menu]) {
+  part.addEventListener("focusout", ({ relatedTarget: next }) => {
+    if (next instanceof Node && next !== menuButton && !menu.contains(next)) openMenu(false);
+  });
+}
 
 window.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
