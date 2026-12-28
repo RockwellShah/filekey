@@ -61,6 +61,9 @@ self.addEventListener("fetch", (event) => {
   // copy made below (new Request(req, {...}) on a no-cors request) would drop, so it would arrive whole every time.
   if (/\.(dmg|mp4)$/.test(url.pathname)) return;
   const fresh = req.mode !== "navigate" && req.cache === "default" ? new Request(req, { cache: "no-cache" }) : req;
+  // A page is the same whatever its address has after a "?", so there's one copy of it. With several, an old one could stay
+  // behind and meet the new scripts when there's no connection.
+  const key = req.mode === "navigate" ? url.pathname : req;
   event.respondWith(
     fetch(fresh)
       .then((resp) => {
@@ -70,14 +73,14 @@ self.addEventListener("fetch", (event) => {
         // version.json asks for no-store: offline, a copy could promise an update that can't be had.
         if (resp.ok && resp.status === 200 && req.cache !== "no-store") {
           const copy = resp.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
+          caches.open(CACHE).then((c) => c.put(key, copy));
         }
         return resp;
       })
       .catch((failed) =>
-        caches.match(req).then((cached) => {
+        caches.match(key).then((cached) => {
           if (cached) return cached;
-          // Offline and uncached (say, the address had a query string): the app's address gets the app,
+          // Offline and uncached: the app's address gets the app, whatever comes after it, and
           // the homepage's gets the homepage. The policy and Mac pages are their own documents, so
           // don't pass another page off as them; a missed sub-resource gets a real error, not the wrong page.
           const path = url.pathname;

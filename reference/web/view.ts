@@ -69,7 +69,7 @@ function nameLine({ before = "", name }: { before?: string; name: string }): HTM
     const [start, end] = [letters.slice(0, cut).join(""), letters.slice(cut).join("")];
     line.append(
       el("span", "sr", before + name),
-      el("span", { class: "cut", "aria-hidden": "true" }, before && el("span", "", before), el("span", "head", start), el("span", "", end)),
+      el("span", { class: "cut", "aria-hidden": "true" }, before && el("span", "", before), el("span", "head", start), el("span", "tail", end)),
     );
   }
   line.title = name;

@@ -43,6 +43,13 @@ describe("unlock", () => {
     expect(asked!.signal).toBe(signal);
   });
 
+  test("asks for just the one that has been created, if that's the one it has to be", async () => {
+    answer = passkey(1);
+    const only: PublicKeyCredentialDescriptor = { type: "public-key", id: new ArrayBuffer(16), transports: ["internal"] };
+    await unlock(signal, only);
+    expect(asked!.publicKey.allowCredentials).toEqual([only]);
+  });
+
   test("wipes what the passkey gave", async () => {
     answer = passkey(1);
     await unlock(signal);

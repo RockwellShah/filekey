@@ -10,6 +10,11 @@ export interface Saved {
   how: "saved" | "handed" | "instead" | "cancelled";
   /** What it's called there. In the browser's window, the person can give it another name. */
   name: string;
+  /**
+   * It's "cancelled", but they had chosen a place already. The browser empties a file as soon as it's to be replaced, so if
+   * this one had been saved there before, it's gone.
+   */
+  emptied?: boolean;
 }
 
 /**
@@ -36,7 +41,8 @@ interface FileHandle {
   name: string;
   getFile(): Promise<File>;
   createWritable(): Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void>; abort: () => Promise<void> }>;
-  /** Only in Chrome and Edge. */
+  isSameEntry(other: FileHandle): Promise<boolean>;
+  /** Not in older versions of Chrome and Edge. */
   remove?(): Promise<void>;
 }
 const MB = 1024 * 1024;
@@ -47,8 +53,18 @@ const unless = <T>(signal: AbortSignal, work: Promise<T>) => new Promise<T>((res
   signal.addEventListener("abort", () => reject(signal.reason), { once: true });
   work.then(resolve, reject);
 });
-/** Tidying up doesn't hold anything up either, and it's no trouble if it fails. */
-const briefly = (work: Promise<unknown>) => Promise.race([work.catch(() => {}), new Promise((done) => setTimeout(done, 2000))]);
+/** Tidying up doesn't hold anything up either, and it's no trouble if it fails. `late` says that nobody is waiting for it any more. */
+const briefly = (work: (late: () => boolean) => Promise<unknown>) => {
+  let late = false;
+  const over = new Promise<void>((done) => setTimeout(() => { late = true; done(); }, 2000));
+  return Promise.race([work(() => late).catch(() => {}), over]);
+};
+
+/**
+ * What was cancelled while the browser was finishing it (it checks the file first, which takes seconds for a big one). That
+ * can't be stopped any more, so each of them is taken away again as soon as it's there.
+ */
+const unwanted = new Map<FileHandle, Promise<void>>();
 
 /**
  * Saves it. Where the browser has a window for that (Chrome and Edge), the person chooses the place, and it's known when the
@@ -62,25 +78,30 @@ export async function saveFile(blob: Blob, name: string, onProgress: Progress, s
   try {
     place = await picker.call(window, { suggestedName: name });
   } catch (e) {
-    if ((e as Error).name === "AbortError") return { how: "cancelled", name };
-    console.error("FileKey: the browser's window for saving didn't open, so it's downloaded instead.", e);
-    return download(blob, name, "handed");
+    const why = (e as Error).name;
+    if (why === "AbortError" || signal.aborted) return { how: "cancelled", name };
+    console.error("FileKey: the browser's window for saving didn't work, so it's downloaded instead.", e);
+    // These say that it didn't open. With anything else, the person did choose a place, and it can't be written there.
+    return download(blob, name, ["SecurityError", "NotAllowedError", "TypeError"].includes(why) ? "handed" : "instead");
   }
   try {
     await write(blob, place, onProgress, signal);
     return { how: "saved", name: place.name };
   } catch (e) {
-    await briefly(clear(place));
-    if (signal.aborted) return { how: "cancelled", name };
+    await briefly((late) => clear(place, late));
+    if (signal.aborted) return { how: "cancelled", name, emptied: true };
     console.error("FileKey: it couldn't be saved there, so it's downloaded instead.", e);
     return download(blob, name, "instead");
   }
 }
 
 async function write(blob: Blob, place: FileHandle, onProgress: Progress, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted(); // the disk may have been so slow that they gave up before the place was known
+  onProgress(0, blob.size); // before anything that can take long, so that it can be cancelled
+  // One that was cancelled in the same place comes and goes first, or it would take this one with it.
+  for (const [other, gone] of unwanted) if (await unless(signal, place.isSameEntry(other))) await unless(signal, gone);
   const file = await unless(signal, place.createWritable());
   try {
-    onProgress(0, blob.size);
     for (let at = 0; at < blob.size; at += PIECE) {
       signal.throwIfAborted();
       await unless(signal, file.write(blob.slice(at, at + PIECE)));
@@ -88,18 +109,25 @@ async function write(blob: Blob, place: FileHandle, onProgress: Progress, signal
     }
     signal.throwIfAborted();
   } catch (e) {
-    await briefly(file.abort()); // what was written so far goes away
+    await briefly(() => file.abort()); // what was written so far goes away
     throw e;
   }
-  await unless(signal, file.close());
+  const closing = file.close();
+  try {
+    await unless(signal, closing);
+  } catch (e) {
+    if (signal.aborted) unwanted.set(place, closing.then(() => place.remove?.()).catch(() => {}).then(() => void unwanted.delete(place)));
+    throw e;
+  }
 }
 
 /**
  * The browser makes an empty file as soon as the place is chosen, before the page gets to know it, and empties one that's to
- * be replaced. If nothing gets written after all, it mustn't stay there and look like the real one.
+ * be replaced. If nothing gets written after all, it mustn't stay there and look like the real one. If the disk only answers
+ * when it's `late`, though, the person may have saved it there again, and that one stays.
  */
-async function clear(place: FileHandle): Promise<void> {
-  if (!(await place.getFile()).size) await place.remove?.();
+async function clear(place: FileHandle, late: () => boolean): Promise<void> {
+  if (!(await place.getFile()).size && !late()) await place.remove?.();
 }
 
 /**

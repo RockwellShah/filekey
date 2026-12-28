@@ -90,13 +90,13 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         return {
           icon: "logo", waits: !touch, buttons: choose,
           title: touch ? "Add files to encrypt them" : "Drop files in to encrypt them",
-          text: ["Only the person who sent you this link can open them."],
+          text: ["Only the person who sent you this link can open them.", ...(step.keepOpen ? [KEEP_OPEN] : [])],
         };
       }
       return {
         icon: "logo", waits: !touch, buttons: choose,
         title: "Encrypt files with Passkeys",
-        facts: ["Free", "Offline", "Open Source"],
+        ...(step.keepOpen ? { text: [KEEP_OPEN] } : { facts: ["Free", "Offline", "Open Source"] }),
       };
 
     case "which": {
@@ -132,6 +132,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
       const screen: Screen = {
         icon: "key", x: "Cancel",
         title: "Try your passkey again?",
+        name: "name" in step.why ? { name: step.why.name } : undefined,
         buttons: [again], low: goesOn(step.place) ? [SKIP] : [],
       };
       // A new passkey is no help with what an old one encrypted.
@@ -283,7 +284,8 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
       const skip = goesOn(place) ? [SKIP] : [];
       const onward = goesOn(place) ? [NEXT] : [FILES];
       const say = (title: string, text: string[], buttons: Button[], more: Partial<Screen> = {}): Screen => ({
-        icon: "problem", x: step.over ? "Close" : "Cancel", title, text, part: placeOf(place), buttons, low: skip, ...more,
+        icon: "problem", x: step.over ? "Close" : "Cancel", title, text: step.keepOpen ? [...text, KEEP_OPEN] : text,
+        part: placeOf(place), buttons, low: skip, ...more,
       });
       /** The same about a file. With several of them, it says which one. */
       const file = step.file ?? (several(place) && "name" in why ? why.name : "");
