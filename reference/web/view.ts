@@ -166,7 +166,7 @@ export class View {
     } else if (part) say.append(el("p", "part", part));
     if (code) say.append(el("ol", "words24", ...code.split(" ").map((word) => el("li", "", word))));
     const field = link && el("input", { class: "url", readonly: "readonly", value: link.url, "aria-label": "Your link" });
-    field?.addEventListener("focus", () => field.select());
+    field?.addEventListener("click", () => setTimeout(() => field.select())); // only after the browser has put its cursor there
     if (list) say.append(el("ul", "list", ...list.map((line) => el("li", "", line))));
     if (steps) say.append(el("ol", "steps", ...steps.map((line) => el("li", "", line))));
     if (note) {
