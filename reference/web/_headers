@@ -18,21 +18,33 @@
 /.well-known/apple-app-site-association
   Content-Type: application/json
 
-# The scripts and the icons. "!" drops Cloudflare's own Cache-Control, which would otherwise be sent as well.
+# Vercel knows this type by itself, Cloudflare doesn't.
+/mac/FileKey.dmg
+  Content-Type: application/x-apple-diskimage
+
+# Browsers keep images and fonts for four hours. As long as Vercel has the site, that comes from filekey.app's settings at
+# Cloudflare, which don't count for a site that Cloudflare hosts itself.
+/fonts/*
+  Cache-Control: public, max-age=14400, must-revalidate
+/*.svg
+  Cache-Control: public, max-age=14400, must-revalidate
+/*.webp
+  Cache-Control: public, max-age=14400, must-revalidate
+/*.jpg
+  Cache-Control: public, max-age=14400, must-revalidate
+/*.png
+  Cache-Control: public, max-age=14400, must-revalidate
+
+# The scripts and the icons. "!" drops what the rule for every .png says. Otherwise both would be sent.
 /dist/*
-  ! Cache-Control
   Cache-Control: no-cache
 /sw.js
-  ! Cache-Control
   Cache-Control: no-cache
 /home.js
-  ! Cache-Control
   Cache-Control: no-cache
 /blog.js
-  ! Cache-Control
   Cache-Control: no-cache
 /favicon.ico
-  ! Cache-Control
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 /apple-touch-icon.png
   ! Cache-Control

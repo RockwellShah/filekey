@@ -222,6 +222,17 @@ for (const pg of pages) {
   write(join(webDir, pg.path.replace(/^\//, ""), "index.html"), layout({ title: pg.title + " \u00b7 FileKey", description: pg.description, canonical: SITE + pg.path + "/", path: pg.path, main }));
 }
 
+// ---- For an address that has no page ----
+// Vercel takes this file by itself, Cloudflare because wrangler.jsonc says so.
+write(join(webDir, "404.html"), layout({
+  title: "Page not found \u00b7 FileKey",
+  description: "This address has no page.",
+  canonical: SITE + "/",
+  path: "/404",
+  main: '<h1>Page not found</h1>\n<div class="md-body">\n' +
+    mdToHtml("The page may have moved, or there's a typo in the address. Go to the [homepage](/), or [use FileKey in your browser](/web/).") + "\n</div>",
+}));
+
 // ---- sitemap.xml ----
 const locs = [SITE + "/", SITE + "/web/", SITE + "/mac/", SITE + "/windows/", SITE + "/linux/", ...pages.map((pg) => SITE + pg.path + "/")];
 const sitemap = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +

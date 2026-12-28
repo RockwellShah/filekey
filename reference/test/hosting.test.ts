@@ -14,23 +14,27 @@ const vercel: { redirects: Redirect[]; headers: Headers[] } = JSON.parse(read("v
 const redirects = lines("web/_redirects").map((line) => line.split(/\s+/) as [from: string, to: string, status: string]);
 const headers = lines("web/_headers");
 
-const UNLESS_TOLD = { "Cache-Control": "public, max-age=0, must-revalidate" }; // both send this where no rule says otherwise
-
 /** Where Vercel sends the visitor of an address, or else the headers that come with the file. */
 function onVercel(host: string, path: string) {
   const fits = ({ source, has = [] }: Rule) => new RegExp(`^${source}$`).test(path) && has.every(({ value }) => value === host);
   const away = vercel.redirects.find(fits);
   if (away) return `${away.permanent ? 308 : 307} ${away.destination}`;
-  return Object.fromEntries([...Object.entries(UNLESS_TOLD), ...vercel.headers.filter(fits).flatMap((rule) => rule.headers.map(({ key, value }) => [key, value]))]);
+  const sent: Record<string, string> = { "Cache-Control": "public, max-age=0, must-revalidate" };
+  // The visitor gets these two without a rule: one from filekey.app's settings at Cloudflare, which Vercel's answers pass through,
+  // and one from Vercel itself.
+  if (/^\/fonts\/|\.(svg|webp|jpg|png)$/.test(path)) sent["Cache-Control"] = "public, max-age=14400, must-revalidate";
+  if (path.endsWith(".dmg")) sent["Content-Type"] = "application/x-apple-diskimage";
+  for (const { key, value } of vercel.headers.filter(fits).flatMap((rule) => rule.headers)) sent[key] = value;
+  return sent;
 }
 
-/** The same on Cloudflare, where a second header of the same name is added to the first, and "!" drops what's there. */
+/** The same on Cloudflare, where a second rule's header is added to the first one's, and "!" drops what's there. */
 function onCloudflare(host: string, path: string) {
   const fits = (rule: string, address: string) =>
     new RegExp(`^${rule.replace(/[.+?^$()[\]{}|\\]/g, "\\$&").replaceAll("*", ".*").replace(/:[a-z]+/g, "[^/.]+")}$`).test(address);
   const away = redirects.find(([from, , status]) => status !== "200" && fits(from, path));
   if (away) return `${away[2]} ${away[1]}`;
-  const sent: Record<string, string> = { ...UNLESS_TOLD };
+  const sent: Record<string, string> = {};
   let here = false;
   for (const line of headers) {
     const [, name, value] = line.match(/^ +([\w-]+): (.+)$/) ?? [];
@@ -38,7 +42,7 @@ function onCloudflare(host: string, path: string) {
     else if (here && name) sent[name] = sent[name] ? `${sent[name]}, ${value}` : value!;
     else if (here) delete sent[line.replace(/^ +! /, "")];
   }
-  return sent;
+  return { "Cache-Control": "public, max-age=0, must-revalidate", ...sent };
 }
 
 /** Addresses that a rule in vercel.json is for: one for each way to fill in its brackets. */
