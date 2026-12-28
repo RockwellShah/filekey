@@ -1,0 +1,76 @@
+// Vercel reads the site's headers and redirects from vercel.json, Cloudflare from web/_headers and web/_redirects. As long as
+// both are here, a change to one belongs in the other too. When the site has left Vercel, vercel.json and this test can go.
+import { test, expect } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+type Rule = { source: string; has?: { value: string }[] };
+type Redirect = Rule & { destination: string; permanent: boolean };
+type Headers = Rule & { headers: { key: string; value: string }[] };
+
+const read = (name: string) => readFileSync(join(import.meta.dir, "..", name), "utf8");
+const lines = (name: string) => read(name).split("\n").filter((line) => line.trim() && !line.startsWith("#"));
+const vercel: { redirects: Redirect[]; headers: Headers[] } = JSON.parse(read("vercel.json"));
+const redirects = lines("web/_redirects").map((line) => line.split(/\s+/) as [from: string, to: string, status: string]);
+const headers = lines("web/_headers");
+
+const UNLESS_TOLD = { "Cache-Control": "public, max-age=0, must-revalidate" }; // both send this where no rule says otherwise
+
+/** Where Vercel sends the visitor of an address, or else the headers that come with the file. */
+function onVercel(host: string, path: string) {
+  const fits = ({ source, has = [] }: Rule) => new RegExp(`^${source}$`).test(path) && has.every(({ value }) => value === host);
+  const away = vercel.redirects.find(fits);
+  if (away) return `${away.permanent ? 308 : 307} ${away.destination}`;
+  return Object.fromEntries([...Object.entries(UNLESS_TOLD), ...vercel.headers.filter(fits).flatMap((rule) => rule.headers.map(({ key, value }) => [key, value]))]);
+}
+
+/** The same on Cloudflare, where a second header of the same name is added to the first, and "!" drops what's there. */
+function onCloudflare(host: string, path: string) {
+  const fits = (rule: string, address: string) =>
+    new RegExp(`^${rule.replace(/[.+?^$()[\]{}|\\]/g, "\\$&").replaceAll("*", ".*").replace(/:[a-z]+/g, "[^/.]+")}$`).test(address);
+  const away = redirects.find(([from, , status]) => status !== "200" && fits(from, path));
+  if (away) return `${away[2]} ${away[1]}`;
+  const sent: Record<string, string> = { ...UNLESS_TOLD };
+  let here = false;
+  for (const line of headers) {
+    const [, name, value] = line.match(/^ +([\w-]+): (.+)$/) ?? [];
+    if (!line.startsWith(" ")) here = fits(line, line.startsWith("/") ? path : `https://${host}${path}`);
+    else if (here && name) sent[name] = sent[name] ? `${sent[name]}, ${value}` : value!;
+    else if (here) delete sent[line.replace(/^ +! /, "")];
+  }
+  return sent;
+}
+
+/** Addresses that a rule in vercel.json is for: one for each way to fill in its brackets. */
+function addresses(source: string): string[] {
+  const [brackets, inside] = source.match(/\(([^()]*)\)/) ?? [];
+  if (!brackets) return [source.replaceAll("\\", "")];
+  const ways = inside === ".*" ? ["", "some/page"] : inside === "/?" ? ["", "/"] : inside!.split("|");
+  return ways.flatMap((way) => addresses(source.replace(brackets, () => way)));
+}
+
+test("Cloudflare answers every address the way Vercel does", () => {
+  const asked = new Set(["/", "/web/", "/no/such/page"]);
+  for (const { source } of [...vercel.redirects, ...vercel.headers])
+    for (const address of addresses(source)) {
+      expect(address).toMatch(new RegExp(`^${source}$`)); // or the comparison would miss this rule
+      asked.add(address);
+    }
+  for (const rule of [...redirects.map(([from]) => from), ...headers.filter((line) => line.startsWith("/"))]) asked.add(rule.replace("*", "some/page"));
+  for (const host of ["filekey.app", "go.filekey.app"])
+    for (const path of asked) expect({ address: host + path, gets: onCloudflare(host, path) }).toEqual({ address: host + path, gets: onVercel(host, path) });
+});
+
+test("on Cloudflare, the pages with an ending in their address keep it", () => {
+  for (const page of ["/recover", "/selftest"]) expect(redirects).toContainEqual([`${page}.html`, page, "200"]);
+});
+
+test("search engines are kept away from the addresses that Cloudflare gives the site", () => {
+  for (const host of ["filekey.rockwellshah.workers.dev", "filekey-staging.rockwellshah.workers.dev"])
+    expect(onCloudflare(host, "/web/")).toHaveProperty("X-Robots-Tag", "noindex, nofollow");
+});
+
+test("the videos come from the one other address that the pages may load them from", () => {
+  const allowed = read("vercel.json").match(/media-src (\S+);/)?.[1];
+  for (const page of ["web/index.html", "web/mac/index.html"]) expect(read(page).match(/<video src="([^"]+)"/)?.[1]).toStartWith(`${allowed}/`);
+});

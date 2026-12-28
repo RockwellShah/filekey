@@ -1,0 +1,13 @@
+# Cloudflare's redirects. Vercel reads the same ones from ../vercel.json (see _headers).
+/web /web/ 308
+/video.mp4 https://media.filekey.app/video.mp4 308
+/mac/video.mp4 https://media.filekey.app/mac/video.mp4 308
+/feed.xml https://filekey.substack.com/feed 307
+/blog https://filekey.substack.com 307
+
+# These two pages keep their address. Without these lines, Cloudflare sends visitors on to /recover and /selftest.
+/recover.html /recover 200
+/selftest.html /selftest 200
+
+# Cloudflare wants addresses with a * last.
+/blog/* https://filekey.substack.com 307

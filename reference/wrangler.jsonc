@@ -1,0 +1,18 @@
+{
+  // filekey.app on Cloudflare: the plain files in web/ after the build, with the rules in web/_headers and web/_redirects.
+  // No code of ours runs on the server.
+  //
+  // This isn't in use yet. filekey.app and go.filekey.app still come from Vercel (vercel.json). The switch is a route for each
+  // of them in Cloudflare's dashboard. Routes written in here would make it with the next deploy, so leave them out.
+  //
+  // bun run build:site && bun run cloudflare dev     tries it on your own computer
+  // bun run cloudflare deploy --env=""               "filekey", from the branch main
+  // bun run cloudflare deploy --env=staging          "filekey-staging", from the branch staging
+  // bun run cloudflare preview                       an address of its own for any other branch
+  "name": "filekey",
+  "compatibility_date": "2026-12-17",
+  "assets": { "directory": "./web" },
+  "workers_dev": true,
+  "previews": {},
+  "env": { "staging": {} }
+}

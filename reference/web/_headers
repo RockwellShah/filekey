@@ -1,0 +1,51 @@
+# What Cloudflare sends along with each file. Vercel reads the same rules from ../vercel.json, and as long as that's
+# there, test/hosting.test.ts checks that the two agree.
+
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src https://media.filekey.app; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; upgrade-insecure-requests
+  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY
+  Permissions-Policy: publickey-credentials-get=(self), publickey-credentials-create=(self), accelerometer=(), camera=(), microphone=(), geolocation=(), gyroscope=(), magnetometer=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+
+/recover.html
+  Content-Disposition: attachment; filename="filekey-recovery.html"
+
+# The Mac app's passkeys need this one: the file has no ending that would tell its type.
+/.well-known/apple-app-site-association
+  Content-Type: application/json
+
+# The scripts and the icons. "!" drops Cloudflare's own Cache-Control, which would otherwise be sent as well.
+/dist/*
+  ! Cache-Control
+  Cache-Control: no-cache
+/sw.js
+  ! Cache-Control
+  Cache-Control: no-cache
+/home.js
+  ! Cache-Control
+  Cache-Control: no-cache
+/blog.js
+  ! Cache-Control
+  Cache-Control: no-cache
+/favicon.ico
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/apple-touch-icon.png
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/icon-192.png
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/icon-512.png
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+# Search engines get filekey.app only, not staging or Cloudflare's own addresses for the site.
+https://go.filekey.app/*
+  X-Robots-Tag: noindex, nofollow
+https://:worker.:account.workers.dev/*
+  X-Robots-Tag: noindex, nofollow
