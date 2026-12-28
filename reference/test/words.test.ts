@@ -69,6 +69,10 @@ describe("every step", () => {
     }
   });
 
+  test("waits for files to be dropped at the start, and only where something can be", () => {
+    for (const { step, where, screen } of screens) expect(!!screen.waits).toBe(step.at === "start" && !where.touch);
+  });
+
   test("with more files behind this one, there's a way to them that doesn't go through this one", () => {
     const ways = (step: Step) => {
       const { buttons, low = [] } = screenOf(step, PLACES_TO_BE[0]!);

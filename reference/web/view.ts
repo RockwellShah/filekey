@@ -101,7 +101,7 @@ export class View {
       const clicked = target as Element;
       const pressed = clicked.closest<HTMLElement>("[data-does]");
       if (pressed) press(pressed.dataset.does as Action);
-      else if (this.shown?.screen.waits) press("files"); // all of it is a button while it waits for files
+      else if (this.shown?.screen.waits) press("files");
     });
   }
 
@@ -180,6 +180,8 @@ export class View {
     this.now.inert = false;
     this.box.className = `box at-${step.at}${waits ? " waits" : ""}${first ? "" : " moving"}`;
     this.box.dataset.at = step.at;
-    if (!first) this.focus();
+    if (first) return;
+    scrollTo(0, 0); // a long step before this one may have been scrolled
+    this.focus();
   }
 }

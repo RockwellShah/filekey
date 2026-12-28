@@ -41,7 +41,7 @@ export interface Screen {
   low?: Button[];
   /** What the X in the corner does. */
   x?: string;
-  /** The box is waiting for files, so all of it can be clicked. */
+  /** The box is waiting for files to be dropped. Then it has an outline, and all of it can be clicked. */
   waits?: boolean;
 }
 
@@ -88,13 +88,13 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
     case "start":
       if (guest) {
         return {
-          icon: "logo", waits: true, buttons: choose,
+          icon: "logo", waits: !touch, buttons: choose,
           title: touch ? "Add files to encrypt them" : "Drop files in to encrypt them",
           text: ["Only the person who sent you this link can open them."],
         };
       }
       return {
-        icon: "logo", waits: true, buttons: choose,
+        icon: "logo", waits: !touch, buttons: choose,
         title: "Encrypt files with Passkeys",
         facts: ["Free", "Offline", "Open Source"],
       };
