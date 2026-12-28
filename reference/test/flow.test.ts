@@ -36,7 +36,7 @@ const wiped = ({ masterPrk }: Identity) => masterPrk!.every((byte) => !byte);
 /** A page to play with. Whatever the browser is asked for waits for its next answer in the lists. */
 function open(settings: { known?: boolean; created?: number[]; link?: Identity; home?: Step } & Partial<Outside> = {}) {
   const { known, created = [], link, home, ...more } = settings;
-  const notes = new Set<string>(known ? ["used"] : []);
+  const notes = new Set<string>(known ? ["used"] : []), given: string[] = [];
   const saved: { name: string; blob: Blob }[] = [];
   const passkeys: Answer[] = [], creations: (string | Error)[] = [];
   const asked: string[] = [], names: string[] = [], seen: string[] = [];
@@ -85,6 +85,8 @@ function open(settings: { known?: boolean; created?: number[]; link?: Identity; 
     notes: {
       created: () => created,
       addCreated: (at) => void created.push(at),
+      names: () => given,
+      addName: (name) => void given.push(name),
       has: (note) => notes.has(note),
       set: (note, to) => void (to ? notes.add(note) : notes.delete(note)),
     },
@@ -367,19 +369,67 @@ describe("when the passkey doesn't come", () => {
     expect(page.asked).toEqual(["create", "use the new one", "use"]); // now it can be any of them
   });
 
-  test("later passkeys have a date in their name, and the time if there's one from the same day", async () => {
-    const page = open({ created: [1] });
-    page.passkeys.push(refusal(), mine, mine);
-    page.creations.push("ok", "ok");
-    page.wait(3 * 24 * 60);
-    for (const after of [/^$/, /\d:\d\d/]) {
+  test("later passkeys have a date in their name, and whatever else it takes to tell them apart", async () => {
+    const page = open({ created: [1], touch: true, now: () => clock });
+    let clock = 3 * 24 * 3600_000 + 5000;
+    const name = async (after = 0) => {
+      clock += after;
+      page.creations.push("ok");
+      page.passkeys.push(mine);
       await page.drop(...loose(file("a.txt")));
-      expect(page.at).toBe("which");
       await page.press("Create New Passkey");
-      expect(/^FileKey · .*1970(.*)$/.exec(page.names.at(-1)!)![1]).toMatch(after);
       expect(page.at).toBe("ready");
       page.flow.reset();
-      page.passkeys.unshift(refusal());
+      return /^FileKey · (.*1970)(.*)$/.exec(page.names.at(-1)!)!.slice(1);
+    };
+    const [day, none] = await name();
+    expect(none).toBe("");
+    const [sameDay, time] = await name(1000);
+    expect([sameDay, time]).toEqual([day!, expect.stringMatching(/^\W+\d?\d:\d\d(\s?[AP]M)?$/)]);
+    expect(await name(1000)).toEqual([day!, `${time} (2)`]);
+    expect(await name(1000)).toEqual([day!, `${time} (3)`]);
+    expect((await name(60_000))[1]).not.toStartWith(time!);
+    expect((await name(24 * 3600_000))[1]).toBe("");
+    expect(new Set(page.names).size).toBe(6);
+    // One that an older version created today. It has only noted when that was.
+    const today = open({ created: [3], known: true, touch: true });
+    today.creations.push("ok");
+    await today.drop(...loose(file("a.txt")));
+    await today.press("Create New Passkey");
+    expect(today.names[0]).toMatch(/^FileKey · .*1970\W+\d?\d:\d\d/);
+  });
+
+  test("after an error, trying again is still for the new one, and closing its window leads to the choice", async () => {
+    const page = open({ known: true, touch: true });
+    page.creations.push("ok");
+    page.passkeys.push(new Error("the browser is confused"), refusal(), mine);
+    await page.drop(...loose(file("a.txt")));
+    await page.press("Create New Passkey");
+    expect(page.screen).toMatchObject({ title: "Try your passkey again?", name: { name: "a.txt" } });
+    await page.press("Try Again");
+    expect(page.at).toBe("which");
+    await page.press("Use Existing Passkey");
+    expect(page.at).toBe("ready");
+    expect(page.asked).toEqual(["create", "use the new one", "use the new one", "use"]);
+  });
+
+  test("the one that was created for a file encrypts it, whatever was done with another one in the meantime", async () => {
+    for (const meanwhile of ["the code", "the link", "the link, and another file"]) {
+      const page = open({ known: true, touch: true, focused: async () => false });
+      page.creations.push("ok");
+      page.passkeys.push(mine, another);
+      await page.drop(...loose(file("a.txt")));
+      await page.press("Create New Passkey");
+      await menu(page, meanwhile === "the code" ? "code" : "link");
+      if (meanwhile === "the code") await page.press("Show My Code");
+      expect(page.at).toBe(meanwhile === "the code" ? "code" : "link");
+      if (meanwhile.endsWith("file")) await page.drop(...loose(file("b.txt")));
+      else await page.press("Done");
+      expect(page.screen).toMatchObject({ title: "Encrypt with your passkey", name: { name: "a.txt" }, buttons: [{ label: "Use My Passkey" }] });
+      await page.press("Use My Passkey");
+      expect(page.asked.at(-1)).toBe("use the new one");
+      await page.press("Save");
+      expect(await textOf(page.saved[0]!, another)).toBe("a.txt");
     }
   });
 
@@ -491,13 +541,35 @@ describe("when the passkey doesn't come", () => {
     expect(page.screen.title).toBe("This browser can’t do it yet");
   });
 
-  test("a new passkey that can't encrypt is named, so that it can be deleted", async () => {
+  test("a new passkey that can't encrypt says so, and the next one has another name", async () => {
     const page = open();
-    page.creations.push(new PasskeyWithoutPrf("no"));
+    page.creations.push(new PasskeyWithoutPrf("no"), "ok");
+    page.passkeys.push(mine);
     await page.drop(...loose(file("a.txt")));
     await page.press("Create New Passkey");
-    expect(page.screen.text).toContain("You can delete “FileKey” in your passkey settings.");
+    // It doesn't say that it can be deleted. Another device may have one that's called the same, and files would be lost with it.
+    expect(page.screen).toMatchObject({ title: "This passkey won’t work", text: ["It can’t encrypt files."] });
     expect(page.o.notes.created()).toEqual([]);
+    await page.press("Cancel");
+    await page.drop(...loose(file("a.txt")));
+    expect(page.flow.step).toMatchObject({ at: "which", known: false });
+    await page.press("Create New Passkey");
+    expect(page.at).toBe("ready");
+    expect(page.names).toEqual(["FileKey", expect.stringMatching(/^FileKey · .*1970$/)]);
+  });
+
+  test("also when it was given up before it said so", async () => {
+    let answer = () => {};
+    const page = open({ createPasskey: (name) => new Promise((_, reject) => { page.names.push(name); answer = () => reject(new PasskeyWithoutPrf("no")); }) });
+    for (let n = 0; n < 2; n++) {
+      await page.drop(...loose(file("a.txt")));
+      await page.press("Create New Passkey");
+      await page.press("Cancel");
+      expect(page.at).toBe("start");
+      answer();
+      await page.settle();
+    }
+    expect(new Set(page.names).size).toBe(2);
   });
 
   test("one that can't encrypt doesn't stop another one", async () => {
@@ -578,6 +650,18 @@ describe("decrypting", () => {
     await page.drop(...loose(await locked("a.txt", elsewhere), file("b.txt")));
     expect(page.screen).toMatchObject({ title: "It’s from another site", name: { name: "a.txt.filekey" } });
     await page.press("Next File");
+    expect(page.asked).toEqual(["use", "use"]);
+    await page.press("Save");
+    expect(await textOf(page.saved[0]!, mine)).toBe("b.txt");
+  });
+
+  test("nor does one whose file was cancelled before it was open", async () => {
+    const page = open({ known: true, decrypt: () => ({ result: new Promise(() => {}), cancel: () => {} }) });
+    page.passkeys.push(another, mine);
+    await page.drop(...loose(await locked("a.txt", mine)));
+    expect(page.flow.step).toMatchObject({ at: "work", doing: "decrypting" });
+    await page.press("Cancel");
+    await page.drop(...loose(file("b.txt")));
     expect(page.asked).toEqual(["use", "use"]);
     await page.press("Save");
     expect(await textOf(page.saved[0]!, mine)).toBe("b.txt");
@@ -868,10 +952,12 @@ describe("saving", () => {
     await page.press("Save Again");
     expect(page.screen).toMatchObject({ title: "Encrypted with your passkey", name: { name: "a.txt.filekey" } });
     expect(page.flow.unsaved).toBe(true);
-    // What's in the downloads stays there.
+    // The one in the downloads can be the one that's to be replaced, too.
     await page.press("Save");
-    await page.press("Save Again");
     expect(page.screen.title).toBe("Saved to your downloads");
+    await page.press("Save Again");
+    expect(page.screen.title).toBe("Encrypted with your passkey");
+    expect(page.flow.unsaved).toBe(true);
   });
 
   test("so does a download that can't even begin", async () => {
@@ -1006,6 +1092,11 @@ describe("saving", () => {
       await page.drop(...loose(await locked("big", mine)));
       await page.press("Save");
       page.wait(minutes);
+      void page.flow.add(Promise.reject(refusal("NotFoundError")));
+      await page.settle();
+      expect(page.at).toBe("trouble");
+      expect(page.screen.text!.includes(said.text[0]!)).toBe(!minutes);
+      await page.press("Close");
       await page.drop(...loose(await locked("small", another)));
       expect(page.at).toBe("trouble");
       expect(page.screen.text!.includes(said.text[0]!)).toBe(!minutes);

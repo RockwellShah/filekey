@@ -40,10 +40,16 @@ export function safeName(name: string): string {
 interface FileHandle {
   name: string;
   getFile(): Promise<File>;
-  createWritable(): Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void>; abort: () => Promise<void> }>;
+  /** "exclusive": until this one is closed, nobody else can write there, not even another tab. */
+  createWritable(how: { mode: "exclusive" }): Promise<Writing>;
   isSameEntry(other: FileHandle): Promise<boolean>;
   /** Not in older versions of Chrome and Edge. */
   remove?(): Promise<void>;
+}
+interface Writing {
+  write(piece: Blob): Promise<void>;
+  close(): Promise<void>;
+  abort(): Promise<void>;
 }
 const MB = 1024 * 1024;
 const PIECE = 32 * MB;
@@ -53,25 +59,20 @@ const unless = <T>(signal: AbortSignal, work: Promise<T>) => new Promise<T>((res
   signal.addEventListener("abort", () => reject(signal.reason), { once: true });
   work.then(resolve, reject);
 });
-/** Tidying up doesn't hold anything up either, and it's no trouble if it fails. `late` says that nobody is waiting for it any more. */
-const briefly = (work: (late: () => boolean) => Promise<unknown>) => {
-  let late = false;
-  const over = new Promise<void>((done) => setTimeout(() => { late = true; done(); }, 2000));
-  return Promise.race([work(() => late).catch(() => {}), over]);
-};
 
 /**
- * What was cancelled while the browser was finishing it (it checks the file first, which takes seconds for a big one). That
- * can't be stopped any more, so each of them is taken away again as soon as it's there.
+ * The places where something is being taken away again. Whatever is saved there next waits until that's done, or it would be
+ * taken away too.
  */
-const unwanted = new Map<FileHandle, Promise<void>>();
+const leaving = new Map<FileHandle, Promise<void>>();
 
 /**
  * Saves it. Where the browser has a window for that (Chrome and Edge), the person chooses the place, and it's known when the
- * file is written; `onProgress` is called while that lasts, and `signal` gives it up. Everywhere else the browser downloads
- * it, the way it does with any file.
+ * file is written; `onProgress` is called while that lasts, and `signal` gives it up. If they do that so late that the file is
+ * there all the same, it's deleted again; `left` is called if that doesn't work. Everywhere else the browser downloads it, the
+ * way it does with any file.
  */
-export async function saveFile(blob: Blob, name: string, onProgress: Progress, signal: AbortSignal): Promise<Saved> {
+export async function saveFile(blob: Blob, name: string, onProgress: Progress, signal: AbortSignal, left: (name: string) => void): Promise<Saved> {
   const picker = (window as unknown as { showSaveFilePicker?: (o: { suggestedName: string }) => Promise<FileHandle> }).showSaveFilePicker;
   if (!picker) return download(blob, name, "handed");
   let place: FileHandle;
@@ -85,49 +86,59 @@ export async function saveFile(blob: Blob, name: string, onProgress: Progress, s
     return download(blob, name, ["SecurityError", "NotAllowedError", "TypeError"].includes(why) ? "handed" : "instead");
   }
   try {
-    await write(blob, place, onProgress, signal);
+    await write(blob, place, onProgress, signal, left);
     return { how: "saved", name: place.name };
   } catch (e) {
-    await briefly((late) => clear(place, late));
     if (signal.aborted) return { how: "cancelled", name, emptied: true };
     console.error("FileKey: it couldn't be saved there, so it's downloaded instead.", e);
     return download(blob, name, "instead");
   }
 }
 
-async function write(blob: Blob, place: FileHandle, onProgress: Progress, signal: AbortSignal): Promise<void> {
-  signal.throwIfAborted(); // the disk may have been so slow that they gave up before the place was known
-  onProgress(0, blob.size); // before anything that can take long, so that it can be cancelled
-  // One that was cancelled in the same place comes and goes first, or it would take this one with it.
-  for (const [other, gone] of unwanted) if (await unless(signal, place.isSameEntry(other))) await unless(signal, gone);
-  const file = await unless(signal, place.createWritable());
+async function write(blob: Blob, place: FileHandle, onProgress: Progress, signal: AbortSignal, left: (name: string) => void): Promise<void> {
+  let opening: Promise<Writing> | undefined, closing: Promise<void> | undefined;
   try {
+    signal.throwIfAborted(); // the disk may have been so slow that they gave up before the place was known
+    onProgress(0, blob.size); // before anything that can take long, so that it can be cancelled
+    for (const [other, gone] of leaving) if (await unless(signal, place.isSameEntry(other))) await unless(signal, gone);
+    opening = place.createWritable({ mode: "exclusive" });
+    const file = await unless(signal, opening);
     for (let at = 0; at < blob.size; at += PIECE) {
       signal.throwIfAborted();
       await unless(signal, file.write(blob.slice(at, at + PIECE)));
       onProgress(Math.min(at + PIECE, blob.size), blob.size);
     }
     signal.throwIfAborted();
-  } catch (e) {
-    await briefly(() => file.abort()); // what was written so far goes away
-    throw e;
-  }
-  const closing = file.close();
-  try {
+    closing = file.close();
     await unless(signal, closing);
   } catch (e) {
-    if (signal.aborted) unwanted.set(place, closing.then(() => place.remove?.()).catch(() => {}).then(() => void unwanted.delete(place)));
+    // What was written so far goes away. But once the browser is finishing it, it can't be stopped any more.
+    const came = closing ? closing.then(() => true) : Promise.resolve(opening).then((file) => file?.abort()).then(() => false);
+    const gone = takeAway(place, came.catch(() => false), left).catch(() => {}).then(() => void leaving.delete(place));
+    leaving.set(place, gone);
+    // The download that comes instead may be for the same folder, where the name is free after this. It isn't held up for long, though.
+    if (!signal.aborted) await Promise.race([gone, new Promise((done) => setTimeout(done, 2000))]);
     throw e;
   }
 }
 
 /**
  * The browser makes an empty file as soon as the place is chosen, before the page gets to know it, and empties one that's to
- * be replaced. If nothing gets written after all, it mustn't stay there and look like the real one. If the disk only answers
- * when it's `late`, though, the person may have saved it there again, and that one stays.
+ * be replaced. If nothing gets written after all, it mustn't stay there and look like the real one.
+ *
+ * `came`: is the whole file there all the same? It was cancelled while the browser was finishing it then. For a big one that
+ * takes seconds, because it's checked first.
  */
-async function clear(place: FileHandle, late: () => boolean): Promise<void> {
-  if (!(await place.getFile()).size && !late()) await place.remove?.();
+async function takeAway(place: FileHandle, came: Promise<boolean>, left: (name: string) => void): Promise<void> {
+  const whole = await came;
+  if (!whole && (await place.getFile()).size) return; // that isn't the empty one
+  try {
+    await place.remove!();
+  } catch (e) {
+    if (!whole || (e as Error).name === "NotFoundError") return;
+    console.error("FileKey: what was cancelled couldn't be deleted.", e);
+    left(place.name);
+  }
 }
 
 /**

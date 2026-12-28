@@ -13,6 +13,7 @@ const TROUBLES: Trouble[] = [
 const ABOUT_A_FILE = TROUBLES.slice(0, 7);
 const HOWS = ["saved", "handed", "instead"] as const;
 const both = [true, false];
+const savedAs = (made: Made) => (made === "decrypted" ? NAME : `${NAME}.filekey`);
 
 /** Every step there is, in every form. */
 const STEPS: Step[] = [
@@ -34,11 +35,11 @@ const STEPS: Step[] = [
     { at: "sure", made: "encrypted", name: NAME, place } as Step,
     ...WHYS.flatMap((why) => TROUBLES.map((what): Step => ({
       at: "trouble", what, why, place, over: !("name" in why),
-      site: what === "oldFile" ? "v1.filekey.app" : undefined, passkey: what === "newPasskeyNoPrf" ? "FileKey" : undefined,
+      site: what === "oldFile" ? "v1.filekey.app" : undefined,
     }))),
   ]),
   ...(["encrypted", "forThem", "decrypted"] as Made[]).flatMap((made) => HOWS.flatMap((how) => PLACES.slice(1).flatMap((place) =>
-    both.flatMap((many) => both.map((keepOpen): Step => ({ at: "saved", made, name: NAME, how, many, keepOpen, place: place! })))))),
+    both.flatMap((many) => both.map((keepOpen): Step => ({ at: "saved", made, name: savedAs(made), how, many, keepOpen, place: place! })))))),
 ];
 const PLACES_TO_BE: Where[] = both.flatMap((guest) => both.flatMap((touch) => both.map((folders) => ({ guest, touch, folders }))));
 const screens = STEPS.flatMap((step) => PLACES_TO_BE.map((where) => ({ step, where, screen: screenOf(step, where) })));
@@ -155,11 +156,12 @@ describe("what it says", () => {
   });
 
   test("where the file went", () => {
-    const say = (made: Made, how: (typeof HOWS)[number]) => {
-      const { title, text } = screenOf({ at: "saved", made, name: NAME, how, many: false, keepOpen: false, place: { n: 1, of: 1 } }, here);
+    const say = (made: Made, how: (typeof HOWS)[number], name = savedAs(made)) => {
+      const { title, text } = screenOf({ at: "saved", made, name, how, many: false, keepOpen: false, place: { n: 1, of: 1 } }, here);
       return [title, ...text!];
     };
     expect(say("encrypted", "saved")).toEqual(["Saved", "Your original is still there, not encrypted."]);
+    expect(say("encrypted", "saved", NAME)).toEqual(["Saved"]); // it may have been saved over the original
     expect(say("decrypted", "handed")).toEqual(["Saved to your downloads"]);
     expect(say("decrypted", "instead")).toEqual(["Saved to your downloads", "It couldn’t be saved where you chose."]);
     expect(say("forThem", "saved")).toEqual(["Now send it to them", "Any way you like.", "Only they can open it."]);

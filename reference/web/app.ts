@@ -22,26 +22,34 @@ const RP_ID = deploymentRpId();
 
 // ---- what the browser remembers (flow.ts says what the notes are for) ----
 
+/** What the browser didn't keep. Some keep nothing for this page: everything works there, it's just always the first visit. */
+const kept = new Map<string, string>();
 const recall = (key: string) => {
   try {
-    return localStorage.getItem(key);
+    return kept.get(key) ?? localStorage.getItem(key);
   } catch {
-    return null; // The browser keeps nothing for this page. Everything works, it's just always the first visit.
+    return null;
   }
 };
 const note = (key: string, value: string) => {
   try {
     localStorage.setItem(key, value);
-  } catch {}
+    kept.delete(key);
+  } catch {
+    kept.set(key, value);
+  }
 };
-const created = (): number[] => {
+/** Everything in a list of notes. */
+const recallAll = <T extends number | string>(key: string, is: (one: unknown) => one is T): T[] => {
   try {
-    const list: unknown = JSON.parse(recall("filekey.created") ?? "[]");
-    return Array.isArray(list) ? list.filter((at) => typeof at === "number") : [];
+    const list: unknown = JSON.parse(recall(key) ?? "[]");
+    return Array.isArray(list) ? list.filter(is) : [];
   } catch {
     return [];
   }
 };
+const created = () => recallAll("filekey.created", (at) => typeof at === "number");
+const names = () => recallAll("filekey.names", (name) => typeof name === "string");
 
 // ---- the link that opened this page, if it's one to send files with: /web/#to=<share key> ----
 
@@ -79,13 +87,16 @@ const outside: Outside = {
     return document.hasFocus();
   },
   createPasskey: enrollPasskey,
-  unlock, recoveryCode, kindOf, encrypt, decrypt, saveFile, canSend, sendFile, tooBigFor,
+  unlock, recoveryCode, kindOf, encrypt, decrypt, canSend, sendFile, tooBigFor,
+  saveFile: (...job) => saveFile(...job, (name) => tell(`“${name}” was saved before you could cancel. Delete it if you don’t want it.`, null, true)),
   linkOf: ({ staticPkRaw, namespace }) => `${location.origin}/web/#to=${encodeShareKey(staticPkRaw, namespace)}`,
   canSendLink: canShare,
   oldSite: RP_ID.includes(".") ? `v1.${RP_ID}` : "v1.filekey.app",
   notes: {
     created,
     addCreated: (at) => note("filekey.created", JSON.stringify([...created(), at])),
+    names,
+    addName: (name) => note("filekey.names", JSON.stringify([...names(), name])),
     has: (name) => recall(`filekey.${name}`) === "1",
     set: (name, to) => note(`filekey.${name}`, to ? "1" : "0"),
   },

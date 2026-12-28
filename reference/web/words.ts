@@ -186,6 +186,8 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
       const more = step.keepOpen ? [KEEP_OPEN] : [];
       const again: Button = { does: "again", label: "Save Again" };
       const next = goesOn(step.place), x = next ? "Start Over" : undefined;
+      /** With another ending, it may have been saved in place of the original. */
+      const original = made === "encrypted" && /\.filekey$/i.test(step.name);
       if (made === "forThem") {
         const place = how === "saved" ? "Any way you like." : "It’s in your downloads.";
         return { icon: "plane", x, title: "Now send it to them", text: [...missed, place, "Only they can open it.", ...more], buttons: [next ? NEXT : MORE], low: [again] };
@@ -193,7 +195,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
       return {
         icon: "check", x,
         title: how === "saved" ? "Saved" : "Saved to your downloads",
-        text: [...missed, ...(made === "encrypted" ? [`Your original${step.many ? "s are" : " is"} still there, not encrypted.`] : []), ...more],
+        text: [...missed, ...(original ? [`Your original${step.many ? "s are" : " is"} still there, not encrypted.`] : []), ...more],
         name: made === "decrypted" ? { name: step.name } : undefined,
         buttons: next ? [NEXT] : choose, low: [again],
       };
@@ -309,7 +311,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         case "noPrf":
           return say("This browser can’t do it yet", ["It’s missing something that FileKey needs for passkeys.", "Updating it usually helps."], [WORKS]);
         case "newPasskeyNoPrf":
-          return say("This passkey won’t work", ["It can’t encrypt files.", `You can delete “${step.passkey}” in your passkey settings.`], [WORKS]);
+          return say("This passkey won’t work", ["It can’t encrypt files."], [WORKS]);
         case "passkeyNoPrf":
           return say("This passkey won’t work", ["It can’t encrypt files.", "Try another one."], [{ does: "use", label: "Try Another Passkey", main: true }], { low: [...skip, { ...WORKS, main: false }] });
         case "otherPasskey":
