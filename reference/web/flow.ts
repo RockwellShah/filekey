@@ -384,12 +384,13 @@ export class Flow {
   }
 
   /**
-   * Back to the files' own step. If they've been waiting for a passkey, there may be one in use by now. Unless they're waiting
-   * for the one that was created for them: then what was done from the menu, with whichever passkey, changes nothing.
+   * Back to the files' own step. A locked one that has been waiting for a passkey is tried with the one that's in use by now,
+   * if there is one. Which passkey encrypts a file, though, the person says on that step, and not by what they did from the
+   * menu in the meantime.
    */
   private resume(own: Step): void {
-    if (waiting(own) && !("only" in own && own.only) && this.keysTo(this.why.to)) return this.go();
-    if (own.at === "which") return this.askWhich(); // or one that has been created
+    if (waiting(own) && this.why.to === "decrypt" && this.keysTo("decrypt")) return this.go();
+    if (own.at === "which") return this.askWhich(); // there may be one that has been created
     this.show("place" in own ? { ...own, place: this.place } : own); // more files may have joined
   }
 
