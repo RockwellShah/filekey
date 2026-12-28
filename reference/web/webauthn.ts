@@ -54,11 +54,15 @@ export function deploymentRpId(): string {
 /** This passkey can't do PRF, so it can't encrypt files. One that was being created has been saved all the same. */
 export class PasskeyWithoutPrf extends Error {}
 
+/** Which passkey it is, in the browser's words. */
+export type NewPasskey = PublicKeyCredentialDescriptor;
+
 /**
  * Enroll a new passkey with the PRF extension enabled (§4.1). Throws PasskeyWithoutPrf if it was saved but can't do PRF.
- * Returns nothing persistent — the credential is discoverable. `signal` closes the browser's window.
+ * Returns which one it is, for the sign-in right after this. Nothing persistent — the credential is discoverable. `signal`
+ * closes the browser's window.
  */
-export async function enrollPasskey(displayName: string, signal?: AbortSignal): Promise<void> {
+export async function enrollPasskey(displayName: string, signal?: AbortSignal): Promise<NewPasskey> {
   const cred = (await navigator.credentials.create({
     signal,
     publicKey: {
@@ -98,18 +102,22 @@ export async function enrollPasskey(displayName: string, signal?: AbortSignal): 
   if (!ext.prf?.enabled && !first) {
     throw new PasskeyWithoutPrf("this authenticator/browser does not support the PRF extension");
   }
+  const transports = (cred.response as AuthenticatorAttestationResponse).getTransports?.() as AuthenticatorTransport[] | undefined;
+  return { type: "public-key", id: cred.rawId, transports };
 }
 
 /**
  * Perform a PRF assertion and return the 32-byte prf_secret (§4.1). Throws PasskeyWithoutPrf if the passkey gives none.
- * Uses a discoverable-credential get() with no allowCredentials. `signal` closes the browser's window.
+ * Uses a discoverable-credential get() with no allowCredentials, unless it has to be the one that has `only` just been created.
+ * `signal` closes the browser's window.
  */
-export async function getPrfSecret(signal?: AbortSignal): Promise<Uint8Array> {
+export async function getPrfSecret(signal?: AbortSignal, only?: NewPasskey): Promise<Uint8Array> {
   const assertion = (await navigator.credentials.get({
     signal,
     publicKey: {
       rpId: deploymentRpId(),
       challenge: bs(randomBytes(32)),
+      allowCredentials: only && [only],
       userVerification: "required", // MUST match enrollment: PRF returns a different secret without UV (see enrollPasskey)
       timeout: 60_000,
       extensions: {

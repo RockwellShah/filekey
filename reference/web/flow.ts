@@ -7,7 +7,7 @@ import type { Progress } from "./blob-encrypt.js";
 import type { BundleItem } from "./bundle.js";
 import { BIG, freeName, parcelOf, type Decrypted, type Going, type Parcel } from "./crypt.js";
 import { downloadTime, safeName, stripBidi, type Saved } from "./save.js";
-import { PasskeyWithoutPrf } from "./webauthn.js";
+import { PasskeyWithoutPrf, type NewPasskey } from "./webauthn.js";
 
 /** What a passkey is asked for. */
 export type Why = { to: "encrypt" | "decrypt"; name: string } | { to: "code" } | { to: "link" };
@@ -24,17 +24,20 @@ export type Trouble =
   | "noPasskeys" | "notSecure" | "badLink";
 
 export type Step =
-  | { at: "start" }
+  /** `keepOpen`: the browser may still be busy with a big download from this page. */
+  | { at: "start"; keepOpen?: boolean }
   /** With a new passkey, or with one that they have? `known`: one has been created or used here before. */
   | { at: "which"; why: Why; known: boolean; place?: Place }
-  /** The browser's passkey window is open. `press`: it may not open without a click, so there's a button. */
-  | { at: "ask"; why: Why; make: boolean; press: boolean; place?: Place }
+  /**
+   * The browser's passkey window is open. `press`: it may not open without a click, so there's a button. `only`: it's for the
+   * passkey that has just been created.
+   */
+  | { at: "ask"; why: Why; make: boolean; press: boolean; only?: NewPasskey; place?: Place }
   | { at: "shutout"; why: Why; place?: Place }
   | { at: "work"; doing: "reading" | "encrypting" | "decrypting" | "saving"; name: string; done: number; total: number; place?: Place }
   | { at: "ready"; made: Made; name: string; place?: Place; send: boolean }
   /** They want to start over, and what's ready hasn't been saved. */
   | { at: "sure"; made: Made; name: string; place?: Place }
-  /** `keepOpen`: the browser may still be busy with a big download from this page. */
   | { at: "saved"; made: Made; name: string; how: How; many: boolean; keepOpen: boolean; place: Place }
   | { at: "sent"; keepOpen: boolean }
   /** What the recovery code is for. `after`: it comes up by itself, once the first file has been saved like this. */
@@ -64,8 +67,9 @@ export interface Outside {
   touch: boolean;
   /** Does the keyboard go to this page, or will it in a moment? If not, the browser turns a passkey down without asking. */
   focused(): Promise<boolean>;
-  createPasskey(name: string, signal: AbortSignal): Promise<void>;
-  unlock(signal: AbortSignal): Promise<Identity>;
+  createPasskey(name: string, signal: AbortSignal): Promise<NewPasskey>;
+  /** `only`: no other passkey than this one will do. */
+  unlock(signal: AbortSignal, only?: NewPasskey): Promise<Identity>;
   /** null: it's another passkey than `mine`. */
   recoveryCode(signal: AbortSignal, mine: PublicSide | null): Promise<{ code: string; identity: Identity } | null>;
   linkOf(identity: Identity): string;
@@ -112,11 +116,12 @@ const waiting = (step: Step) =>
   ["which", "ask", "shutout"].includes(step.at) ||
   (step.at === "trouble" && ["noPrf", "newPasskeyNoPrf", "passkeyNoPrf", "notCreated"].includes(step.what));
 
-const day = (at: number) => {
+/** The date, with the time of day if one isn't enough. */
+const day = (at: number, time = false) => {
   try {
-    return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+    return new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", ...(time && { hour: "numeric", minute: "2-digit" }) });
   } catch {
-    return new Date(at).toISOString().slice(0, 10);
+    return new Date(at).toISOString().slice(0, time ? 16 : 10).replace("T", " ");
   }
 };
 
@@ -128,9 +133,9 @@ export class Flow {
   private usedAt = 0;
   /**
    * The passkey that the recovery code has to come from: the last one that a file here came out right with. As long as there's
-   * none, it's the one the link was made with. It's still known when its keys have been forgotten.
+   * none, it's the one that the last link was made with. They're still known when their keys have been forgotten.
    */
-  private mine: PublicSide | null = null;
+  private mine: { file?: PublicSide; link?: PublicSide } = {};
   /**
    * A file didn't open with the passkey in use. It may have been the wrong one, and so may the next one that's tried on the
    * file. So before anything gets encrypted, it's asked for again.
@@ -242,7 +247,7 @@ export class Flow {
     if (action === "close") return this.close();
     if (this.busy) return;
     switch (action) {
-      case "use": return void this.usePasskey(true);
+      case "use": return void this.usePasskey(true, step.at === "ask" ? step.only : undefined);
       case "other":
         this.forget();
         return void this.usePasskey(true);
@@ -252,7 +257,9 @@ export class Flow {
         return void this.save();
       case "send": return void this.send();
       case "retry": return this.go();
-      case "skip": return this.next();
+      case "skip":
+        this.begin(); // the browser's window for this file may still be on its way, and mustn't answer for the next one
+        return this.next();
       case "code": case "link": return this.free ? this.aside(action) : undefined;
       case "how": case "works":
         this.before.push(step);
@@ -264,7 +271,7 @@ export class Flow {
   /** The X, Done, Not Now, and Escape. */
   close(): void {
     const { step } = this;
-    if (step === this.home) return;
+    if (this.isHome(step)) return;
     if (step.at === "ready") {
       this.begin(); // ends saving it, if the disk doesn't answer
       this.before.push(step);
@@ -275,7 +282,7 @@ export class Flow {
     this.begin();
     if (step.at === "work" && step.doing === "reading") return; // what was there before is back
     const under = this.before.pop();
-    if (!under || under === this.home) return this.restart();
+    if (!under || this.isHome(under)) return this.restart();
     if (step.at !== "works") this.goal = "files"; // something from the menu is done with
     if (this.goal === "files") this.resume(under);
     else this.show(under);
@@ -285,20 +292,27 @@ export class Flow {
   restart(): void {
     this.begin();
     this.startOver();
-    this.show(this.home);
+    this.show(this.home.at === "start" && this.downloading ? { at: "start", keepOpen: true } : this.home);
   }
 
-  /** The page calls this now and then. A recovery code doesn't stay open for long: by now it may be somebody else who sees it. */
+  /**
+   * The page calls this now and then. A recovery code doesn't stay open for long: by now it may be somebody else who sees it.
+   * It goes back to the button that shows it.
+   */
   tick(): void {
-    if (this.step.at === "code" && this.expired) this.close();
+    if (this.step.at === "code" && this.expired) this.show({ at: "offer" });
   }
 
   /** As if the page had just been opened: the passkey isn't in use any more, either. */
   reset(): void {
     this.forget();
-    this.mine = null;
+    this.mine = {};
     this.doubtful = false;
     this.restart();
+  }
+
+  private isHome(step: Step): boolean {
+    return step === this.home || step.at === "start";
   }
 
   // ---- files ----
@@ -382,9 +396,9 @@ export class Flow {
 
   private async work(job: Doable): Promise<void> {
     const run = this.begin();
-    const { place, link } = this;
+    const { link } = this;
     const total = job.is === "encrypt" ? job.parcel.size : job.file.size;
-    this.show({ at: "work", doing: job.is === "encrypt" ? "encrypting" : "decrypting", name: this.nameOf(job), done: 0, total, place });
+    this.show({ at: "work", doing: job.is === "encrypt" ? "encrypting" : "decrypting", name: this.nameOf(job), done: 0, total, place: this.place });
     const onProgress = this.progress(run);
     let result: Result;
     try {
@@ -413,10 +427,15 @@ export class Flow {
     if (run !== this.run) return;
     this.stop = null;
     this.usedAt = this.o.now();
-    if (result.made !== "forThem") this.mine = publicSide(this.identity!);
+    if (result.made !== "forThem") this.mine.file = publicSide(this.identity!);
     this.result = result;
-    const { name, made, blob } = result;
-    this.show({ at: "ready", made, name, place, send: made === "forThem" && this.o.canSend(blob, name) });
+    this.showResult();
+  }
+
+  /** It's ready to be saved. */
+  private showResult(): void {
+    const { made, name, blob } = this.result!;
+    this.show({ at: "ready", made, name, place: this.place, send: made === "forThem" && this.o.canSend(blob, name) });
   }
 
   private async reason(e: Error, job: Job, size: number): Promise<Trouble> {
@@ -433,15 +452,17 @@ export class Flow {
     const quit = new AbortController();
     this.saving = run;
     this.stop = () => quit.abort();
-    const { how, name } = await this.o.saveFile(result.blob, result.name, (done, total) => {
+    const { how, name, emptied } = await this.o.saveFile(result.blob, result.name, (done, total) => {
       if (run === this.run) this.show({ at: "work", doing: "saving", name: result.name, done, total });
     }, quit.signal).catch((e): Saved => {
       console.error("FileKey: saving didn't work.", e);
-      return { how: "cancelled", name: "" };
+      return { how: "cancelled", name: "", emptied: true };
     });
     if (run !== this.run) return;
     this.saving = -1;
     this.stop = null;
+    // If this was the place where it had been saved before, that one is gone now.
+    if (emptied && step.at === "saved" && step.how === "saved") return this.showResult();
     if (how === "cancelled") return this.show(step);
     if (result.bundle) this.bundles.add(result.bundle);
     const { size } = result.blob;
@@ -508,8 +529,8 @@ export class Flow {
 
   private async createPasskey(): Promise<void> {
     const before = this.step, { why } = this;
-    // The first one here is just "FileKey". Later ones get a date, so that they can be told apart in the browser's window.
-    const name = this.known ? `FileKey · ${day(this.o.now())}` : "FileKey";
+    const name = this.newName();
+    let made: NewPasskey;
     const quit = new AbortController();
     const run = this.begin(() => quit.abort());
     this.show({ at: "ask", why, make: true, press: false, place: this.placeOfFile });
@@ -517,7 +538,7 @@ export class Flow {
       // If the browser can't do it at all, don't leave a passkey behind that's good for nothing.
       if ((await this.o.canPrf()) === false) throw new NoPrf();
       if (run !== this.run) return;
-      await this.o.createPasskey(name, quit.signal);
+      made = await this.o.createPasskey(name, quit.signal);
       this.o.notes.addCreated(this.o.now());
       this.o.notes.set("recovery_acked", false); // each one has a code of its own
     } catch (e) {
@@ -532,14 +553,21 @@ export class Flow {
     if (run !== this.run) return;
     this.stop = null;
     // Creating it isn't using it: the key that encrypts comes from signing in with it.
-    await this.usePasskey(false, true);
+    await this.usePasskey(false, made);
+  }
+
+  /** The first one here is just "FileKey". Later ones get a date, so that they can be told apart in the browser's window. */
+  private newName(): string {
+    if (!this.known) return "FileKey";
+    const now = this.o.now(), today = day(now);
+    return `FileKey · ${this.o.notes.created().some((at) => day(at) === today) ? day(now, true) : today}`;
   }
 
   /**
    * `clicked`: the person has just clicked for it. Without a click, the browser may turn it down before it asks anything.
-   * `created`: this passkey has just been created, so there's no need to ask which one it should be.
+   * `only`: this passkey has just been created, so it's the one to use, and there's no need to ask which one it should be.
    */
-  private async usePasskey(clicked: boolean, created = false): Promise<void> {
+  private async usePasskey(clicked: boolean, only?: NewPasskey): Promise<void> {
     const { goal, why, placeOfFile: place } = this;
     if (this.expired) this.forget();
     const quit = new AbortController();
@@ -547,11 +575,11 @@ export class Flow {
     const askToPress = () => {
       this.stop = null;
       if (this.step.at === "ask" && this.step.press) return; // that's what it shows already
-      if (why.to === "encrypt" && !created) return this.askWhich();
-      this.show({ at: "ask", why, make: false, press: true, place });
+      if (why.to === "encrypt" && !only) return this.askWhich();
+      this.show({ at: "ask", why, make: false, press: true, only, place });
     };
     // Where it probably takes a tap, the button is there from the start, and the window opens over it if it does without.
-    this.show({ at: "ask", why, make: false, press: this.o.touch && !clicked, place });
+    this.show({ at: "ask", why, make: false, press: this.o.touch && !clicked, only, place });
     // Dropped from another window, which is still the one in front.
     if (!clicked && !(await this.o.focused())) return run === this.run ? askToPress() : undefined;
     if (run !== this.run) return;
@@ -562,7 +590,7 @@ export class Flow {
       if (run !== this.run) return;
       asked = this.o.now();
       if (goal === "code") {
-        const got = await this.o.recoveryCode(quit.signal, this.mine);
+        const got = await this.o.recoveryCode(quit.signal, this.mine.file ?? this.mine.link ?? null);
         if (run !== this.run) return void got?.identity.masterPrk?.fill(0);
         if (got) {
           code = got.code;
@@ -570,7 +598,7 @@ export class Flow {
           this.o.notes.set("recovery_acked", true);
         }
       } else {
-        const identity = await this.o.unlock(quit.signal);
+        const identity = await this.o.unlock(quit.signal, only);
         if (run !== this.run) return void identity.masterPrk?.fill(0);
         this.take(identity, why.to);
       }
@@ -608,7 +636,7 @@ export class Flow {
   }
 
   private showLink(): void {
-    this.mine ??= publicSide(this.identity!);
+    this.mine.link = publicSide(this.identity!);
     this.show({ at: "link", link: this.o.linkOf(this.identity!), send: this.o.canSendLink() });
   }
 

@@ -16,7 +16,7 @@ const both = [true, false];
 
 /** Every step there is, in every form. */
 const STEPS: Step[] = [
-  { at: "start" }, { at: "how" }, { at: "works" }, { at: "offer" },
+  { at: "start" }, { at: "start", keepOpen: true }, { at: "how" }, { at: "works" }, { at: "offer" },
   ...PLACES.flatMap((place) => both.flatMap((known) => [WHYS[0]!, WHYS[3]!].map((why): Step => ({ at: "which", why, known, place })))),
   ...both.map((keepOpen): Step => ({ at: "sent", keepOpen })),
   ...both.map((several): Step => ({ at: "code", code: "abandon ".repeat(23) + "art", several })),
@@ -133,6 +133,11 @@ describe("what it says", () => {
       const { buttons } = screenOf({ at: "shutout", why }, here);
       expect(buttons.map((b) => b.does)).toEqual(["use"]);
     }
+  });
+
+  test("asking again, it says which file it's for", () => {
+    const names = WHYS.map((why) => screenOf({ at: "shutout", why }, here).name?.name);
+    expect(names).toEqual([NAME, NAME, undefined, undefined]);
   });
 
   test("whoever has lost the passkey hears where the recovery code goes", () => {

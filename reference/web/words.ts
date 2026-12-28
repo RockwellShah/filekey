@@ -90,13 +90,13 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         return {
           icon: "logo", waits: !touch, buttons: choose,
           title: touch ? "Add files to encrypt them" : "Drop files in to encrypt them",
-          text: ["Only the person who sent you this link can open them."],
+          text: ["Only the person who sent you this link can open them.", ...(step.keepOpen ? [KEEP_OPEN] : [])],
         };
       }
       return {
         icon: "logo", waits: !touch, buttons: choose,
         title: "Encrypt files with Passkeys",
-        facts: ["Free", "Offline", "Open Source"],
+        ...(step.keepOpen ? { text: [KEEP_OPEN] } : { facts: ["Free", "Offline", "Open Source"] }),
       };
 
     case "which": {
@@ -132,6 +132,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
       const screen: Screen = {
         icon: "key", x: "Cancel",
         title: "Try your passkey again?",
+        name: "name" in step.why ? { name: step.why.name } : undefined,
         buttons: [again], low: goesOn(step.place) ? [SKIP] : [],
       };
       // A new passkey is no help with what an old one encrypted.
