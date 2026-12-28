@@ -29,8 +29,8 @@ export interface Screen {
   part?: string;
   /** The recovery code. */
   code?: string;
-  /** The link to send. With a button of its own it's right above the others, and `lead` says what to do with it. */
-  link?: { url: string; lead?: string; button?: Button };
+  /** The link to send, with a button of its own. `lead` says what to do with it. */
+  link?: { url: string; lead: string; button: Button };
   list?: string[];
   /** What to do, one thing after the other. */
   steps?: string[];
@@ -244,13 +244,12 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
 
     case "link": {
       const { link: url, send } = step;
-      const [lead, about] = ["Send them this link.", "They don’t need FileKey, and only you can open what they send back."];
       return {
         icon: "inbox",
         title: "Get files from someone",
-        ...(send
-          ? { text: [about], link: { url, lead, button: { does: "copy", label: "Copy", icon: "copy" } }, buttons: [{ does: "sendLink", label: "Send Link…", icon: "share", main: true }] }
-          : { text: [lead, about], link: { url }, buttons: [{ does: "copy", label: "Copy Link", icon: "copy", main: true }] }),
+        text: ["They don’t need FileKey, and only you can open what they send back."],
+        link: { url, lead: "Send them this link.", button: { does: "copy", label: "Copy", icon: "copy", main: !send } },
+        buttons: send ? [{ does: "sendLink", label: "Send Link…", icon: "share", main: true }] : [],
         low: [{ does: "close", label: "Done" }],
       };
     }
