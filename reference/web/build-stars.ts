@@ -2,7 +2,7 @@
 // web/mac/, web/windows/ and web/linux/) when the site is built, so the badge stays current while visitors never contact
 // GitHub: the number is part of the page itself. The Terms, Privacy, License and Changelog pages copy the homepage's header
 // when web/build-pages.ts runs after this, so they show the same number.
-// Vercel runs this first (vercel.json: `bun run build:vercel`). A plain `bun run build:web` leaves the
+// Vercel and GitHub run this first (`bun run build:site`). A plain `bun run build:web` leaves the
 // pages alone, so local builds never change a tracked file. Run it by hand (bun run web/build-stars.ts)
 // to refresh the numbers committed in the pages, which is what they show when GitHub can't be
 // reached during a build. It never fails the build: any trouble keeps the number already there.
@@ -35,7 +35,12 @@ async function main() {
   let n: unknown;
   try {
     const res = await fetch(`https://api.github.com/repos/${REPO}`, {
-      headers: { accept: "application/vnd.github+json", "user-agent": "filekey-build" },
+      headers: {
+        accept: "application/vnd.github+json",
+        "user-agent": "filekey-build",
+        // Without a key GitHub answers 60 times an hour for each address, and its own machines share theirs (.github/workflows/site.yml).
+        ...(process.env.GITHUB_TOKEN && { authorization: `Bearer ${process.env.GITHUB_TOKEN}` }),
+      },
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) throw new Error(`GitHub answered ${res.status}`);

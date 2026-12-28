@@ -2,8 +2,9 @@
   // filekey.app on Cloudflare: the plain files in web/ after the build, with the rules in web/_headers and web/_redirects.
   // No code of ours runs on the server.
   //
-  // This isn't in use yet. filekey.app and go.filekey.app still come from Vercel (vercel.json). The switch is a route for each
-  // of them in Cloudflare's dashboard. Routes written in here would make it with the next deploy, so leave them out.
+  // .github/workflows/site.yml puts every push to staging and main here. Vercel does the same on its side (vercel.json), as long as
+  // an address still comes from there: go.filekey.app switches first, filekey.app later. The switch is a route for each of them in
+  // Cloudflare's dashboard. Routes written in here would make it with the next deploy, so leave them out.
   //
   // package.json names the version of Bun that Vercel has, so the scripts come out the same, byte for byte, wherever the site is
   // built. Cloudflare's tool, wrangler, is a dev dependency, so bun.lock fixes the version of everything in it.
