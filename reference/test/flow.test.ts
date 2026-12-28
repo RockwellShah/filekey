@@ -35,6 +35,12 @@ function open(settings: { known?: boolean; created?: number[]; link?: Identity; 
   const passkeys: Answer[] = [], creations: (string | Error)[] = [];
   const asked: string[] = [], names: string[] = [], seen: string[] = [];
   let clock = 0;
+  let going = 0;
+  /** Real reading and encrypting takes as long as it takes, so settle() waits for it. */
+  const counted = <T>(work: Promise<T>): Promise<T> => {
+    going++;
+    return work.finally(() => going--);
+  };
   /** Takes the next answer. With none left, the window stays open until it's closed from here. */
   const next = <T>(answers: (T | Error)[], signal: AbortSignal) => new Promise<T>((resolve, reject) => {
     clock += 3000; // somebody reads it and touches the sensor
@@ -53,7 +59,9 @@ function open(settings: { known?: boolean; created?: number[]; link?: Identity; 
       return inUse && inUse !== identity ? null : { code: "orbit velvet lemon", identity };
     },
     linkOf: (identity) => encodeShareKey(identity.staticPkRaw, NS),
-    kindOf, encrypt, decrypt,
+    kindOf: (file) => counted(kindOf(file)),
+    encrypt: (...job) => ({ result: counted(encrypt(...job).result), cancel: () => {} }),
+    decrypt: (...job) => ({ result: counted(decrypt(...job).result), cancel: () => {} }),
     saveFile: async (blob, name) => { saved.push({ name, blob }); return "saved"; },
     canSend: () => false,
     sendFile: async () => "sent",
@@ -81,7 +89,7 @@ function open(settings: { known?: boolean; created?: number[]; link?: Identity; 
     async settle() {
       for (let quiet = 0, last = flow.step; quiet < 4; quiet++) {
         await new Promise((r) => setTimeout(r, 2));
-        if (flow.step !== last) [last, quiet] = [flow.step, 0];
+        if (going || flow.step !== last) [last, quiet] = [flow.step, 0];
       }
     },
     async drop(...items: BundleItem[]) { void flow.add(Promise.resolve(items)); await page.settle(); },

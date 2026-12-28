@@ -403,7 +403,10 @@ export class Flow {
       asked = this.o.now();
       if (goal === "code") {
         const got = await this.o.recoveryCode(quit.signal, this.identity);
-        if (run !== this.run) return;
+        if (run !== this.run) {
+          if (got && got.identity !== this.identity) got.identity.masterPrk?.fill(0);
+          return;
+        }
         if (!got) return this.trouble("otherPasskey");
         ({ code, identity: this.identity } = got);
         this.o.notes.set("recovery_acked");
