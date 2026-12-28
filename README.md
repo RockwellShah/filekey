@@ -49,6 +49,8 @@ FileKey encrypts files with passkeys. Use it in your browser or download it for 
 
 ### 🛠️ How the Encryption Works
 
+In plain words: [How to encrypt files with a passkey](https://filekey.app/passkey-encryption/). The details:
+
 FileKey derives your encryption identity from a passkey. When you create your FileKey, a passkey is registered against the app's domain (`filekey.app`) as the relying party. Authenticating runs the passkey's PRF extension over a fixed input, producing a deterministic secret that never leaves your device. That secret is run through HKDF-SHA-256 to derive a master key, and from it your long-term identity key pair, so the same passkey always reproduces the same keys, and nothing has to be stored beyond the passkey itself.
 
 Files you lock for yourself use symmetric encryption only: each file gets a random 32-byte salt, and its keys are derived from your master key with HKDF-SHA-256, so every file has its own keys and no public key is involved.

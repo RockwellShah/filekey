@@ -3,6 +3,8 @@
 // Zero runtime JS on the pages except /blog.js (the site's theme switch). Hand-rolled Markdown
 // (no deps): we write every page, so the supported subset is enough.
 // Run: bun run web/build-pages.ts  (also invoked by build:web)
+// The guide to encrypting files with a passkey (pages/passkey-encryption.md) is one of those pages too, for people who
+// look that up. It has a button under its title.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -98,7 +100,7 @@ function parse(raw: string): { meta: Record<string, string>; body: string } {
 // that could escape the output directory or inject into href/XML/sitemap.
 function slugify(s: string): string { return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "post"; }
 
-type Page = { title: string; description: string; path: string; html: string };
+type Page = { title: string; description: string; path: string; html: string; button?: string };
 
 // ---- The site's look, taken from the homepage on every build ----
 // The pages wear the homepage's styles, header and footer, read from web/index.html each time they're built,
@@ -122,7 +124,9 @@ const FOOTER = fromHome('<footer class="ft">', "</footer>", "footer");
 const PAGE_CSS = `
 /* ---- Terms, Privacy, License (web/build-pages.ts) ---- */
 .legal{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(32px,7vw,104px);align-items:start;padding-top:clamp(56px,10vh,112px);}
-.legal h1{position:sticky;top:104px;margin:0;font-size:clamp(1.8rem,1.25rem + 2.1vw,2.85rem);line-height:1.08;letter-spacing:-.035em;font-weight:600;text-wrap:balance;}
+.legal-side{position:sticky;top:104px;}
+.legal-side .btn{margin-top:26px;}
+.legal h1{margin:0;font-size:clamp(1.8rem,1.25rem + 2.1vw,2.85rem);line-height:1.08;letter-spacing:-.035em;font-weight:600;text-wrap:balance;}
 .md-body{max-width:40em;font-size:15.5px;line-height:1.6;color:var(--text);}
 .md-body p{margin:0 0 18px;text-wrap:pretty;}
 .md-body h2{margin:36px 0 10px;font-size:19px;font-weight:600;line-height:1.3;letter-spacing:-.01em;color:var(--ink);}
@@ -144,7 +148,7 @@ const PAGE_CSS = `
 .md-note p:last-child{margin-bottom:0;}
 @media (max-width:880px){
 	.legal{grid-template-columns:minmax(0,1fr);gap:24px;}
-	.legal h1{position:static;}
+	.legal-side{position:static;}
 }
 `;
 
@@ -201,10 +205,11 @@ for (const f of readdirSync(pagesSrc).filter((f) => f.endsWith(".md")).sort()) {
   const { meta, body } = parse(readFileSync(join(pagesSrc, f), "utf8"));
   if (!meta.path) { console.error("build-pages: pages/" + f + " has no path in its front matter"); process.exit(1); }
   const safePath = "/" + meta.path.replace(/^\/+/, "").split("/").map(slugify).filter(Boolean).join("/");
-  pages.push({ title: meta.title || "", description: meta.description || "", path: safePath, html: mdToHtml(body) });
+  pages.push({ title: meta.title || "", description: meta.description || "", path: safePath, html: mdToHtml(body), button: meta.button });
 }
 for (const pg of pages) {
-  const main = "<h1>" + esc(pg.title) + '</h1>\n<div class="md-body">\n' + pg.html + "\n</div>";
+  const button = pg.button ? inline(pg.button).replace("<a ", '<a class="btn btn-primary" ') + "\n" : ""; // [Label](/address/)
+  const main = '<div class="legal-side">\n<h1>' + esc(pg.title) + "</h1>\n" + button + '</div>\n<div class="md-body">\n' + pg.html + "\n</div>";
   write(join(webDir, pg.path.replace(/^\//, ""), "index.html"), layout({ title: pg.title + " \u00b7 FileKey", description: pg.description, canonical: SITE + pg.path + "/", path: pg.path, main }));
 }
 
