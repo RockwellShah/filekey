@@ -17,7 +17,7 @@ const both = [true, false];
 /** Every step there is, in every form. */
 const STEPS: Step[] = [
   { at: "start" }, { at: "how" }, { at: "works" }, { at: "offer" },
-  ...PLACES.map((place): Step => ({ at: "first", place })),
+  ...PLACES.flatMap((place) => both.flatMap((known) => [WHYS[0]!, WHYS[3]!].map((why): Step => ({ at: "which", why, known, place })))),
   ...both.map((keepOpen): Step => ({ at: "sent", keepOpen })),
   ...both.map((several): Step => ({ at: "code", code: "abandon ".repeat(23) + "art", several })),
   ...both.map((send): Step => ({ at: "link", link: "https://filekey.app/web/#to=abc", send })),
@@ -113,10 +113,19 @@ describe("what it says", () => {
 
   test("what the passkey is for", () => {
     const [encrypt, decrypt, code, link] = WHYS.map((why) => screenOf({ at: "ask", why, make: false, press: false }, here));
-    expect(encrypt!.name).toEqual({ before: "to encrypt ", name: NAME });
-    expect(decrypt!.name).toEqual({ before: "to decrypt ", name: NAME });
-    expect(code!.text).toEqual(["to show your recovery code"]);
-    expect(link!.text).toEqual(["to make your link"]);
+    expect(encrypt).toMatchObject({ title: "Encrypt with your passkey", name: { name: NAME } });
+    expect(decrypt).toMatchObject({ title: "Decrypt with your passkey", name: { name: NAME } });
+    expect(code).toMatchObject({ title: "Use your passkey", text: ["to show your recovery code"] });
+    expect(link).toMatchObject({ title: "Use your passkey", text: ["to make your link"] });
+    expect(screenOf({ at: "ask", why: WHYS[0]!, make: true, press: false }, here)).toMatchObject({ title: "Save your new passkey", name: { before: "to encrypt ", name: NAME } });
+  });
+
+  test("a new passkey or one they have: the blue one is what most people need", () => {
+    for (const why of [WHYS[0]!, WHYS[3]!]) {
+      const blue = (known: boolean) => screenOf({ at: "which", why, known }, here).buttons.map((b) => (b.main ? `[${b.label}]` : b.label));
+      expect(blue(false)).toEqual(["Use Existing Passkey", "[Create New Passkey]"]);
+      expect(blue(true)).toEqual(["Create New Passkey", "[Use Existing Passkey]"]);
+    }
   });
 
   test("a new passkey is never offered for what needs an old one", () => {

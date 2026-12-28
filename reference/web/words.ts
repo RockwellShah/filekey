@@ -99,22 +99,33 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         facts: ["Free", "Offline", "Open Source"],
       };
 
-    case "first":
+    case "which": {
+      const { why, known, place } = step;
+      const use: Button = { does: "use", label: "Use Existing Passkey", main: known };
+      const create: Button = { does: "create", label: "Create New Passkey", main: !known };
       return {
         icon: "key", x: "Cancel",
-        title: "First time here?",
-        text: ["Your passkey encrypts your files.", "No account, no password."],
-        buttons: [{ does: "use", label: "I’ve Used FileKey Before" }, { does: "create", label: "Create a Passkey", main: true }],
-        low: goesOn(step.place) ? [SKIP] : [],
+        ...("name" in why
+          ? { title: known ? "Encrypt with your passkey" : "Encrypt with a passkey", name: { name: why.name }, text: known ? [] : ["No account, no password."] }
+          : { title: "Your link needs a passkey", text: ["Only your passkey opens what people send you."] }),
+        part: placeOf(place),
+        buttons: known ? [create, use] : [use, create],
+        low: goesOn(place) ? [SKIP] : [],
       };
+    }
 
-    case "ask":
+    case "ask": {
+      const { why, make, press, place } = step;
       return {
-        icon: "logo", x: "Cancel", ...forWhat(step.why),
-        title: step.make ? "Save your new passkey" : "Use your passkey",
-        buttons: step.press ? [{ does: "use", label: "Use My Passkey", icon: "key", main: true }] : [],
-        low: step.press && goesOn(step.place) ? [SKIP] : [],
+        icon: "key", x: "Cancel",
+        ...("name" in why && !make
+          ? { title: `${why.to === "encrypt" ? "Encrypt" : "Decrypt"} with your passkey`, name: { name: why.name } }
+          : { title: make ? "Save your new passkey" : "Use your passkey", ...forWhat(why) }),
+        part: placeOf(place),
+        buttons: press ? [{ does: "use", label: "Use My Passkey", main: true }] : [],
+        low: press && goesOn(place) ? [SKIP] : [],
       };
+    }
 
     case "shutout": {
       const again: Button = { does: "use", label: "Try Again", main: true };

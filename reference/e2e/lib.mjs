@@ -89,7 +89,7 @@ export async function gotoAndAuth(page, url, { create }) {
 export async function boxLink(page, { create = false } = {}) {
   await page.click("#menuBtn");
   await page.click('#menu [data-does="link"]');
-  if ((await boxAt(page, ["first", "link"])) === "first") await page.click(`#box [data-does="${create ? "create" : "use"}"]`);
+  if ((await boxAt(page, ["which", "link"])) === "which") await page.click(`#box [data-does="${create ? "create" : "use"}"]`);
   await boxAt(page, ["link"]);
   const link = await page.locator("#box .url").inputValue();
   await page.click('#box [data-does="close"]');
@@ -166,7 +166,7 @@ export async function firstVisit(browser, filePath) {
       return { name, bytes: Buffer.from(bytes) };
     };
     await page.setInputFiles("#files", filePath);
-    await boxAt(page, ["first"]);
+    await boxAt(page, ["which"]);
     await page.click('#box [data-does="create"]');
     await boxAt(page, ["ready"]);
     const encrypted = await save("offer");

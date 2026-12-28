@@ -66,8 +66,11 @@ else if (guest) {
 const canPrf = prfBrowserSupport();
 const canShare = () => onTouch() && typeof navigator.share === "function";
 
+const touch = matchMedia("(hover: none)").matches && onTouch();
+
 const outside: Outside = {
   canPrf: () => canPrf,
+  touch,
   async focused() {
     // A phone takes a moment to come back from choosing a file, and so does a computer from its passkey window.
     for (let i = 0; i < 16 && !document.hasFocus(); i++) await new Promise((done) => setTimeout(done, 50));
@@ -88,7 +91,7 @@ const outside: Outside = {
 };
 
 const files = $<HTMLInputElement>("files"), folder = $<HTMLInputElement>("folder");
-const where = { guest, touch: matchMedia("(hover: none)").matches && onTouch(), folders: "webkitdirectory" in folder };
+const where = { guest, touch, folders: "webkitdirectory" in folder };
 let shown: Screen;
 
 const view = new View($("box"), press);
