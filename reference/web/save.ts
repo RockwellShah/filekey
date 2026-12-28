@@ -39,7 +39,16 @@ interface FileHandle {
   /** Only in Chrome and Edge. */
   remove?(): Promise<void>;
 }
-const PIECE = 32 * 1024 * 1024;
+const MB = 1024 * 1024;
+const PIECE = 32 * MB;
+
+/** Waits for the disk, but not once `signal` has given up: one that has gone away may never answer. */
+const unless = <T>(signal: AbortSignal, work: Promise<T>) => new Promise<T>((resolve, reject) => {
+  signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  work.then(resolve, reject);
+});
+/** Tidying up doesn't hold anything up either, and it's no trouble if it fails. */
+const briefly = (work: Promise<unknown>) => Promise.race([work.catch(() => {}), new Promise((done) => setTimeout(done, 2000))]);
 
 /**
  * Saves it. Where the browser has a window for that (Chrome and Edge), the person chooses the place, and it's known when the
@@ -61,7 +70,7 @@ export async function saveFile(blob: Blob, name: string, onProgress: Progress, s
     await write(blob, place, onProgress, signal);
     return { how: "saved", name: place.name };
   } catch (e) {
-    await clear(place);
+    await briefly(clear(place));
     if (signal.aborted) return { how: "cancelled", name };
     console.error("FileKey: it couldn't be saved there, so it's downloaded instead.", e);
     return download(blob, name, "instead");
@@ -69,20 +78,20 @@ export async function saveFile(blob: Blob, name: string, onProgress: Progress, s
 }
 
 async function write(blob: Blob, place: FileHandle, onProgress: Progress, signal: AbortSignal): Promise<void> {
-  const file = await place.createWritable();
+  const file = await unless(signal, place.createWritable());
   try {
     onProgress(0, blob.size);
     for (let at = 0; at < blob.size; at += PIECE) {
       signal.throwIfAborted();
-      await file.write(blob.slice(at, at + PIECE));
+      await unless(signal, file.write(blob.slice(at, at + PIECE)));
       onProgress(Math.min(at + PIECE, blob.size), blob.size);
     }
     signal.throwIfAborted();
   } catch (e) {
-    await file.abort().catch(() => {}); // what was written so far goes away
+    await briefly(file.abort()); // what was written so far goes away
     throw e;
   }
-  await file.close();
+  await unless(signal, file.close());
 }
 
 /**
@@ -90,19 +99,21 @@ async function write(blob: Blob, place: FileHandle, onProgress: Progress, signal
  * be replaced. If nothing gets written after all, it mustn't stay there and look like the real one.
  */
 async function clear(place: FileHandle): Promise<void> {
-  try {
-    if (!(await place.getFile()).size) await place.remove?.();
-  } catch {} // it's gone, or can't be reached any more
+  if (!(await place.getFile()).size) await place.remove?.();
 }
+
+/**
+ * How long a download may take, in ms. The browser reads the file after the click and doesn't say when it's done, so this is a
+ * guess: 1 s per MB, between one and ten minutes.
+ */
+export const downloadTime = (bytes: number) => Math.min(600_000, Math.max(60_000, Math.ceil(bytes / MB) * 1000));
 
 function download(blob: Blob, name: string, how: "handed" | "instead"): Saved {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;
   a.click();
-  // The browser reads the file after the click, so its address has to last for a while: about 1 s per MB, and between one and
-  // ten minutes. It ends with the page in any case.
-  setTimeout(() => URL.revokeObjectURL(a.href), Math.min(600_000, Math.max(60_000, Math.ceil(blob.size / (1024 * 1024)) * 1000)));
+  setTimeout(() => URL.revokeObjectURL(a.href), downloadTime(blob.size)); // it ends with the page in any case
   return { how, name };
 }
 

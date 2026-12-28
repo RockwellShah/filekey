@@ -167,8 +167,11 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 .btn svg{width:22px;height:22px;stroke-width:2;}
 .btn:not(.main) svg{color:var(--accent);}
 .low{height:44px;padding:0 14px;border:0;border-radius:12px;background:transparent;color:var(--link);font-size:16px;line-height:44px;font-weight:500;}
-.x{position:absolute;top:14px;right:14px;width:48px;height:48px;padding:0;border:0;border-radius:14px;background:transparent;color:var(--muted);display:grid;place-items:center;}
+/* The X is in the box's corner. Only on a phone, where there's no box to close, it's in words, next to the other small ones. */
+.lows{display:contents;}
+.x{position:absolute;top:14px;right:14px;width:48px;height:48px;padding:0;border-radius:14px;color:var(--muted);display:grid;place-items:center;}
 .x svg{width:22px;height:22px;}
+.x span{display:none;}
 .at-code .art,.at-works .art{display:none;}
 .at-code .now,.at-link .now,.at-works .now{padding-top:60px;gap:26px;}
 
@@ -178,11 +181,9 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 .dragging .drop{visibility:visible;opacity:1;transition:opacity .12s ease;}
 
 /* ---- below it ---- */
-.foot{flex:none;padding:18px 24px 30px;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;font-size:15px;line-height:22px;color:var(--muted);}
+.foot{flex:none;min-height:70px;padding:18px 24px 30px;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;font-size:15px;line-height:22px;color:var(--muted);}
 .how{height:44px;margin:-11px 0;padding:0 14px;border:0;border-radius:12px;background:transparent;color:var(--link);font:inherit;font-weight:500;}
-.how:disabled{opacity:.4;cursor:default;}
-.mid:has(.at-how) ~ .foot .how{visibility:hidden;}
-.notice{padding:7px 8px 7px 16px;border-radius:22px;background:var(--tint);color:var(--ink);font-size:14px;line-height:20px;display:flex;align-items:center;gap:12px;}
+.notice{padding:7px 8px 7px 16px;border-radius:22px;background:var(--tint);color:var(--ink);font-size:14px;line-height:20px;display:flex;align-items:center;gap:12px;text-wrap:balance;}
 .notice a,.notice button{flex:none;height:30px;padding:0 12px;border:0;border-radius:15px;background:var(--fill);color:#fff;font-size:14px;line-height:30px;font-weight:600;white-space:nowrap;}
 .notice .notice-x{width:30px;margin-left:-8px;padding:0;background:transparent;color:var(--muted);display:grid;place-items:center;}
 .notice-x svg{width:16px;height:16px;stroke-width:2;}
@@ -193,7 +194,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 	.gh:hover,.theme-btn:hover,.menu-btn:hover{background:var(--hover);color:var(--ink);}
 	.menu-row:not(:disabled):hover{background:var(--hover);}
 	.small a:hover{text-decoration:underline;}
-	.say a:hover,.how:not(:disabled):hover{text-decoration:underline;text-underline-offset:3px;}
+	.say a:hover,.how:hover{text-decoration:underline;text-underline-offset:3px;}
 	.btn:hover{background:var(--hover);}
 	.btn.main:hover{background:var(--press);}
 	.low:hover{text-decoration:underline;text-underline-offset:3px;}
@@ -202,25 +203,33 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 
 @media (max-width:640px){
 	.hd-in{height:64px;padding:0 20px;}
-	.hd .nl,.gh-sep,.gh .gh-star,.gh-n{display:none;}
-	.gh{width:32px;padding:0;justify-content:center;}
+	.hd .nl{display:none;}
 	.menu{top:56px;right:14px;}
 	.mid{padding:14px 14px 0;align-items:stretch;}
-	.box{min-height:0;border-radius:28px;}
+	.box{--rest:580px;min-height:0;border-radius:28px;}
 	.dashes rect{rx:26px;}
-	.now,.at-code .now,.at-link .now,.at-works .now{padding:56px 20px 20px;gap:20px;justify-content:space-between;}
-	.say{flex:1;padding-top:min(17vh,150px);}
-	.at-code .say,.at-link .say,.at-how .say,.at-works .say{padding-top:min(3vh,24px);}
+	.now,.at-code .now,.at-link .now,.at-works .now{padding:24px 20px 20px;gap:20px;justify-content:space-between;}
+	/* At the start, this puts it a little above the middle between the top and the buttons, however tall the phone is. It's the
+	   same at the other steps, so that the logo stays where it is, except at the long ones. --rest is about what they need. */
+	.say{flex:1;padding-top:clamp(0px,(100dvh - var(--rest))/2,160px);}
+	.box.at-how,.box.at-works{--rest:600px;}
+	.box.at-link{--rest:660px;}
+	.box.at-code{--rest:720px;}
+	.at-how .art{display:none;}
 	.drop .art{margin-top:0;}
-	.box h1,.big{font-size:33px;line-height:39px;}
+	.box h1,.big{font-size:38px;line-height:44px;}
 	.say p{max-width:320px;font-size:18px;line-height:26px;}
 	.words24{columns:3;padding:14px;font-size:14px;line-height:25px;column-gap:8px;}
-	.act,.ways{width:100%;}
-	.ways{gap:8px;}
-	.btn{flex:1 1 auto;padding:0 16px;font-size:17px;}
-	.foot{padding:14px 20px 22px;font-size:14px;line-height:20px;}
+	.act,.ways,.btn{width:100%;}
+	.ways{flex-direction:column-reverse;gap:10px;}
+	.btn{padding:0 16px;font-size:17px;}
+	.foot{min-height:58px;padding:14px 20px 22px;font-size:14px;line-height:20px;}
 }
 @media (max-width:379px){.words24{columns:2;}}
+@media (max-width:349px){ /* no room for the stars, next to the menu */
+	.gh-sep,.gh .gh-star,.gh-n{display:none;}
+	.gh{width:32px;padding:0;justify-content:center;}
+}
 @media (min-width:641px){.phone{display:none;}}
 @media (max-height:760px) and (min-width:641px){
 	.box{min-height:440px;}
@@ -231,6 +240,24 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 	.art{display:none;}
 	.now,.at-code .now,.at-link .now,.at-works .now{padding-top:44px;padding-bottom:28px;gap:22px;}
 	.box{min-height:0;}
+}
+/* On a phone, nothing gets dropped. So there's no outline for it, and the page itself is the box. Under the buttons there's
+   one line of small ones, always in the same place: at the start it's the one below the box, and then it's the box's own. */
+@media (max-width:640px) and (hover:none){
+	.mid{padding:0 20px;}
+	.box{--rest:546px;background:none;}
+	.now,.at-code .now,.at-link .now,.at-works .now{padding:24px 0 6px;}
+	.lows{min-height:44px;display:flex;flex-wrap:wrap;justify-content:center;}
+	.x{position:static;width:auto;height:44px;padding:0 14px;color:var(--link);display:block;}
+	.x svg{display:none;}
+	.x span{display:inline;}
+	.at-start .now{padding-bottom:0;}
+	.at-start .lows{display:none;}
+	.foot{min-height:0;padding:0 20px;gap:0;}
+	.foot p{padding:17px 0;font-size:16px;line-height:22px;}
+	.how{margin:-11px -14px -11px -8px;}
+	.notice{margin:10px 0 16px;}
+	.notice:not([hidden]) + p{padding-top:0;}
 }
 @media (prefers-reduced-motion:reduce){*:not(.slow){animation:none!important;transition:none!important;}}
 </style>
@@ -259,7 +286,8 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 				<a href="/privacy/" target="_blank">Privacy</a>
 				<a href="/license/" target="_blank">License</a>
 				<a href="/changelog/" target="_blank">Changelog</a>
-				<a href="mailto:contact@filekey.app">Contact</a>
+				<!-- Without "email_off", Cloudflare changes the address and puts a script of its own on this page. -->
+				<!--email_off--><a href="mailto:contact@filekey.app">Contact</a><!--/email_off-->
 				<span id="version"></span>
 			</div>
 		</div>
@@ -277,7 +305,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 
 <footer class="foot">
 	<div class="notice" id="notice" role="status" hidden></div>
-	<p><span class="for-guest">No account needed.</span> <button class="how" type="button" id="how">How it works</button></p>
+	<p id="about"><span class="for-guest">No account needed.</span> <button class="how" type="button" id="how">How it works</button></p>
 </footer>
 
 <input type="file" id="files" multiple hidden>

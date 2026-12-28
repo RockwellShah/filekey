@@ -5,8 +5,8 @@
 // emits 0x01 reads as a rollback and fails loudly. For a future staged migration where
 // staging is deliberately ahead of prod, run with EXPECT_PROD_SUITE=0x01 to re-enable
 // the old-prod differential assertions (fail-closed reject of the newer suite).
-import { launch, newSession, gotoAndAuth, shareKey, boxLink, firstVisit, dropAndSave, dropExpectFail, sendThroughLink, sha, suiteByte, isFKEY, STAGING, PROD } from "./lib.mjs";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { launch, newSession, gotoAndAuth, shareKey, boxLink, firstVisit, recover, dropAndSave, dropExpectFail, sendThroughLink, sha, suiteByte, isFKEY, STAGING, PROD } from "./lib.mjs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes, randomFillSync } from "node:crypto";
@@ -27,14 +27,29 @@ const empty = mk("empty.dat", Buffer.alloc(0));
 const uni = mk("机密-документ-αβγ-long-name-test.txt", randomBytes(2048));
 const b1 = mk("one.txt", randomBytes(1500)), b2 = mk("two.txt", randomBytes(2500));
 const big = mk("bigfile.bin", bigBuf(65 * 1024 * 1024));
+mkdirSync(join(dir, "Photos", "more"), { recursive: true });
+const f1 = mk("Photos/one.jpg", randomBytes(1700)), f2 = mk("Photos/more/two.jpg", randomBytes(2700));
 
+let workers = 0; // Web Workers that Alice's page has started (large files go to web/crypt-worker.ts)
 async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
+  const atFirst = workers;
   const enc = await dropAndSave(page, fx.p, { timeout });
+  const halfway = workers;
   const suite = suiteByte(enc.bytes);
   const encPath = save(enc.name, enc.bytes);
   const dec = await dropAndSave(page, encPath, { timeout });
   const nameOk = expectName ? dec.name === fx.name : true;
-  return { suite, magic: isFKEY(enc.bytes), match: sha(dec.bytes) === fx.hash, nameOk, encName: enc.name, decName: dec.name, encBytes: enc.bytes, decBytes: dec.bytes };
+  return { suite, magic: isFKEY(enc.bytes), match: sha(dec.bytes) === fx.hash, nameOk, encName: enc.name, decName: dec.name, encBytes: enc.bytes, decBytes: dec.bytes, workers: [halfway - atFirst, workers - halfway] };
+}
+/** Files or a folder -> one .zip -> encrypted (suite 0x02) and decrypted again: does it hold exactly what went in? */
+async function zipRoundtrip(page, paths, expected, options) {
+  const enc = await dropAndSave(page, paths, options);
+  const dec = await dropAndSave(page, save(enc.name, enc.bytes));
+  const { unzipSync } = await import("fflate");
+  const entries = unzipSync(new Uint8Array(dec.bytes));
+  const names = Object.keys(entries).sort();
+  const ok = suiteByte(enc.bytes) === 0x02 && names.join() === Object.keys(expected).sort().join() && names.every((name) => sha(Buffer.from(entries[name])) === expected[name].hash);
+  return { ok, detail: `${enc.name} (suite 0x${suiteByte(enc.bytes).toString(16)}) -> ${dec.name}: ${names.join(", ")}` };
 }
 
 (async () => {
@@ -43,7 +58,6 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
   let prodSmallEncPath; // a prod-made file (0x01 or 0x02), reused for cross-deploy compat
   let alice, bob; // their share keys, which tell their identities apart
   let harnessError = null;
-  let workers = 0;
   try {
     // Deploy-surface check: the static assets the head/manifest declare must actually be
     // served. Guards the iOS favicon fix and the og card (the og:image meta tags declare
@@ -87,6 +101,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       const app = await get("/web/");
       const appHtml = await app.text();
       if (!app.ok || !appHtml.includes('rel="manifest"') || !appHtml.includes("/dist/app.js")) fails.push(`/web/ is not the app (${app.status})`);
+      if (appHtml.includes("/cdn-cgi/")) fails.push("Cloudflare puts something of its own on /web/"); // for one, a script for each address (see "email_off" there)
       const redir = await get("/web", { redirect: "manual" });
       if (![301, 308].includes(redir.status) || !(redir.headers.get("location") || "").endsWith("/web/")) fails.push(`/web does not redirect to /web/ (${redir.status})`);
       const m = await (await get("/manifest.json")).json();
@@ -271,16 +286,18 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
 
     console.log("== A new visitor's first file (staging) ==");
     try {
-      const { encrypted, words, decrypted } = await firstVisit(browser, small.p);
-      const ok = encrypted.name === small.name + ".filekey" && suiteByte(encrypted.bytes) === 0x02 && words === 24 && decrypted.name === small.name && sha(decrypted.bytes) === small.hash;
-      record("a new visitor: file, passkey, the browser's save window, recovery code", true, ok, `${encrypted.name}, suite 0x${suiteByte(encrypted.bytes).toString(16)}, ${words} words, ${decrypted.name}, match=${sha(decrypted.bytes) === small.hash}`);
+      const { encrypted, words, tool, decrypted } = await firstVisit(browser, small.p);
+      const recovered = await recover(browser, save(tool.name, tool.bytes), words, encrypted);
+      const same = [decrypted, recovered].map(({ name, bytes }) => name === small.name && sha(bytes) === small.hash);
+      const ok = encrypted.name === small.name + ".filekey" && suiteByte(encrypted.bytes) === 0x02 && words.length === 24 && same.every(Boolean);
+      record("a new visitor: file, passkey, the browser's save window, recovery code", true, ok, `${encrypted.name}, suite 0x${suiteByte(encrypted.bytes).toString(16)}, match=${same[0]}, ${words.length} words, match in ${tool.name}=${same[1]}`);
     } catch (e) {
       record("a new visitor: file, passkey, the browser's save window, recovery code", true, false, "failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
     console.log("== STAGING self-encryption (suite 0x02), Alice ==");
     const A = await newSession(browser);
-    A.page.on("worker", () => workers++); // count Web Workers (large files route to web/crypt-worker.ts)
+    A.page.on("worker", () => workers++);
     await gotoAndAuth(A.page, STAGING, { create: true });
     alice = await shareKey(A.page);
 
@@ -294,25 +311,13 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     const rUni = await selfRoundtrip(A.page, uni, true);
     record("staging self round-trip: unicode/long filename", true, rUni.suite === 0x02 && rUni.match && rUni.nameOk, `name restored=${rUni.nameOk} (${rUni.decName})`);
 
-    const wBefore = workers;
     const rBig = await selfRoundtrip(A.page, big, false, { timeout: 240000 });
-    const workerRan = workers > wBefore; // a Web Worker must have been created for the >=64 MiB path
-    record("staging self round-trip: 65 MiB (worker path)", true, rBig.suite === 0x02 && rBig.match && workerRan, `suite 0x${rBig.suite.toString(16)}, match=${rBig.match}, workerCreated=${workerRan}`);
+    const workerRan = rBig.workers.every((n) => n > 0); // a Web Worker must have been created for the >=64 MiB path, both ways
+    record("staging self round-trip: 65 MiB (worker path)", true, rBig.suite === 0x02 && rBig.match && workerRan, `suite 0x${rBig.suite.toString(16)}, match=${rBig.match}, workers=${rBig.workers.join(" there, ")} back`);
 
-    // bundle: 2 files -> zip -> self-encrypt 0x02 -> decrypt -> verify the zip's exact entries + hashes
-    const encB = await dropAndSave(A.page, [b1.p, b2.p]);
-    const encBPath = save(encB.name, encB.bytes);
-    const decB = await dropAndSave(A.page, encBPath);
-    let bundleOk = false, bundleDetail = "";
-    try {
-      const { unzipSync } = await import("fflate");
-      const entries = unzipSync(new Uint8Array(decB.bytes));
-      const oneOk = entries["one.txt"] && sha(Buffer.from(entries["one.txt"])) === b1.hash;
-      const twoOk = entries["two.txt"] && sha(Buffer.from(entries["two.txt"])) === b2.hash;
-      bundleOk = !!(oneOk && twoOk);
-      bundleDetail = `entries=${JSON.stringify(Object.keys(entries))}, one=${!!oneOk}, two=${!!twoOk}`;
-    } catch (e) { bundleDetail = "unzip failed: " + String((e && e.message) || e); }
-    record("staging self round-trip: folder/bundle", true, suiteByte(encB.bytes) === 0x02 && bundleOk, `suite 0x${suiteByte(encB.bytes).toString(16)}, ${bundleDetail}`);
+    const several = await zipRoundtrip(A.page, [b1.p, b2.p], { "one.txt": b1, "two.txt": b2 });
+    const folder = await zipRoundtrip(A.page, join(dir, "Photos"), { "Photos/one.jpg": f1, "Photos/more/two.jpg": f2 }, { folder: true });
+    record("staging self round-trip: folder/bundle", true, several.ok && folder.ok, `${several.detail}; ${folder.detail}`);
 
     console.log("== Cross-version differential (adapts to prod's deployed suite) ==");
     await gotoAndAuth(A.page, PROD, { create: false });

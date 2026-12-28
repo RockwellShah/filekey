@@ -46,6 +46,9 @@ const dotted = (facts: string[]) => facts.flatMap((fact, i) => (i ? [" ", el("sp
 
 /** Hebrew, Arabic and the other scripts that are written from right to left. */
 const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+/** Chinese, Japanese, Korean and emoji: they're about as wide as two other letters. */
+const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\u{1f000}-\u{1faff}\u{20000}-\u{3fffd}]/u;
+/** How much of a name's ending always shows. */
 const ENDING = 16;
 
 /**
@@ -55,13 +58,15 @@ const ENDING = 16;
 function nameLine({ before = "", name }: { before?: string; name: string }): HTMLElement {
   const letters = "Segmenter" in Intl ? Array.from(new Intl.Segmenter().segment(name), (s) => s.segment) : [...name];
   const line = el("p", "name");
+  let cut = letters.length;
+  for (let width = 0; cut > 0 && (width += WIDE.test(letters[cut - 1]!) ? 2 : 1) <= ENDING; ) cut--;
   if (RIGHT_TO_LEFT.test(name)) {
     line.classList.add("all");
     line.append(before, el("bdi", "", name));
-  } else if (letters.length <= ENDING) {
+  } else if (!cut) {
     line.append(before + name);
   } else {
-    const [start, end] = [letters.slice(0, -ENDING).join(""), letters.slice(-ENDING).join("")];
+    const [start, end] = [letters.slice(0, cut).join(""), letters.slice(cut).join("")];
     line.append(
       el("span", "sr", before + name),
       el("span", { class: "cut", "aria-hidden": "true" }, before && el("span", "", before), el("span", "head", start), el("span", "", end)),
@@ -87,6 +92,7 @@ export class View {
   private patience: ReturnType<typeof setTimeout> | undefined;
   private bar: { fill: HTMLElement; line: HTMLElement; part: HTMLElement } | null = null;
   private frame = 0;
+  private said: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly box: HTMLElement, press: (action: Action) => void) {
     const over = el("div", { class: "now drop", "aria-hidden": "true" }, el("div", "say", el("div", "art", logo()), el("div", "big", "Let go")));
@@ -95,7 +101,7 @@ export class View {
       const clicked = target as Element;
       const pressed = clicked.closest<HTMLElement>("[data-does]");
       if (pressed) press(pressed.dataset.does as Action);
-      else if (this.shown?.screen.waits) press("files"); // all of it is a button while it waits for files
+      else if (this.shown?.screen.waits) press("files");
     });
   }
 
@@ -116,13 +122,14 @@ export class View {
     this.now.querySelector("h1")?.focus();
   }
 
-  /** Says on a button that it has done its work, for a moment. */
+  /** Says on one of the blue or white buttons how it went, for a moment. */
   confirm(action: Action, label: string): void {
     const text = this.now.querySelector(`[data-does="${action}"] span`);
-    const before = text?.textContent;
-    if (!text || before === label) return;
+    const own = this.shown?.screen.buttons.find((b) => b.does === action);
+    if (!text || !own) return;
     text.textContent = label;
-    setTimeout(() => (text.textContent = before!), 1600);
+    clearTimeout(this.said);
+    this.said = setTimeout(() => (text.textContent = own.label), 1600);
   }
 
   private move(): void {
@@ -168,11 +175,19 @@ export class View {
       say.append(el("p", "note", before, el("a", download ? { href, download } : { href, target: "_blank" }, label), after));
     }
 
-    const act = el("div", "act", buttons.length > 0 && el("div", "ways", ...buttons.map((b) => button(b, "btn"))), ...low.map((b) => button(b, "low")));
-    this.now.replaceChildren(...(x ? [el("button", { class: "x", type: "button", "data-does": "close", "aria-label": x, title: x }, icon("close"))] : []), say, act);
+    const act = el("div", "act",
+      buttons.length > 0 && el("div", "ways", ...buttons.map((b) => button(b, "btn"))),
+      el("div", "lows",
+        ...low.map((b) => button(b, "low")),
+        x && el("button", { class: "low x", type: "button", "data-does": "close", "aria-label": x, title: x }, icon("close"), el("span", "", x)),
+      ),
+    );
+    this.now.replaceChildren(say, act);
     this.now.inert = false;
     this.box.className = `box at-${step.at}${waits ? " waits" : ""}${first ? "" : " moving"}`;
     this.box.dataset.at = step.at;
-    if (!first) this.focus();
+    if (first) return;
+    scrollTo(0, 0); // a long step before this one may have been scrolled
+    this.focus();
   }
 }

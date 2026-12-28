@@ -16,24 +16,29 @@ const both = [true, false];
 
 /** Every step there is, in every form. */
 const STEPS: Step[] = [
-  { at: "start" }, { at: "first" }, { at: "sent" }, { at: "how" }, { at: "works" }, { at: "offer" },
+  { at: "start" }, { at: "how" }, { at: "works" }, { at: "offer" },
+  ...PLACES.map((place): Step => ({ at: "first", place })),
+  ...both.map((keepOpen): Step => ({ at: "sent", keepOpen })),
   ...both.map((several): Step => ({ at: "code", code: "abandon ".repeat(23) + "art", several })),
   ...both.map((send): Step => ({ at: "link", link: "https://filekey.app/web/#to=abc", send })),
   ...HOWS.flatMap((how) => both.map((keepOpen): Step => ({ at: "offer", after: { how, keepOpen } }))),
   ...WHYS.flatMap((why) => [
-    ...both.flatMap((make) => both.map((press): Step => ({ at: "ask", why, make, press }))),
-    ...PLACES.map((place): Step => ({ at: "shutout", why, place })),
+    ...PLACES.flatMap((place) => [
+      ...both.flatMap((make) => both.map((press): Step => ({ at: "ask", why, make, press, place }))),
+      { at: "shutout", why, place } as Step,
+    ]),
   ]),
   ...PLACES.flatMap((place) => [
     ...(["reading", "encrypting", "decrypting", "saving"] as const).map((doing): Step => ({ at: "work", doing, name: NAME, done: 0, total: 0, place })),
     ...(["encrypted", "forThem", "decrypted"] as Made[]).map((made): Step => ({ at: "ready", made, name: NAME, place, send: made === "forThem" })),
+    { at: "sure", made: "encrypted", name: NAME, place } as Step,
     ...WHYS.flatMap((why) => TROUBLES.map((what): Step => ({
       at: "trouble", what, why, place, over: !("name" in why),
       site: what === "oldFile" ? "v1.filekey.app" : undefined, passkey: what === "newPasskeyNoPrf" ? "FileKey" : undefined,
     }))),
   ]),
-  ...(["encrypted", "forThem", "decrypted"] as Made[]).flatMap((made) => HOWS.flatMap((how) =>
-    both.flatMap((many) => both.map((keepOpen): Step => ({ at: "saved", made, name: NAME, how, many, keepOpen }))))),
+  ...(["encrypted", "forThem", "decrypted"] as Made[]).flatMap((made) => HOWS.flatMap((how) => PLACES.slice(1).flatMap((place) =>
+    both.flatMap((many) => both.map((keepOpen): Step => ({ at: "saved", made, name: NAME, how, many, keepOpen, place: place! })))))),
 ];
 const PLACES_TO_BE: Where[] = both.flatMap((guest) => both.flatMap((touch) => both.map((folders) => ({ guest, touch, folders }))));
 const screens = STEPS.flatMap((step) => PLACES_TO_BE.map((where) => ({ step, where, screen: screenOf(step, where) })));
@@ -65,13 +70,27 @@ describe("every step", () => {
     }
   });
 
+  test("waits for files to be dropped at the start, and only where something can be", () => {
+    for (const { step, where, screen } of screens) expect(!!screen.waits).toBe(step.at === "start" && !where.touch);
+  });
+
+  // On a phone, it stands right under the buttons, in words.
+  test("the X says Start Over where something is ready, and Cancel before that", () => {
+    for (const { step, screen: { x } } of screens) {
+      if (step.at === "ready") expect(x).toBe("Start Over");
+      else if (step.at === "saved") expect(x).toBe(step.place.n < step.place.of ? "Start Over" : undefined);
+      else if (step.at === "trouble" && step.over) expect(x).toBe(STUCK.includes(step.what) ? undefined : "Close");
+      else if (x) expect(x).toBe("Cancel");
+    }
+  });
+
   test("with more files behind this one, there's a way to them that doesn't go through this one", () => {
     const ways = (step: Step) => {
       const { buttons, low = [] } = screenOf(step, PLACES_TO_BE[0]!);
       return [...buttons, ...low].map((b) => b.does);
     };
     for (const step of STEPS) {
-      if (step.at !== "ready" && step.at !== "shutout" && !(step.at === "trouble" && ABOUT_A_FILE.includes(step.what))) continue;
+      if (!("place" in step) || step.at === "work" || step.at === "sure" || (step.at === "ask" && !step.press)) continue; // these have a Cancel
       expect(ways(step).includes("skip")).toBe(step.place?.n === 1 && step.place.of === 3);
     }
   });
@@ -123,7 +142,7 @@ describe("what it says", () => {
 
   test("where the file went", () => {
     const say = (made: Made, how: (typeof HOWS)[number]) => {
-      const { title, text } = screenOf({ at: "saved", made, name: NAME, how, many: false, keepOpen: false }, here);
+      const { title, text } = screenOf({ at: "saved", made, name: NAME, how, many: false, keepOpen: false, place: { n: 1, of: 1 } }, here);
       return [title, ...text!];
     };
     expect(say("encrypted", "saved")).toEqual(["Saved", "Your original is still there, not encrypted."]);

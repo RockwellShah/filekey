@@ -70,8 +70,9 @@ Override with `FILEKEY_E2E_CHROME=/path/to/chromium`. If you don't have one cach
   staging showing the fallback number committed in `web/index.html` while GitHub's count
   differs means that step didn't run.
 - A new visitor's first file on staging: the file first, then the passkey, the browser's window for saving (a stand-in for it),
-  and the recovery code.
-- Staging self round-trips (suite 0x02): small, empty, unicode/long filename, 65 MiB (worker path), folder bundle.
+  and the recovery code, which then opens the file in the recovery tool.
+- Staging self round-trips (suite 0x02): small, empty, unicode/long filename, 65 MiB (worker path, both ways), several files,
+  a folder.
 - Same passkey == same identity on both sites (shared RP-ID `filekey.app`), going by the share key in the link that
   each of them gives.
 - Prod emits the EXPECTED suite (default 0x02; a prod that emits 0x01 reads as a

@@ -2,6 +2,7 @@
 import { chromium } from "playwright-core";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { pathToFileURL } from "node:url";
 
 export const CHROME = process.env.FILEKEY_E2E_CHROME || (process.env.HOME + "/Library/Caches/ms-playwright/chromium-1208/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing");
 /** To try local builds instead: serve one or both (`PORT=8787 bun run serve`) and put their addresses here. */
@@ -111,19 +112,20 @@ export async function shareKey(page) {
   return key;
 }
 
-async function giveBox(page, filePaths) {
+async function giveBox(page, filePaths, input = "#files") {
   if ((await page.locator("#box").getAttribute("data-at")) === "trouble") await page.keyboard.press("Escape"); // from the file before
-  await page.setInputFiles("#files", filePaths);
+  await page.setInputFiles(input, filePaths);
 }
 
 const captured = async (download) => ({ name: download.suggestedFilename(), bytes: readFileSync(await download.path()) });
 
 /** Upload file(s) -> wait for the result -> click its Save -> capture the output bytes.
- *  Works for both encrypt (upload plaintext) and decrypt (upload .filekey): same UI mechanics. */
-export async function dropAndSave(page, filePaths, { timeout = 120000 } = {}) {
+ *  Works for both encrypt (upload plaintext) and decrypt (upload .filekey): same UI mechanics.
+ *  `folder: true` takes a path to a folder, and needs the box. */
+export async function dropAndSave(page, filePaths, { timeout = 120000, folder = false } = {}) {
   const paths = Array.isArray(filePaths) ? filePaths : [filePaths];
   if (await isBox(page)) {
-    await giveBox(page, paths);
+    await giveBox(page, folder ? filePaths : paths, folder ? "#folder" : "#files");
     if ((await boxAt(page, ["ready", "trouble"], timeout)) === "trouble") throw new Error("the box says: " + (await page.locator("#box .now:not(.drop)").innerText()));
     const [download] = await Promise.all([page.waitForEvent("download", { timeout }), page.click('#box [data-does="save"]')]);
     await boxAt(page, ["saved", "offer"]);
@@ -142,7 +144,8 @@ export async function dropAndSave(page, filePaths, { timeout = 120000 } = {}) {
 
 /** A new visitor's first file, in the order that people do it: the file comes first, then the passkey, then the browser's window
  *  for saving, and the recovery code at the end. No other test here opens that window. It can't be operated from here, so a
- *  stand-in takes its place, which saves in the page's own private folder. Returns what was saved: encrypted, and decrypted again. */
+ *  stand-in takes its place, which saves in the page's own private folder. Returns what was saved, encrypted and decrypted again,
+ *  the recovery code's words, and the recovery tool, from the link next to them. */
 export async function firstVisit(browser, filePath) {
   const { context, page } = await newSession(browser);
   try {
@@ -169,11 +172,33 @@ export async function firstVisit(browser, filePath) {
     const encrypted = await save("offer");
     await page.click('#box [data-does="use"]');
     await boxAt(page, ["code"]);
-    const words = await page.locator("#box ol li").count();
+    const words = await page.locator("#box ol li").allInnerTexts();
+    const [download] = await Promise.all([page.waitForEvent("download"), page.click('#box a[href="/recover.html"]')]);
+    const tool = await captured(download);
     await page.click('#box [data-does="close"]');
     await page.setInputFiles("#files", { name: encrypted.name, mimeType: "", buffer: encrypted.bytes });
     await boxAt(page, ["ready"]);
-    return { encrypted, words, decrypted: await save("saved") };
+    return { encrypted, words, tool, decrypted: await save("saved") };
+  } finally {
+    await context.close();
+  }
+}
+
+/** Someone who has lost their passkey: the recovery tool, opened from the disk and without a connection, with the words that were
+ *  shown and a file. */
+export async function recover(browser, toolPath, words, { name, bytes }) {
+  const context = await browser.newContext({ acceptDownloads: true, offline: true });
+  try {
+    const page = await context.newPage();
+    await page.goto(pathToFileURL(toolPath).href);
+    await page.fill("#rec", words.join(" "));
+    await page.fill("#site", new URL(STAGING).hostname);
+    await page.setInputFiles("#picker", { name, mimeType: "", buffer: bytes });
+    await page.click("#go");
+    await page.waitForSelector("#out .res, #msg:not([hidden])", { timeout: 60000 });
+    if (!(await page.locator("#out .ok").count())) throw new Error("the recovery tool says: " + (await page.locator("#out, #msg").allInnerTexts()).join(" ").trim());
+    const [download] = await Promise.all([page.waitForEvent("download"), page.click("#out .ok a")]);
+    return await captured(download);
   } finally {
     await context.close();
   }

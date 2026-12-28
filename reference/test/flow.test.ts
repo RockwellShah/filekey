@@ -62,11 +62,11 @@ function open(settings: { known?: boolean; created?: number[]; link?: Identity; 
     focused: async () => true,
     createPasskey: async (name, signal) => { asked.push("create"); names.push(name); await next(creations, signal); },
     unlock: (signal) => { asked.push("use"); return usePasskey(signal); },
-    recoveryCode: async (signal, inUse) => {
+    recoveryCode: async (signal, own) => {
       asked.push("use for the code");
       const identity = await usePasskey(signal);
-      if (inUse && inUse.staticPkRaw !== identity.staticPkRaw) return null;
-      return { code: `the code of ${identity.staticPkRaw === mine.staticPkRaw ? "mine" : "another"}`, identity: inUse ?? identity };
+      if (own && own.staticPkRaw !== identity.staticPkRaw) return null;
+      return { code: `the code of ${identity.staticPkRaw === mine.staticPkRaw ? "mine" : "another"}`, identity };
     },
     linkOf: (identity) => encodeShareKey(identity.staticPkRaw, NS),
     kindOf: (file) => counted(kindOf(file)),
@@ -113,6 +113,12 @@ function open(settings: { known?: boolean; created?: number[]; link?: Identity; 
       if (!action) throw new Error(`there's no "${label}" on "${page.screen.title}"`);
       flow.act(action);
       await page.settle();
+    },
+    /** Starts over, although what's ready hasn't been saved. */
+    async giveUp() {
+      await page.press("Start Over");
+      expect(page.at).toBe("sure");
+      await page.press("Start Over");
     },
   };
   return page;
@@ -163,7 +169,7 @@ describe("encrypting for the first time", () => {
     expect(elsewhere.at).toBe("saved");
   });
 
-  test("a download that may have been refused isn't called saved, and can be had again after the offer", async () => {
+  test("after a download, the offer doesn't say that it's saved, and it can be saved again from there", async () => {
     const page = open({ created: [1], saveFile: async (_, name) => ({ how: "handed", name }) });
     page.passkeys.push(mine);
     await page.drop(...loose(file("a.txt")));
@@ -182,6 +188,24 @@ describe("encrypting for the first time", () => {
     expect(page.screen.title).toBe("Your recovery code");
     await page.press("Done");
     expect(page.at).toBe("saved");
+  });
+
+  test("it's the code of the passkey that has just been used, however late it's asked for", async () => {
+    const page = open({ created: [1, 2] });
+    page.passkeys.push(mine, another, mine);
+    await page.drop(...loose(file("a.txt")));
+    await page.press("Save");
+    page.wait(16); // by now, its keys are forgotten
+    await page.press("Get My Recovery Code");
+    expect(page.screen.title).toBe("That’s a different passkey");
+    await page.press("Try Again");
+    expect(page.flow.step).toMatchObject({ at: "code", code: "the code of mine" });
+    // The logo forgets that too: now it may be anybody's.
+    page.passkeys.push(another);
+    page.flow.reset();
+    page.flow.act("code");
+    await page.press("Show My Code");
+    expect(page.flow.step).toMatchObject({ at: "code", code: "the code of another" });
   });
 
   test("a second passkey has a code of its own, which is offered too", async () => {
@@ -213,7 +237,7 @@ describe("encrypting for the first time", () => {
     const page = open({ known: true });
     page.passkeys.push(mine, another);
     await page.drop(...loose(file("a.txt")));
-    await page.press("Start Over");
+    await page.giveUp();
     expect(page.at).toBe("start");
     for (const name of ["b.txt", "c.txt"]) {
       page.wait(10);
@@ -400,15 +424,32 @@ describe("decrypting", () => {
     }
   });
 
-  test("nor does it make the link", async () => {
+  test("nor does it make the link, and the one that does doesn't encrypt them either", async () => {
     const page = open({ known: true });
-    page.passkeys.push(mine, another, mine);
-    await page.drop(...loose(await locked("a.txt", another)));
+    page.passkeys.push(mine, another, mine, another);
+    await page.drop(...loose(await locked("a.txt", another), file("b.txt")));
     await page.press("Try Another Passkey");
     page.flow.act("link");
     await page.settle();
     expect(page.asked).toHaveLength(3);
     expect(page.screen.link).toBe(encodeShareKey(mine.staticPkRaw, NS));
+    await page.press("Done");
+    await page.press("Save");
+    expect(page.asked).toHaveLength(4);
+    await page.press("Save");
+    expect(await textOf(page.saved.at(-1)!, another)).toBe("b.txt");
+  });
+
+  test("a passkey that opened nothing doesn't quietly encrypt either, whatever the reason was", async () => {
+    const elsewhere = await deriveIdentityFromPrf(new Uint8Array(32).fill(1), new Namespace("example.com"));
+    const page = open({ known: true });
+    page.passkeys.push(another, mine);
+    await page.drop(...loose(await locked("a.txt", elsewhere), file("b.txt")));
+    expect(page.screen).toMatchObject({ title: "It’s from another site", name: { name: "a.txt.filekey" } });
+    await page.press("Next File");
+    expect(page.asked).toEqual(["use", "use"]);
+    await page.press("Save");
+    expect(await textOf(page.saved[0]!, mine)).toBe("b.txt");
   });
 
   test("a damaged file doesn't open", async () => {
@@ -437,7 +478,7 @@ describe("decrypting", () => {
     await page.press("Skip This File");
     expect(page.screen.title).toBe("This file can’t be opened");
     expect(page.screen.buttons.map((b) => b.label)).toEqual(["Choose Files"]);
-    await page.press("Start Over");
+    await page.press("Cancel");
     expect(page.at).toBe("start");
     expect(page.asked).toEqual([]);
   });
@@ -520,12 +561,38 @@ describe("several at once", () => {
     expect(page.screen).toMatchObject({ title: "Decrypted", name: { name: "d.txt" }, part: "2 of 2" });
   });
 
+  test("also before there's a passkey for it", async () => {
+    let focused = true;
+    const page = open({ focused: async () => focused });
+    await page.drop(...loose(file("a.txt")));
+    expect(page.screen).toMatchObject({ title: "First time here?", low: [] });
+    await page.drop(...loose(file("b.txt")));
+    await page.drop(...loose(file("c.txt")));
+    page.creations.push("ok");
+    focused = false;
+    await page.press("Create a Passkey");
+    expect(page.screen).toMatchObject({ title: "Use your passkey", name: { name: "a.txt" }, buttons: [{ label: "Use My Passkey" }] });
+    await page.press("Skip This File");
+    expect(page.screen).toMatchObject({ title: "Use your passkey", name: { name: "b.txt" } });
+    await page.press("Skip This File");
+    expect(page.screen).toMatchObject({ title: "Use your passkey", name: { name: "c.txt" }, low: [] });
+  });
+
+  test("a folder that can't be read is named, and the others go on without it", async () => {
+    const page = open({ known: true });
+    page.passkeys.push(mine);
+    await page.drop({ path: "Photos", file: new File([], "Photos"), fromFolder: false, unreadable: true }, ...loose(file("a.txt")));
+    expect(page.screen).toMatchObject({ title: "FileKey can’t read it", name: { name: "Photos" }, part: "1 of 2" });
+    await page.press("Next File");
+    expect(page.screen).toMatchObject({ title: "Encrypted with your passkey", name: { name: "a.txt.filekey" } });
+  });
+
   test("a bundle that was given up leaves its name to the next, and one that was saved doesn't", async () => {
     const page = open({ known: true });
     page.passkeys.push(mine);
     const two = () => page.drop(...loose(file("a"), file("b")));
     await two();
-    await page.press("Start Over");
+    await page.giveUp();
     for (const name of ["filekey-bundle.zip.filekey", "filekey-bundle-2.zip.filekey"]) {
       await two();
       expect(page.screen.name).toEqual({ name });
@@ -575,7 +642,7 @@ describe("files that come later", () => {
     const page = open({ known: true });
     page.passkeys.push(mine);
     await page.drop(...loose(file("a.txt")));
-    for (const [n, what] of (["link", "code", "how"] as const).entries()) {
+    for (const [n, what] of (["link", "code"] as const).entries()) {
       page.flow.act(what);
       await page.settle();
       expect(page.at).not.toBe("ready");
@@ -596,7 +663,7 @@ describe("files that come later", () => {
     await page.press("Close");
     expect(page.at).toBe("start");
     await page.drop(...loose(file("a.txt")));
-    page.flow.act("how");
+    page.flow.act("code");
     await broken();
     await broken();
     expect(page.flow.unsaved).toBe(true);
@@ -652,13 +719,46 @@ describe("saving", () => {
     expect(page.flow.free).toBe(true);
   });
 
+  test("starting over asks first, and every answer does what it says", async () => {
+    const page = await ready({});
+    await page.press("Start Over");
+    expect(page.screen).toMatchObject({ title: "Start over without saving?", name: { name: "a.txt.filekey" } });
+    expect(page.flow.unsaved).toBe(true);
+    await page.press("Cancel");
+    expect(page.at).toBe("ready");
+    await page.press("Start Over");
+    await page.press("Save");
+    expect(page.at).toBe("saved");
+    expect(page.saved).toHaveLength(1);
+    await page.drop(...loose(file("b.txt")));
+    await page.giveUp();
+    expect(page.at).toBe("start");
+    expect(page.flow.unsaved).toBe(false);
+    expect(page.saved).toHaveLength(1);
+  });
+
+  test("whatever comes instead of an answer leads back to the result", async () => {
+    const page = await ready({ saveFile: async () => ({ how: "cancelled", name: "" }) });
+    await page.press("Start Over");
+    await page.press("Save");
+    expect(page.at).toBe("ready");
+    await page.press("Start Over");
+    page.flow.act("link");
+    await page.settle();
+    await page.press("Done");
+    expect(page.at).toBe("ready");
+    await page.press("Start Over");
+    await page.drop(...loose(file("b.txt")));
+    expect(page.screen).toMatchObject({ title: "Encrypted with your passkey", name: { name: "a.txt.filekey" }, part: "1 of 2" });
+  });
+
   test("leaving while the file is still being opened doesn't hold up the page", async () => {
     let quit = false;
     const page = await ready({ saveFile: (_blob, _name, _onProgress, signal) => new Promise(() => signal.addEventListener("abort", () => (quit = true))) });
     await page.press("Save");
     expect(page.at).toBe("ready");
     expect(page.flow.busy).toBe(true);
-    await page.press("Start Over");
+    await page.giveUp();
     expect(quit).toBe(true);
     expect(page.at).toBe("start");
     expect(page.flow.free).toBe(true);
@@ -672,6 +772,31 @@ describe("saving", () => {
     expect(page.screen.title).toBe("Saved to your downloads");
     await page.press("Save Again");
     expect(page.at).toBe("saved");
+  });
+
+  test("one that isn't where it was meant to be says so, also with more files behind it", async () => {
+    const hows = ["instead", "instead", "saved", "saved"] as const;
+    let n = 0;
+    const page = open({ created: [1], saveFile: async (_, name) => ({ how: hows[n++]!, name }) });
+    page.passkeys.push(mine);
+    await page.drop(...loose(await locked("a.txt", mine), await locked("b.txt", mine)));
+    await page.press("Save");
+    const said = { title: "Saved to your downloads", name: { name: "a.txt" }, text: ["It couldn’t be saved where you chose."], buttons: [{ label: "Next File" }] };
+    expect(page.screen).toMatchObject(said);
+    expect(page.flow.idle).toBe(false);
+    await page.drop(...loose(await locked("c.txt", mine)));
+    expect(page.screen).toMatchObject(said);
+    await page.press("Save Again");
+    expect(page.screen).toMatchObject(said);
+    await page.press("Next File");
+    expect(page.screen).toMatchObject({ title: "Decrypted", name: { name: "b.txt" }, part: "2 of 3" });
+    await page.press("Save");
+    expect(page.screen).toMatchObject({ title: "Decrypted", name: { name: "c.txt" }, part: "3 of 3" });
+    await page.press("Save");
+    expect(page.at).toBe("offer");
+    await page.press("Not Now");
+    expect(page.screen).toMatchObject({ title: "Saved", name: { name: "c.txt" } });
+    expect(page.flow.idle).toBe(true);
   });
 
   test("a decrypted file goes by the name that it was saved under", async () => {
@@ -695,10 +820,16 @@ describe("saving", () => {
     await page.drop(...loose(await locked("big", mine), await locked("small", mine)));
     await page.press("Save");
     await page.press("Save");
-    expect(page.screen).toMatchObject({ name: { name: "small" }, text: ["Keep this page open until the download is done."] });
-    await page.drop(...loose(await locked("small", mine)));
-    await page.press("Save");
-    expect(page.screen.text).toEqual([]);
+    const said = { name: { name: "small" }, text: ["Keep this page open until the download is done."] };
+    expect(page.screen).toMatchObject(said);
+    // It may still be going on when the next file is done. It doesn't take forever, though.
+    for (const [minutes, done] of [[0.5, false], [2, true]] as const) {
+      page.wait(minutes);
+      await page.drop(...loose(await locked("small", mine)));
+      await page.press("Save");
+      expect(page.screen).toMatchObject(done ? { text: [] } : said);
+      expect(page.flow.idle).toBe(done);
+    }
   });
 
   test("a file that has changed can't be read", async () => {
@@ -775,7 +906,7 @@ describe("cancelling", () => {
 });
 
 describe("from the menu", () => {
-  const menu = async (page: ReturnType<typeof open>, what: "code" | "link" | "how") => {
+  const menu = async (page: ReturnType<typeof open>, what: "code" | "link") => {
     page.flow.act(what);
     await page.settle();
   };
@@ -879,7 +1010,7 @@ describe("from the menu", () => {
     page.passkeys.push(mine);
     await menu(page, "link");
     await page.drop(...loose(file("a.txt")));
-    await page.press("Start Over");
+    await page.giveUp();
     expect(page.at).toBe("start");
   });
 
@@ -897,38 +1028,45 @@ describe("from the menu", () => {
     expect(page.at).toBe("ready");
   });
 
-  test("how it works can be read at any time, and then everything is as it was", async () => {
-    const page = open({ known: true });
-    page.passkeys.push(mine, mine);
-    await menu(page, "how");
-    await page.press("Got It");
-    expect(page.at).toBe("start");
-    await page.drop(...loose(file("a.txt")));
-    for (const what of ["ready", "code"]) {
-      if (what === "code") {
-        await menu(page, "code");
-        await page.press("Show My Code");
-      }
-      await menu(page, "how");
-      await menu(page, "how");
-      expect(page.at).toBe("how");
-      expect(page.flow.unsaved).toBe(true);
-      await page.press("Got It");
-      expect(page.at).toBe(what as Step["at"]);
-    }
-    // Something else from the menu takes the place of both, and what comes back after that is the result.
-    await menu(page, "how");
-    await menu(page, "link");
-    await page.press("Done");
-    expect(page.at).toBe("ready");
-  });
-
-  test("how it works has to wait for what's under way", async () => {
+  test("it has to wait for what's under way", async () => {
     const page = open({ known: true });
     await page.drop(...loose(file("a.txt")));
     expect(page.flow.busy).toBe(true);
-    await menu(page, "how");
+    await menu(page, "code");
     expect(page.at).toBe("ask");
+  });
+});
+
+describe("how it works", () => {
+  const read = () => {
+    const page = open({ known: true });
+    page.passkeys.push(mine);
+    page.flow.act("how");
+    expect(page.screen.title).toBe("How it works");
+    return page;
+  };
+
+  test("leads back to the start", async () => {
+    const page = read();
+    await page.press("Got It");
+    expect(page.at).toBe("start");
+  });
+
+  test("files can be dropped on it, and then it's done with", async () => {
+    const page = read();
+    await page.drop(...loose(file("a.txt")));
+    expect(page.at).toBe("ready");
+    await page.giveUp();
+    expect(page.at).toBe("start");
+  });
+
+  test("so is it with something from the menu", async () => {
+    const page = read();
+    page.flow.act("link");
+    await page.settle();
+    expect(page.at).toBe("link");
+    await page.press("Done");
+    expect(page.at).toBe("start");
   });
 });
 

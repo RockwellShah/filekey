@@ -10,7 +10,7 @@ FileKey runs in your browser at **[filekey.app/web](https://filekey.app/web/)**.
    A file, several at once, or a whole folder. On a phone, tap **Choose Files**.
 
 2. **Use your passkey**<br>
-   The first time, FileKey creates one with you. It's kept in your password manager or security key (iCloud Keychain, Google Password Manager, 1Password, a YubiKey, etc.).
+   The first time, FileKey creates one with you. It's kept in your password manager or security key (iCloud Keychain, Google Password Manager, 1Password, a YubiKey, etc.). FileKey asks for it again when you haven't used it for 15 minutes.
 
 3. **Save the encrypted file**<br>
    It's called `name.filekey`. Your original stays where it is, not encrypted. Several files or a folder become one `.zip.filekey`.
@@ -68,6 +68,6 @@ You can let anyone encrypt files for you. They don't need FileKey, an account or
 3. They send you the file it makes, `name.shared.filekey`, any way they like: email, messaging, file transfer.
 4. Drop that file into FileKey. Only your passkey opens it, so even they can't decrypt it again.
 
-The link always stays the same. It has your public key in it, which can only encrypt, so it isn't a secret.
+The link has your public key in it, which can only encrypt, so it isn't a secret. It stays the same for as long as you use the same passkey.
 
 > **Share Keys and contacts** were part of FileKey on the web until version 1.13. Files that were encrypted for your Share Key still open, and links you sent back then still work.

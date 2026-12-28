@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unzipSync } from "fflate";
@@ -34,14 +34,16 @@ describe("a big file", () => {
   }, 30_000);
 
   test("one in a folder that can't be read is named", async () => {
-    const path = join(tmpdir(), `filekey-test-${crypto.randomUUID()}`);
-    writeFileSync(path, "abc");
-    const file = Bun.file(path);
-    expect(file.size).toBe(3);
-    unlinkSync(path);
-    const gone = { path: "Photos/gone.jpg", file: file as unknown as File, fromFolder: true };
-    const inFolder = { ...big(), path: "Photos/big.bin", fromFolder: true };
-    await expect(encrypt(parcelOf([inFolder, gone]), { self: mine }, quiet).result).rejects.toMatchObject({ file: "Photos/gone.jpg" });
+    // A folder in place of the file: reading that fails on every system. (On a Mac, Bun reads a file that's gone as an empty one.)
+    const place = mkdtempSync(join(tmpdir(), "filekey-test-"));
+    try {
+      const gone = { path: "Photos/gone.jpg", file: Bun.file(place) as unknown as File, fromFolder: true };
+      expect(gone.file.size).toBeGreaterThan(0);
+      const inFolder = { ...big(), path: "Photos/big.bin", fromFolder: true };
+      await expect(encrypt(parcelOf([inFolder, gone]), { self: mine }, quiet).result).rejects.toMatchObject({ file: "Photos/gone.jpg" });
+    } finally {
+      rmdirSync(place);
+    }
   }, 30_000);
 });
 
