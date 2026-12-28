@@ -88,7 +88,7 @@ const outside: Outside = {
   },
   createPasskey: enrollPasskey,
   unlock, recoveryCode, kindOf, encrypt, decrypt, canSend, sendFile, tooBigFor,
-  saveFile: (...job) => saveFile(...job, (name) => tell(`“${name}” may have been saved anyway.`, null, true)),
+  saveFile: (...job) => saveFile(...job, (name) => tell(`“${name}” may have been saved anyway.`, null, true, true)),
   linkOf: ({ staticPkRaw, namespace }) => `${location.origin}/web/#to=${encodeShareKey(staticPkRaw, namespace)}`,
   canSendLink: canShare,
   oldSite: RP_ID.includes(".") ? `v1.${RP_ID}` : "v1.filekey.app",
@@ -267,16 +267,16 @@ function showNotice(): void {
 
 /**
  * Says it under the box, with a button if there's something to do: at once, or as soon as the box has nothing else to do.
- * What it returns takes it back.
+ * What it returns takes it back. `each`: the same words again are about another file, so each is closed on its own.
  */
-function tell(text: string, action: HTMLElement | null, urgent = false): () => void {
+function tell(text: string, action: HTMLElement | null, urgent = false, each = false): () => void {
   const later = el("button", { class: "notice-x", type: "button", "aria-label": "Close" }, icon("close"));
   const one: Notice = { text, parts: [el("span", "", text), action, later].filter((part) => part !== null), urgent };
   const drop = (which: (other: Notice) => boolean) => () => {
     news = news.filter((other) => !which(other));
     showNotice();
   };
-  for (const button of [action, later]) button?.addEventListener("click", drop((other) => other.text === text)); // it may have been said twice
+  for (const button of [action, later]) button?.addEventListener("click", drop((other) => other === one || (!each && other.text === text))); // it may have been said twice
   news.unshift(one);
   showNotice();
   return drop((other) => other === one);

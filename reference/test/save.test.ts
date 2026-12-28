@@ -287,27 +287,27 @@ describe("saveFile", () => {
 
   test("if one that was cancelled isn't gone soon, the page gets to know what it's called, until it is", async () => {
     const cases = ([
-      // When it was cancelled, what's wrong with the disk, and whether that's said after two seconds, and in the end.
-      ["finishing", { close: "soon" }, false, false],
-      ["finishing", { close: "soon", remove: "NotFoundError" }, false, false],
-      ["finishing", { close: "soon", remove: "NoModificationAllowedError" }, true, true],
-      ["finishing", { close: "soon", remove: "missing" }, true, true],
-      ["finishing", { close: "soon", remove: "never" }, true, true],
-      ["finishing", { close: "late" }, true, false],
-      ["writing", { write: "soon", remove: "NoModificationAllowedError" }, false, false], // that's just an empty one
-      ["writing", { write: "soon", remove: "missing" }, false, false],
-    ] as const).map(([when, fails, soon, end]) => {
+      // When it was cancelled, what's wrong with the disk, and whether that's said at once, after two seconds, and in the end.
+      ["finishing", { close: "soon" }, false, false, false],
+      ["finishing", { close: "soon", remove: "NotFoundError" }, false, false, false],
+      ["finishing", { close: "soon", remove: "NoModificationAllowedError" }, true, true, true],
+      ["finishing", { close: "soon", remove: "missing" }, true, true, true],
+      ["finishing", { close: "soon", remove: "never" }, false, true, true],
+      ["finishing", { close: "late" }, false, true, false],
+      ["writing", { write: "soon", remove: "NoModificationAllowedError" }, false, false, false], // that's just an empty one
+      ["writing", { write: "soon", remove: "missing" }, false, false, false],
+    ] as const).map(([when, fails, now, soon, end]) => {
       const disk = place(fails), said: string[] = [], quit = new AbortController();
       const saved = saveFile(new Blob(["abc"]), "a.bin", () => {}, quit.signal, says(said));
       setTimeout(() => quit.abort(), 15);
-      return { when, disk, said, saved, soon, end };
+      return { when, disk, said, saved, now, soon, end };
     });
-    const check = (now: "soon" | "end") => {
-      for (const one of cases) expect([one.when, one.said]).toEqual([one.when, one[now] ? ["chosen.bin"] : []]);
+    const check = (time: "now" | "soon" | "end") => {
+      for (const one of cases) expect([one.when, one.said]).toEqual([one.when, one[time] ? ["chosen.bin"] : []]);
     };
     for (const { saved } of cases) expect((await saved).how).toBe("cancelled");
     await moment(100);
-    for (const { said } of cases) expect(said).toEqual([]);
+    check("now");
     await moment(2100);
     check("soon");
     await moment(900);

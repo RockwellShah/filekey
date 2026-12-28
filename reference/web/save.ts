@@ -74,7 +74,7 @@ export const tidying = () => leaving.size > 0;
 /**
  * Saves it. Where the browser has a window for that (Chrome and Edge), the person chooses the place, and it's known when the
  * file is written; `onProgress` is called while that lasts, and `signal` gives it up. If they do that so late that the file is
- * there all the same, it's deleted again. `left` is called if that takes long or doesn't work, and what it returns once the
+ * there all the same, it's deleted again. `left` is called if that doesn't work, or takes long, and what it returns once the
  * file is gone after all. Everywhere else the browser downloads it, the way it does with any file.
  */
 export async function saveFile(blob: Blob, name: string, onProgress: Progress, signal: AbortSignal, left: (name: string) => () => void): Promise<Saved> {
@@ -124,9 +124,10 @@ async function write(blob: Blob, place: FileHandle, onProgress: Progress, signal
     const over = gone.catch(() => {}).then(() => void leaving.delete(place));
     leaving.set(place, over);
     if (closing && signal.aborted) {
-      let takeBack = () => {};
-      const soon = setTimeout(() => (takeBack = left(place.name)), SOON);
-      gone.then(() => (clearTimeout(soon), takeBack()), (e) => console.error("FileKey: what was cancelled couldn't be deleted.", e));
+      let takeBack: (() => void) | undefined;
+      const say = () => void (takeBack ??= left(place.name));
+      const soon = setTimeout(say, SOON);
+      gone.then(() => (clearTimeout(soon), takeBack?.()), (e) => (say(), console.error("FileKey: what was cancelled couldn't be deleted.", e)));
     }
     // The download that comes instead may be for the same folder, where the name is free after this. It isn't held up for long, though.
     if (!signal.aborted) await Promise.race([over, new Promise((done) => setTimeout(done, SOON))]);
