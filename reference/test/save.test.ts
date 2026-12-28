@@ -43,12 +43,13 @@ describe("saveFile", () => {
   const on = new AbortController().signal;
   /**
    * A window for saving that works, or fails as told. Like Chrome, it makes an empty file, or empties the one that's there.
-   * "never" is a disk that doesn't answer any more, such as one on the network that's gone.
+   * "never" is a disk that doesn't answer any more, such as one on the network that's gone. "late" is one that's just very slow.
    */
   function place(fails: { pick?: string; open?: string; write?: string; close?: string; tidy?: string } = {}) {
     const disk = { pieces: [] as number[], closed: false, aborted: false, there: false };
     const fail = (name?: string): void | Promise<never> => {
       if (name === "never") return new Promise<never>(() => {});
+      if (name === "late") return new Promise((done) => setTimeout(done, 2200)) as Promise<never>;
       if (name) throw Object.assign(new Error(name), { name });
     };
     const size = () => (disk.closed ? disk.pieces.reduce((sum, n) => sum + n, 0) : 0);
@@ -126,17 +127,21 @@ describe("saveFile", () => {
     for (const fails of [{ open: "never" }, { write: "never" }, { close: "never" }]) {
       const disk = place(fails);
       const quit = new AbortController();
+      const seen: number[] = [];
       setTimeout(() => quit.abort(), 20);
-      expect(await saveFile(new Blob(["abc"]), "a.bin", () => {}, quit.signal)).toEqual({ how: "cancelled", name: "a.bin" });
+      expect(await saveFile(new Blob(["abc"]), "a.bin", (done) => seen.push(done), quit.signal)).toEqual({ how: "cancelled", name: "a.bin" });
+      expect(seen[0]).toBe(0); // that's when the page shows a Cancel
       expect(disk).toMatchObject({ closed: false, there: false });
     }
     expect(clicked).toHaveLength(0);
   });
 
-  test("a disk that doesn't answer while things are tidied up doesn't hold up the download", async () => {
-    place({ write: "NotFoundError", tidy: "never" });
+  test("a slow disk doesn't hold up the download, and when it answers, what's there by then stays", async () => {
+    const disk = place({ write: "NotFoundError", tidy: "late" });
     expect(await saveFile(new Blob(["abc"]), "a.bin", () => {}, on)).toEqual({ how: "instead", name: "a.bin" });
     expect(clicked.map((a) => a.download)).toEqual(["a.bin"]);
+    await new Promise((done) => setTimeout(done, 400));
+    expect(disk.there).toBe(true); // it may be what the person has saved there since
   }, 10_000);
 
   test("a download gets a minute, and more if it's big", () => {

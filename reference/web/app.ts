@@ -7,7 +7,7 @@
 //   view.ts   draws it
 //   keys.ts, crypt.ts, save.ts   passkeys, encryption (in crypt-worker.ts for big files), and getting files out
 import { decodeShareKey, encodeShareKey, NamespaceSet, type DecodedShareKey } from "../src/index.js";
-import { collectFromDrop, collectFromInput } from "./bundle.js";
+import { collectFromDrop, collectFromInput, type BundleItem } from "./bundle.js";
 import { decrypt, encrypt, kindOf } from "./crypt.js";
 import { Flow, type Action, type Outside, type Step } from "./flow.js";
 import { recoveryCode, unlock } from "./keys.js";
@@ -45,6 +45,8 @@ const created = (): number[] => {
 
 // ---- the link that opened this page, if it's one to send files with: /web/#to=<share key> ----
 
+/** With another link in this place, what's dropped here would still be for the person whose link opened the page. */
+const address = location.href;
 const to = new URLSearchParams(location.hash.slice(1)).get("to");
 const guest = to !== null;
 let link: DecodedShareKey | null = null;
@@ -146,9 +148,15 @@ async function sendLink(url: string): Promise<void> {
 
 // ---- files ----
 
+/** Another link has been opened in this tab, and the page is about to load again for it. Until then it takes nothing more in. */
+function take(collect: () => BundleItem[] | Promise<BundleItem[]>): void {
+  if (location.href !== address) return location.reload();
+  void flow.add(Promise.resolve(collect()));
+}
+
 for (const input of [files, folder]) {
   input.addEventListener("change", () => {
-    if (input.files?.length) void flow.add(Promise.resolve(collectFromInput(input.files)));
+    if (input.files?.length) take(() => collectFromInput(input.files!));
     input.value = ""; // so that the same file can be chosen again
   });
 }
@@ -175,7 +183,7 @@ window.addEventListener("drop", (e) => {
   e.preventDefault();
   hold(0);
   openMenu(false);
-  if (e.dataTransfer?.types.includes("Files")) void flow.add(collectFromDrop(e.dataTransfer));
+  if (e.dataTransfer?.types.includes("Files")) take(() => collectFromDrop(e.dataTransfer!));
 });
 
 // ---- the menu and the header ----
@@ -219,9 +227,10 @@ document.querySelector(".skip")!.addEventListener("click", (e) => {
 $("version").textContent = versions.current;
 // Somebody's link was opened in this tab. It's a page of its own, so this one is loaded again, but not while it has something
 // that would be gone then. Its own address comes back instead, or it would look like that person's page and encrypt for another.
-window.addEventListener("hashchange", ({ oldURL }) => {
+window.addEventListener("hashchange", () => {
+  if (location.href === address) return; // there were two, one right after the other, and this is about the first
   if (!flow.unsaved) return location.reload();
-  history.replaceState(null, "", oldURL);
+  history.replaceState(null, "", address);
   tell("Finish with this file first, then open the link again.", null, true);
 });
 

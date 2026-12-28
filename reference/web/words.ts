@@ -283,7 +283,8 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
       const skip = goesOn(place) ? [SKIP] : [];
       const onward = goesOn(place) ? [NEXT] : [FILES];
       const say = (title: string, text: string[], buttons: Button[], more: Partial<Screen> = {}): Screen => ({
-        icon: "problem", x: step.over ? "Close" : "Cancel", title, text, part: placeOf(place), buttons, low: skip, ...more,
+        icon: "problem", x: step.over ? "Close" : "Cancel", title, text: step.keepOpen ? [...text, KEEP_OPEN] : text,
+        part: placeOf(place), buttons, low: skip, ...more,
       });
       /** The same about a file. With several of them, it says which one. */
       const file = step.file ?? (several(place) && "name" in why ? why.name : "");

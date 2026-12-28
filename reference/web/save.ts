@@ -47,8 +47,12 @@ const unless = <T>(signal: AbortSignal, work: Promise<T>) => new Promise<T>((res
   signal.addEventListener("abort", () => reject(signal.reason), { once: true });
   work.then(resolve, reject);
 });
-/** Tidying up doesn't hold anything up either, and it's no trouble if it fails. */
-const briefly = (work: Promise<unknown>) => Promise.race([work.catch(() => {}), new Promise((done) => setTimeout(done, 2000))]);
+/** Tidying up doesn't hold anything up either, and it's no trouble if it fails. `late` says that nobody is waiting for it any more. */
+const briefly = (work: (late: () => boolean) => Promise<unknown>) => {
+  let late = false;
+  const over = new Promise<void>((done) => setTimeout(() => { late = true; done(); }, 2000));
+  return Promise.race([work(() => late).catch(() => {}), over]);
+};
 
 /**
  * Saves it. Where the browser has a window for that (Chrome and Edge), the person chooses the place, and it's known when the
@@ -70,7 +74,7 @@ export async function saveFile(blob: Blob, name: string, onProgress: Progress, s
     await write(blob, place, onProgress, signal);
     return { how: "saved", name: place.name };
   } catch (e) {
-    await briefly(clear(place));
+    await briefly((late) => clear(place, late));
     if (signal.aborted) return { how: "cancelled", name };
     console.error("FileKey: it couldn't be saved there, so it's downloaded instead.", e);
     return download(blob, name, "instead");
@@ -78,9 +82,9 @@ export async function saveFile(blob: Blob, name: string, onProgress: Progress, s
 }
 
 async function write(blob: Blob, place: FileHandle, onProgress: Progress, signal: AbortSignal): Promise<void> {
+  onProgress(0, blob.size); // before anything that can take long, so that it can be cancelled
   const file = await unless(signal, place.createWritable());
   try {
-    onProgress(0, blob.size);
     for (let at = 0; at < blob.size; at += PIECE) {
       signal.throwIfAborted();
       await unless(signal, file.write(blob.slice(at, at + PIECE)));
@@ -88,7 +92,7 @@ async function write(blob: Blob, place: FileHandle, onProgress: Progress, signal
     }
     signal.throwIfAborted();
   } catch (e) {
-    await briefly(file.abort()); // what was written so far goes away
+    await briefly(() => file.abort()); // what was written so far goes away
     throw e;
   }
   await unless(signal, file.close());
@@ -96,10 +100,11 @@ async function write(blob: Blob, place: FileHandle, onProgress: Progress, signal
 
 /**
  * The browser makes an empty file as soon as the place is chosen, before the page gets to know it, and empties one that's to
- * be replaced. If nothing gets written after all, it mustn't stay there and look like the real one.
+ * be replaced. If nothing gets written after all, it mustn't stay there and look like the real one. If the disk only answers
+ * when it's `late`, though, the person may have saved it there again, and that one stays.
  */
-async function clear(place: FileHandle): Promise<void> {
-  if (!(await place.getFile()).size) await place.remove?.();
+async function clear(place: FileHandle, late: () => boolean): Promise<void> {
+  if (!(await place.getFile()).size && !late()) await place.remove?.();
 }
 
 /**

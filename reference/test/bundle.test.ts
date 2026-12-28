@@ -98,6 +98,17 @@ describe("what was dropped", () => {
     ]);
   });
 
+  test("nor is a file that has the name of a folder, or of another file", async () => {
+    const onDisk = (e: Entry): Item => ({ kind: "file", webkitGetAsEntry: () => e, getAsFile: none });
+    const pasted: Item = { kind: "file", webkitGetAsEntry: none, getAsFile: () => new File([], "a.txt") };
+    const all = [entry("Photos", [entry("a.jpg")]), entry("Photos", [entry("a.jpg")]), entry("Photos (2)"), entry("a.txt"), entry("Photos")].map(onDisk);
+    const expected = ["Photos/a.jpg", "Photos (2)/a.jpg", "Photos (2) (2)", "a.txt", "Photos (3)", "a (2).txt"];
+    const found = await collectFromDrop(drop([...all, pasted]));
+    expect(found.map((i) => i.path)).toEqual(expected);
+    // Those are their names in the archive, too, and no tool that unpacks it finds a file where a folder has to be.
+    expect(entriesOf(new Uint8Array(await (await zipBundleToBlob(found)).arrayBuffer()))).toEqual([...expected].sort());
+  });
+
   test("text and links aren't files", async () => {
     expect(await paths([{ kind: "string", webkitGetAsEntry: none, getAsFile: none }])).toEqual([]);
   });

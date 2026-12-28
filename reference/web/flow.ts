@@ -45,7 +45,7 @@ export type Step =
   /** How it works, and the list of what it works on. */
   | { at: "how" } | { at: "works" }
   /** `over`: closing it brings back what's under it. `file`: which one it is, where it isn't the one in line. */
-  | { at: "trouble"; what: Trouble; why: Why; over?: boolean; place?: Place; file?: string; passkey?: string; site?: string };
+  | { at: "trouble"; what: Trouble; why: Why; over?: boolean; place?: Place; keepOpen?: boolean; file?: string; passkey?: string; site?: string };
 type How = Exclude<Saved["how"], "cancelled">;
 
 /** What a button does. The page takes care of the first ones itself. */
@@ -105,6 +105,8 @@ const AT_ONCE = 700;
 /** A passkey that hasn't been used for this long is asked for again: by now it may be somebody else at the computer. */
 const A_WHILE = 15 * 60_000;
 
+const publicSide = ({ staticPkRaw, namespace }: Identity): PublicSide => ({ staticPkRaw, namespace });
+
 /** In these, the files are waiting for a passkey. */
 const waiting = (step: Step) =>
   ["which", "ask", "shutout"].includes(step.at) ||
@@ -124,7 +126,10 @@ export class Flow {
   /** The keys of the passkey that's in use. They're only here, in memory. */
   private identity: Identity | null = null;
   private usedAt = 0;
-  /** Which passkey that is, or was. This is still known when its keys have been forgotten. */
+  /**
+   * The passkey that the recovery code has to come from: the last one that a file here came out right with. As long as there's
+   * none, it's the one the link was made with. It's still known when its keys have been forgotten.
+   */
   private mine: PublicSide | null = null;
   /**
    * A file didn't open with the passkey in use. It may have been the wrong one, and so may the next one that's tried on the
@@ -199,7 +204,10 @@ export class Flow {
       return;
     }
     const before = this.step;
-    const run = this.begin(() => this.show(before)); // stopping it leaves everything as it was
+    const run = this.begin(() => { // stopping it leaves everything as it was
+      this.show(before);
+      if (before.at === "code" && this.expired) this.close(); // by now, it may be somebody else who'd see it
+    });
     this.show({ at: "work", doing: "reading", name: "", done: 0, total: 0 });
     let jobs: Job[] | null = null;
     try {
@@ -284,6 +292,7 @@ export class Flow {
   reset(): void {
     this.forget();
     this.mine = null;
+    this.doubtful = false;
     this.restart();
   }
 
@@ -399,6 +408,7 @@ export class Flow {
     if (run !== this.run) return;
     this.stop = null;
     this.usedAt = this.o.now();
+    if (result.made !== "forThem") this.mine = publicSide(this.identity!);
     this.result = result;
     const { name, made, blob } = result;
     this.show({ at: "ready", made, name, place, send: made === "forThem" && this.o.canSend(blob, name) });
@@ -436,7 +446,7 @@ export class Flow {
     if (goesOn && how !== "instead") return this.next();
     const { downloading: keepOpen, place } = this;
     const saved: Step = { at: "saved", made: result.made, name, how, many: !!result.bundle, keepOpen, place };
-    if (goesOn || step.at !== "ready" || result.made === "forThem" || !this.offersCode()) return this.show(saved);
+    if (goesOn || step.at !== "ready" || how === "instead" || result.made === "forThem" || !this.offersCode()) return this.show(saved);
     this.before.push(saved);
     this.goal = "code";
     this.show({ at: "offer", after: { how, keepOpen } });
@@ -463,9 +473,14 @@ export class Flow {
     return this.o.notes.has("used") || this.o.notes.created().length > 0;
   }
 
+  /** The passkey hasn't been used for a while. */
+  private get expired(): boolean {
+    return this.o.now() - this.usedAt > A_WHILE;
+  }
+
   /** The keys for this, or null if the passkey has to be asked for. */
   private keysTo(what: Why["to"]): Identity | null {
-    if (this.o.now() - this.usedAt > A_WHILE) this.forget();
+    if (this.expired) this.forget();
     return this.doubtful && what !== "decrypt" ? null : this.identity;
   }
 
@@ -473,7 +488,6 @@ export class Flow {
   private take(identity: Identity, to: Why["to"]): void {
     if (identity !== this.identity) this.forget();
     this.identity = identity;
-    this.mine = { staticPkRaw: identity.staticPkRaw, namespace: identity.namespace };
     this.usedAt = this.o.now();
     if (to === "encrypt") this.doubtful = false;
   }
@@ -522,6 +536,7 @@ export class Flow {
    */
   private async usePasskey(clicked: boolean, created = false): Promise<void> {
     const { goal, why, placeOfFile: place } = this;
+    if (this.expired) this.forget();
     const quit = new AbortController();
     const run = this.begin(() => quit.abort());
     const askToPress = () => {
@@ -542,7 +557,7 @@ export class Flow {
       if (run !== this.run) return;
       asked = this.o.now();
       if (goal === "code") {
-        const got = await this.o.recoveryCode(quit.signal, this.doubtful ? null : this.mine);
+        const got = await this.o.recoveryCode(quit.signal, this.mine);
         if (run !== this.run) return void got?.identity.masterPrk?.fill(0);
         if (got) {
           code = got.code;
@@ -588,6 +603,7 @@ export class Flow {
   }
 
   private showLink(): void {
+    this.mine ??= publicSide(this.identity!);
     this.show({ at: "link", link: this.o.linkOf(this.identity!), send: this.o.canSendLink() });
   }
 
@@ -609,7 +625,7 @@ export class Flow {
   private trouble(what: Trouble, more: { passkey?: string; file?: string } = {}): void {
     this.show({
       at: "trouble", what, why: this.why, over: this.before.length > 0,
-      place: this.placeOfFile,
+      place: this.placeOfFile, keepOpen: this.downloading,
       site: what === "oldFile" ? this.o.oldSite : undefined, ...more,
     });
   }

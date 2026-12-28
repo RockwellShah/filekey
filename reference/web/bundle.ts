@@ -30,13 +30,14 @@ export async function collectFromDrop(dt: DataTransfer): Promise<BundleItem[]> {
   const out: BundleItem[] = [], names = new Set<string>();
   for (const one of dropped) {
     if (!one) continue;
+    // Two of the same name can come from different places, and mustn't be mixed up in the archive.
+    const folder = !(one instanceof File) && one.isDirectory;
+    const name = dedupePath(folder ? `${one.name}/` : one.name, names);
+    names.add(bare(name));
     if (one instanceof File) {
-      out.push({ path: one.name, file: one, fromFolder: false });
+      out.push({ path: name, file: one, fromFolder: false });
       continue;
     }
-    // Two folders of the same name can come from different places, and mustn't be mixed up in the archive.
-    const name = one.isDirectory ? dedupePath(`${one.name}/`, names) : one.name;
-    names.add(name);
     const found: BundleItem[] = [];
     try {
       await walk(one, name, found, false);
@@ -85,12 +86,15 @@ export function bundleName(items: BundleItem[]): string {
   return "filekey-bundle";
 }
 
-// Dedupe a path against already-used names: "a.txt" -> "a (2).txt", and an empty folder "a/" -> "a (2)/".
+/** A file and a folder can't have the same name either, so for that, the "/" at the end of a folder doesn't count. */
+const bare = (p: string) => p.replace(/\/$/, "");
+
+// Dedupe a path against already-used names (without the "/"): "a.txt" -> "a (2).txt", and a folder "a/" -> "a (2)/".
 function dedupePath(p: string, seen: Set<string>): string {
-  if (!seen.has(p)) return p;
+  if (!seen.has(bare(p))) return p;
   const [, stem = p, ext = ""] = /^(.*[^/])(\.[^./]*|\/)$/s.exec(p) ?? [];
   let n = 2;
-  while (seen.has(`${stem} (${n})${ext}`)) n++;
+  while (seen.has(bare(`${stem} (${n})${ext}`))) n++;
   return `${stem} (${n})${ext}`;
 }
 
@@ -99,7 +103,7 @@ function archivePaths(items: BundleItem[]): string[] {
   const seen = new Set<string>();
   return items.map((it) => {
     const p = dedupePath(it.path, seen);
-    seen.add(p);
+    seen.add(bare(p));
     return p;
   });
 }
