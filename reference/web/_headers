@@ -58,8 +58,8 @@
   ! Cache-Control
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
-# Search engines get filekey.app only, not staging or Cloudflare's own addresses for the site.
-https://go.filekey.app/*
+# Search engines get filekey.app only, not go.filekey.app or another address in front of it, and not Cloudflare's own ones.
+https://:name.filekey.app/*
   X-Robots-Tag: noindex, nofollow
 https://:worker.:account.workers.dev/*
   X-Robots-Tag: noindex, nofollow

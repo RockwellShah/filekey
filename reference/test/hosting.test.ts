@@ -70,9 +70,10 @@ test("on Cloudflare, the pages with an ending in their address keep it", () => {
   for (const page of ["/recover", "/selftest"]) expect(redirects).toContainEqual([`${page}.html`, page, "200"]);
 });
 
-test("search engines are kept away from the addresses that Cloudflare gives the site", () => {
-  for (const host of ["filekey.rockwellshah.workers.dev", "filekey-staging.rockwellshah.workers.dev"])
+test("search engines are kept away from every address on Cloudflare but filekey.app", () => {
+  for (const host of ["go.filekey.app", "try.filekey.app", "filekey.rockwellshah.workers.dev", "filekey-staging.rockwellshah.workers.dev"])
     expect(onCloudflare(host, "/web/")).toHaveProperty("X-Robots-Tag", "noindex, nofollow");
+  expect(onCloudflare("filekey.app", "/web/")).not.toHaveProperty("X-Robots-Tag");
 });
 
 test("the videos come from the one other address that the pages may load them from", () => {
