@@ -1,0 +1,3 @@
+# Search engines may look at this copy, or they'd never see that every page says noindex.
+User-agent: *
+Allow: /

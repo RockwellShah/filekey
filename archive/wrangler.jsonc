@@ -1,0 +1,9 @@
+{
+  // FileKey's web app 1.13.2, kept at v113.filekey.app: the plain files in site/, with the rules in site/_headers and
+  // site/_redirects. No code of ours runs on the server. How the address leads here is in README.md.
+  "name": "filekey-v113",
+  "compatibility_date": "2026-12-17",
+  "assets": { "directory": "./site", "not_found_handling": "404-page" }, // site/404.html
+  "workers_dev": false,
+  "preview_urls": false
+}

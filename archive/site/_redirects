@@ -1,0 +1,5 @@
+# This copy has no homepage. Its short address leads to the app.
+/ /web/ 302
+
+# The recovery tool keeps its address. Without this line, Cloudflare sends visitors on to /recover.
+/recover.html /recover 200
