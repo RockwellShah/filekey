@@ -223,7 +223,7 @@ describe("encrypting for the first time", () => {
     page.passkeys.push(mine, another, mine, another);
     for (const maker of [mine, another]) {
       await menu(page, "link");
-      expect(page.screen.link).toBe(encodeShareKey(maker.staticPkRaw, NS));
+      expect(page.screen.link?.url).toBe(encodeShareKey(maker.staticPkRaw, NS));
       await page.press("Done");
       page.wait(16);
     }
@@ -684,7 +684,7 @@ describe("decrypting", () => {
     page.flow.act("link");
     await page.settle();
     expect(page.asked).toHaveLength(3);
-    expect(page.screen.link).toBe(encodeShareKey(mine.staticPkRaw, NS));
+    expect(page.screen.link?.url).toBe(encodeShareKey(mine.staticPkRaw, NS));
     await page.press("Done");
     await page.press("Save");
     expect(page.asked).toHaveLength(4);
@@ -1257,7 +1257,7 @@ describe("from the menu", () => {
     page.passkeys.push(mine);
     await page.drop(...loose(file("a.txt")));
     await menu(page, "link");
-    expect(page.screen).toMatchObject({ title: "Get files from someone", link: encodeShareKey(mine.staticPkRaw, NS) });
+    expect(page.screen).toMatchObject({ title: "Get files from someone", link: { url: encodeShareKey(mine.staticPkRaw, NS) } });
     await page.press("Done");
     expect(page.screen.title).toBe("Encrypted with your passkey");
     await page.press("Save");

@@ -125,7 +125,8 @@ export class View {
   /** Says on one of the blue or white buttons how it went, for a moment. */
   confirm(action: Action, label: string): void {
     const text = this.now.querySelector(`[data-does="${action}"] span`);
-    const own = this.shown?.screen.buttons.find((b) => b.does === action);
+    const { buttons = [], link } = this.shown?.screen ?? {};
+    const own = [...buttons, link?.button].find((b) => b?.does === action);
     if (!text || !own) return;
     text.textContent = label;
     clearTimeout(this.said);
@@ -163,11 +164,9 @@ export class View {
       this.move();
     } else if (part) say.append(el("p", "part", part));
     if (code) say.append(el("ol", "words24", ...code.split(" ").map((word) => el("li", "", word))));
-    if (link) {
-      const field = el("input", { class: "url", readonly: "readonly", value: link, "aria-label": "Your link" });
-      field.addEventListener("focus", () => field.select());
-      say.append(field);
-    }
+    const field = link && el("input", { class: "url", readonly: "readonly", value: link.url, "aria-label": "Your link" });
+    field?.addEventListener("focus", () => field.select());
+    if (field && !link.button) say.append(field);
     if (list) say.append(el("ul", "list", ...list.map((line) => el("li", "", line))));
     if (steps) say.append(el("ol", "steps", ...steps.map((line) => el("li", "", line))));
     if (note) {
@@ -176,6 +175,7 @@ export class View {
     }
 
     const act = el("div", "act",
+      ...(link?.button ? [el("p", "lead", link.lead), el("div", "field", field, button(link.button, "in"))] : []),
       buttons.length > 0 && el("div", "ways", ...buttons.map((b) => button(b, "btn"))),
       el("div", "lows",
         ...low.map((b) => button(b, "low")),
