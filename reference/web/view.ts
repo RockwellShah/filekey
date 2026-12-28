@@ -96,12 +96,13 @@ export class View {
 
   constructor(private readonly box: HTMLElement, press: (action: Action) => void) {
     const over = el("div", { class: "now drop", "aria-hidden": "true" }, el("div", "say", el("div", "art", logo()), el("div", "big", "Let go")));
-    box.replaceChildren(svg("dashes", undefined, ["rect", {}]), this.now, over);
+    const outline = svg("dashes", undefined, ["rect", {}]);
+    box.replaceChildren(outline, this.now, over);
     box.addEventListener("click", ({ target }) => {
       const clicked = target as Element;
       const pressed = clicked.closest<HTMLElement>("[data-does]");
       if (pressed) press(pressed.dataset.does as Action);
-      else if (this.shown?.screen.waits) press("files");
+      else if (this.shown?.screen.waits && outline.getClientRects().length) press("files"); // the phone's layout has no outline
     });
   }
 

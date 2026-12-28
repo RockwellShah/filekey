@@ -173,15 +173,29 @@ describe("what it says", () => {
     expect(say("forThem", "handed")).toEqual(["Now send it to them", "It’s in your downloads.", "Only they can open it."]);
   });
 
-  test("which file it is, only when there are several", () => {
+  test("when a file was saved or sent, the blue button says that it's done, or goes on to the next one", () => {
+    for (const { step, screen } of screens) {
+      if (step.at !== "saved" && step.at !== "sent") continue;
+      const more = step.at === "saved" && step.place.n < step.place.of;
+      expect(screen.buttons).toEqual([more ? { does: "skip", label: "Next File", main: true } : { does: "close", label: "Done", main: true }]);
+      expect(screen.title).not.toBe("Done");
+    }
+  });
+
+  test("how many files there are, only when there are several", () => {
     const part = (place?: { n: number; of: number }) => screenOf({ at: "ready", made: "decrypted", name: NAME, place, send: false }, here).part;
     expect(PLACES.map(part)).toEqual([undefined, undefined, "1 of 3", "3 of 3"]);
+  });
+
+  test("which file it's about, since it may just be the wrong one", () => {
     for (const what of ABOUT_A_FILE) {
-      const name = (place?: { n: number; of: number }) => screenOf({ at: "trouble", what, why: { to: "decrypt", name: NAME }, place }, here).name?.name;
-      expect(PLACES.map(name)).toEqual([undefined, undefined, NAME, NAME]);
+      const name = (place?: { n: number; of: number }) => screenOf({ at: "trouble", what, why: { to: "decrypt", name: NAME }, place }, here).name;
+      expect(PLACES.map(name)).toEqual(PLACES.map(() => ({ name: NAME })));
     }
-    // One that's in a folder is always named.
+    // With a folder, it's the one in there.
     expect(screenOf({ at: "trouble", what: "unreadable", why: { to: "encrypt", name: "Photos" }, file: "Photos/a.jpg" }, here).name).toEqual({ name: "Photos/a.jpg" });
+    // Something that was dropped couldn't be read at all, so there's no name.
+    expect(screenOf({ at: "trouble", what: "unreadable", why: { to: "encrypt", name: "" } }, here).name).toBeUndefined();
   });
 
   test("how far it is", () => {

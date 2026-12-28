@@ -48,7 +48,8 @@ export interface Screen {
 
 const FILES: Button = { does: "files", label: "Choose Files", main: true };
 const FOLDER: Button = { does: "folder", label: "Choose Folder" };
-const MORE: Button = { does: "files", label: "Choose More Files" };
+/** Back to where it started. */
+const DONE: Button = { does: "close", label: "Done", main: true };
 const WORKS: Button = { does: "works", label: "See What Works", main: true };
 const SKIP: Button = { does: "skip", label: "Skip This File" };
 const NEXT: Button = { does: "skip", label: "Next File", main: true };
@@ -189,23 +190,23 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
       const next = goesOn(step.place), x = next ? "Start Over" : undefined;
       if (made === "forThem") {
         const place = how === "saved" ? "Any way you like." : "It’s in your downloads.";
-        return { icon: "plane", x, title: "Now send it to them", text: [...missed, place, "Only they can open it.", ...more], buttons: [next ? NEXT : MORE], low: [again] };
+        return { icon: "plane", x, title: "Now send it to them", text: [...missed, place, "Only they can open it.", ...more], buttons: [next ? NEXT : DONE], low: [again] };
       }
       return {
         icon: "check", x,
         title: how === "saved" ? "Saved" : "Saved to your downloads",
         text: [...missed, ...(made === "encrypted" && step.original ? [`Your original${step.many ? "s are" : " is"} still there, not encrypted.`] : []), ...more],
         name: made === "decrypted" ? { name: step.name } : undefined,
-        buttons: next ? [NEXT] : choose, low: [again],
+        buttons: [next ? NEXT : DONE], low: [again],
       };
     }
 
     case "sent":
       return {
         icon: "check",
-        title: "Done",
+        title: "All set",
         text: ["Only they can open it.", ...(step.keepOpen ? [KEEP_OPEN] : [])],
-        buttons: [MORE], low: [{ does: "send", label: "Send Again…" }],
+        buttons: [DONE], low: [{ does: "send", label: "Send Again…" }],
       };
 
     case "offer": {
@@ -289,8 +290,8 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         icon: "problem", x: step.over ? "Close" : "Cancel", title, text: step.keepOpen ? [...text, KEEP_OPEN] : text,
         part: placeOf(place), buttons, low: skip, ...more,
       });
-      /** The same about a file. With several of them, it says which one. */
-      const file = step.file ?? (several(place) && "name" in why ? why.name : "");
+      /** The same about a file, and it says which one. It may just be the wrong one. */
+      const file = step.file ?? ("name" in why ? why.name : "");
       const about = (title: string, text: string[], buttons: Button[], low: Button[] = []) => say(title, text, buttons, { low, name: file ? { name: file } : undefined });
       switch (step.what) {
         case "wrongPasskey":
