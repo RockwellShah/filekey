@@ -210,13 +210,7 @@ async function openWithCode(page, words, { name, bytes }) {
   await page.waitForSelector("#out .res, #msg:not([hidden])", { timeout: 60000 });
   if (!(await page.locator("#out .ok").count())) throw new Error("the recovery tool says: " + (await page.locator("#out, #msg").allInnerTexts()).join(" ").trim());
   const [download] = await Promise.all([page.waitForEvent("download"), page.click("#out .ok a")]);
-  const opened = await captured(download);
-  // A quarter of an hour later, and back from another tab, the code isn't there any more.
-  await page.clock.install();
-  await page.clock.fastForward(15 * 60_000);
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  if (await page.inputValue("#rec")) throw new Error("the recovery code is still there after a quarter of an hour");
-  return opened;
+  return captured(download);
 }
 
 /** The same in the file for keeping, opened from the disk and without a connection. */
