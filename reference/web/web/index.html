@@ -275,6 +275,9 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 	.field+.ways{margin-top:4px;}
 }
 @media (max-width:640px) and (max-height:539px) and (hover:none){.at-link .art{display:none;}}
+/* A file's name, a line about it and two buttons are a lot for a short phone. */
+@media (max-width:640px) and (max-height:575px) and (hover:none){.at-which .art,.at-ready .art{margin-bottom:6px;}}
+@media (max-width:640px) and (max-height:549px) and (hover:none){.at-which .art,.at-ready:has(.btn+.btn) .art{display:none;}}
 @media (prefers-reduced-motion:reduce){*:not(.slow){animation:none!important;transition:none!important;}}
 </style>
 </head>

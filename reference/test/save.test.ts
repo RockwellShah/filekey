@@ -1,5 +1,8 @@
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
-import { downloadTime, safeName, saveFile, tidying } from "../web/save.js";
+import { canSend, downloadTime, safeName, saveFile, sendFile, tidying } from "../web/save.js";
+
+const quiet = spyOn(console, "error").mockImplementation(() => {});
+afterAll(() => quiet.mockRestore());
 
 describe("safeName", () => {
   test("has nothing in it that a name on disk can't have", () => {
@@ -26,17 +29,64 @@ describe("safeName", () => {
   });
 });
 
+describe("sharing", () => {
+  const real = Object.getOwnPropertyDescriptor(globalThis, "navigator")!;
+  afterEach(() => void Object.defineProperty(globalThis, "navigator", real));
+
+  /** It says that it can share any file, as all of them do. */
+  function browser(vendor: "Apple Computer, Inc." | "Google Inc." | "", more: { canShare?: unknown; share?: () => Promise<void> } = {}) {
+    const shared: File[] = [];
+    const share = async ({ files }: { files: File[] }) => { shared.push(...files); await more.share?.(); };
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { vendor, canShare: () => true, ...more, share } });
+    return shared;
+  }
+  const of = (mb: number) => ({ size: mb * 1024 * 1024 }) as Blob;
+  const NAMES = ["a.pdf.filekey", "a.pdf", "Holiday.JPG", "a.docx", "jpg", "a.jpg.exe"];
+  const allowed = () => NAMES.filter((name) => canSend(new Blob(["x"]), name));
+
+  test("Safari shares any file, unless it's so big that a phone's memory may not do", () => {
+    browser("Apple Computer, Inc.");
+    expect(allowed()).toEqual(NAMES);
+    expect([250, 251].map((mb) => canSend(of(mb), "a.filekey"))).toEqual([true, false]);
+  });
+
+  test("Chrome says so too, but it only shares what's on its list, and not over 50 MB", () => {
+    browser("Google Inc.");
+    expect(allowed()).toEqual(["a.pdf", "Holiday.JPG"]);
+    expect([50, 51].map((mb) => canSend(of(mb), "a.pdf"))).toEqual([true, false]);
+  });
+
+  test("not where the browser can't, says no, or doesn't get along with the question", () => {
+    for (const canShare of [undefined, () => false, () => { throw new TypeError(); }]) {
+      browser("", { canShare });
+      expect(allowed()).toEqual([]);
+    }
+  });
+
+  test("the file goes out with its name, and as what the browser takes it for", async () => {
+    for (const [vendor, type] of [["Apple Computer, Inc.", "application/octet-stream"], ["Google Inc.", "image/jpeg"]] as const) {
+      const shared = browser(vendor);
+      expect(await sendFile(new Blob(["picture"], { type: "text/html" }), "Holiday.JPG")).toBe("sent");
+      expect(shared.map(({ name, type }) => ({ name, type }))).toEqual([{ name: "Holiday.JPG", type }]);
+      expect(await shared[0]!.text()).toBe("picture");
+    }
+  });
+
+  test("closing the sheet isn't a failure", async () => {
+    for (const [name, how] of [["AbortError", "cancelled"], ["NotAllowedError", "failed"]] as const) {
+      browser("Apple Computer, Inc.", { share: async () => { throw Object.assign(new Error(name), { name }); } });
+      expect(await sendFile(new Blob(["x"]), "a.filekey")).toBe(how);
+    }
+  });
+});
+
 describe("saveFile", () => {
   const page = globalThis as unknown as Record<string, unknown>;
   const before = { window: page.window, document: page.document };
-  const quiet = spyOn(console, "error").mockImplementation(() => {});
   let clicked: { download: string }[] = [], left: string[] = [];
   page.document = { createElement: () => ({ href: "", download: "", click() { clicked.push(this as never); } }) };
   afterEach(() => { [clicked, left] = [[], []]; });
-  afterAll(() => {
-    Object.assign(page, before);
-    quiet.mockRestore();
-  });
+  afterAll(() => void Object.assign(page, before));
 
   const MB = 1024 * 1024;
   const blob = new Blob([new Uint8Array(70 * MB)]);

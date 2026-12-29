@@ -164,15 +164,37 @@ function download(blob: Blob, name: string, how: "handed" | "instead"): Saved {
   return { how, name };
 }
 
-const asFile = (blob: Blob, name: string) => new File([blob], name, { type: "application/octet-stream" });
-
-/** A phone or a tablet. Computers may say that they can share files, and then fail (Chrome does). */
+/** A phone or a tablet. */
 export const onTouch = () => matchMedia("(pointer: coarse)").matches;
 
-/** Can it go straight to another app, through the phone's share sheet? */
+/**
+ * What Chrome lets a page share, and with it every browser that's made from it. They say that anything else can be shared, too,
+ * and then refuse it. So there's no way to share a .filekey there. This is most of the list:
+ * https://chromium.googlesource.com/chromium/src/+/main/third_party/blink/renderer/modules/webshare/FILE_TYPES.md
+ */
+const CHROME_SHARES = Object.entries({
+  "application/pdf": "pdf",
+  "audio/flac": "flac", "audio/mpeg": "mp3", "audio/ogg": "oga ogg opus", "audio/wav": "wav", "audio/x-m4a": "m4a",
+  "image/avif": "avif", "image/bmp": "bmp", "image/gif": "gif", "image/jpeg": "jpeg jpg", "image/png": "png", "image/svg+xml": "svg", "image/tiff": "tif tiff", "image/webp": "webp",
+  "text/csv": "csv", "text/html": "htm html", "text/plain": "text txt",
+  "video/mp4": "m4v mp4", "video/mpeg": "mpeg mpg", "video/webm": "webm",
+}).map(([type, endings]) => ({ type, endings: endings.split(" ") }));
+
+/** The file as the device's share sheet takes it. null: this browser can't share it. */
+function toShare(blob: Blob, name: string): File | null {
+  const chrome = navigator.vendor === "Google Inc."; // they all have that
+  const ending = /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase() ?? "";
+  const type = chrome ? CHROME_SHARES.find(({ endings }) => endings.includes(ending))?.type : "application/octet-stream";
+  // Chrome's own limit. Safari has none, but it takes the whole file into memory, and a phone hasn't got much of that.
+  if (!type || blob.size > (chrome ? 50 : 250) * MB) return null;
+  const file = new File([blob], name, { type });
+  return navigator.canShare({ files: [file] }) ? file : null;
+}
+
+/** Can it go straight to another app, or to a device nearby, through the device's own share sheet? */
 export function canSend(blob: Blob, name: string): boolean {
   try {
-    return onTouch() && typeof navigator.canShare === "function" && navigator.canShare({ files: [asFile(blob, name)] });
+    return typeof navigator.canShare === "function" && !!toShare(blob, name);
   } catch {
     return false;
   }
@@ -180,7 +202,7 @@ export function canSend(blob: Blob, name: string): boolean {
 
 export async function sendFile(blob: Blob, name: string): Promise<"sent" | "cancelled" | "failed"> {
   try {
-    await navigator.share({ files: [asFile(blob, name)] });
+    await navigator.share({ files: [toShare(blob, name)!] });
     return "sent";
   } catch (e) {
     if ((e as Error).name === "AbortError") return "cancelled";

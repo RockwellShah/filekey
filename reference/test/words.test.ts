@@ -13,16 +13,17 @@ const TROUBLES: Trouble[] = [
 const ABOUT_A_FILE = TROUBLES.slice(0, 7);
 const HOWS = ["saved", "handed", "instead"] as const;
 const both = [true, false];
+const MADE: Made[] = ["encrypted", "forThem", "decrypted"];
 const savedAs = (made: Made) => (made === "decrypted" ? NAME : `${NAME}.filekey`);
 
 /** Every step there is, in every form. */
 const STEPS: Step[] = [
   { at: "start" }, { at: "start", keepOpen: true }, { at: "how" }, { at: "works" }, { at: "offer" },
   ...PLACES.flatMap((place) => both.flatMap((known) => [WHYS[0]!, WHYS[3]!].map((why): Step => ({ at: "which", why, known, place })))),
-  ...both.map((keepOpen): Step => ({ at: "sent", keepOpen })),
+  ...MADE.flatMap((made) => both.flatMap((many) => both.flatMap((original) => both.map((keepOpen): Step => ({ at: "sent", made, name: savedAs(made), many, original, keepOpen }))))),
   ...both.map((several): Step => ({ at: "code", code: "abandon ".repeat(23) + "art", several })),
   ...both.map((send): Step => ({ at: "link", link: "https://filekey.app/web/#to=abc", send })),
-  ...HOWS.flatMap((how) => both.map((keepOpen): Step => ({ at: "offer", after: { how, keepOpen } }))),
+  ...[...HOWS, "sent" as const].flatMap((how) => both.map((keepOpen): Step => ({ at: "offer", after: { how, keepOpen } }))),
   ...WHYS.flatMap((why) => [
     ...PLACES.flatMap((place) => [
       ...both.flatMap((make) => both.map((press): Step => ({ at: "ask", why, make, press, place }))),
@@ -31,14 +32,14 @@ const STEPS: Step[] = [
   ]),
   ...PLACES.flatMap((place) => [
     ...(["reading", "encrypting", "decrypting", "saving"] as const).map((doing): Step => ({ at: "work", doing, name: NAME, done: 0, total: 0, place })),
-    ...(["encrypted", "forThem", "decrypted"] as Made[]).map((made): Step => ({ at: "ready", made, name: NAME, place, send: made === "forThem" })),
+    ...MADE.flatMap((made) => both.map((send): Step => ({ at: "ready", made, name: NAME, place, send }))),
     { at: "sure", made: "encrypted", name: NAME, place } as Step,
     ...WHYS.flatMap((why) => TROUBLES.map((what): Step => ({
       at: "trouble", what, why, place, over: !("name" in why),
       site: what === "oldFile" ? "v1.filekey.app" : undefined,
     }))),
   ]),
-  ...(["encrypted", "forThem", "decrypted"] as Made[]).flatMap((made) => HOWS.flatMap((how) => PLACES.slice(1).flatMap((place) =>
+  ...MADE.flatMap((made) => HOWS.flatMap((how) => PLACES.slice(1).flatMap((place) =>
     both.flatMap((many) => both.flatMap((original) => both.map((keepOpen): Step => ({ at: "saved", made, name: savedAs(made), how, many, original, keepOpen, place: place! }))))))),
 ];
 const PLACES_TO_BE: Where[] = both.flatMap((guest) => both.flatMap((touch) => both.map((folders) => ({ guest, touch, folders }))));
@@ -148,10 +149,28 @@ describe("what it says", () => {
     }
   });
 
-  test("a phone's blue button sends it on, and the white one next to it saves it", () => {
-    const labels = (step: Step) => screenOf(step, here).buttons.map((b) => (b.main ? `[${b.label}]` : b.label));
-    expect(labels({ at: "ready", made: "forThem", name: NAME, send: true })).toEqual(["Save", "[Send…]"]);
-    expect(labels({ at: "ready", made: "forThem", name: NAME, send: false })).toEqual(["[Save]"]);
+  test("next to Save there's a way to share it, which is the blue one for somebody else's file", () => {
+    const labels = (made: Made, send: boolean) => screenOf({ at: "ready", made, name: NAME, send }, here).buttons.map((b) => (b.main ? `[${b.label}]` : b.label));
+    expect(MADE.map((made) => labels(made, true))).toEqual([["Share", "[Save]"], ["Save", "[Send…]"], ["Share", "[Save]"]]);
+    expect(MADE.map((made) => labels(made, false))).toEqual([["[Save]"], ["[Save]"], ["[Save]"]]);
+  });
+
+  test("before an encrypted file is shared, it says who can open it", () => {
+    const text = (made: Made, send: boolean) => screenOf({ at: "ready", made, name: NAME, send }, here).text;
+    expect(MADE.map((made) => text(made, true))).toEqual([["Only you can open it."], [], []]);
+    expect(MADE.map((made) => text(made, false))).toEqual([[], [], []]);
+  });
+
+  test("once it's shared", () => {
+    const say = (made: Made, many = false, original = true) => {
+      const { title, name, text, low } = screenOf({ at: "sent", made, name: savedAs(made), many, original, keepOpen: false }, here);
+      return [title, name?.name, ...text!, low![0]!.label];
+    };
+    expect(say("encrypted")).toEqual(["All set", undefined, "Your original is still there, not encrypted.", "Share Again"]);
+    expect(say("encrypted", true)).toEqual(["All set", undefined, "Your originals are still there, not encrypted.", "Share Again"]);
+    expect(say("encrypted", false, false)).toEqual(["All set", undefined, "Share Again"]);
+    expect(say("decrypted")).toEqual(["All set", NAME, "Share Again"]);
+    expect(say("forThem")).toEqual(["All set", undefined, "Only they can open it.", "Send Again…"]);
   });
 
   test("the page with the link is the same everywhere: a computer's blue button copies it, a phone's sends it on", () => {

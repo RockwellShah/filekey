@@ -35,14 +35,16 @@ export type Step =
   | { at: "ask"; why: Why; make: boolean; press: boolean; only?: NewPasskey; place?: Place }
   | { at: "shutout"; why: Why; only?: NewPasskey; place?: Place }
   | { at: "work"; doing: "reading" | "encrypting" | "decrypting" | "saving"; name: string; done: number; total: number; place?: Place }
+  /** `send`: it can also be shared, with another app or a device nearby. */
   | { at: "ready"; made: Made; name: string; place?: Place; send: boolean }
   /** They want to start over, and what's ready hasn't been saved. */
   | { at: "sure"; made: Made; name: string; place?: Place }
   /** `original`: what was encrypted is still there, too. */
   | { at: "saved"; made: Made; name: string; how: How; many: boolean; original: boolean; keepOpen: boolean; place: Place }
-  | { at: "sent"; keepOpen: boolean }
-  /** What the recovery code is for. `after`: it comes up by itself, once the first file has been saved like this. */
-  | { at: "offer"; after?: { how: How; keepOpen: boolean } }
+  /** It was shared. */
+  | { at: "sent"; made: Made; name: string; many: boolean; original: boolean; keepOpen: boolean }
+  /** What the recovery code is for. `after`: it comes up by itself, once the first file has been saved or shared like this. */
+  | { at: "offer"; after?: { how: How | "sent"; keepOpen: boolean } }
   /** `several`: there may be more than one passkey, and each has its own code. */
   | { at: "code"; code: string; several: boolean }
   | { at: "link"; link: string; send: boolean }
@@ -454,10 +456,10 @@ export class Flow {
     this.showResult();
   }
 
-  /** It's ready to be saved. */
+  /** It's ready to be saved or shared. */
   private showResult(): void {
     const { made, name, blob } = this.result!;
-    this.show({ at: "ready", made, name, place: this.place, send: made === "forThem" && this.o.canSend(blob, name) });
+    this.show({ at: "ready", made, name, place: this.place, send: this.o.canSend(blob, name) });
   }
 
   private async reason(e: Error, job: Job, size: number): Promise<Trouble> {
@@ -496,10 +498,16 @@ export class Flow {
     if (goesOn && how !== "instead") return this.next();
     const { downloading: keepOpen, place } = this, { made, bundle, original } = result;
     const saved: Step = { at: "saved", made, name, how, many: !!bundle, original, keepOpen, place };
-    if (goesOn || step.at !== "ready" || how === "instead" || made === "forThem" || !this.offersCode()) return this.show(saved);
-    this.before.push(saved);
+    if (goesOn || step.at !== "ready" || how === "instead") return this.show(saved);
+    this.end(saved, how);
+  }
+
+  /** The last file is out of the page. A new passkey's recovery code comes before what's there to say about that. */
+  private end(own: Step & { made: Made; keepOpen: boolean }, how: How | "sent"): void {
+    if (own.made === "forThem" || !this.offersCode()) return this.show(own);
+    this.before.push(own);
     this.goal = "code";
-    this.show({ at: "offer", after: { how, keepOpen } });
+    this.show({ at: "offer", after: { how, keepOpen: own.keepOpen } });
   }
 
   private async send(): Promise<void> {
@@ -509,11 +517,12 @@ export class Flow {
     const how = await this.o.sendFile(result.blob, result.name);
     if (run !== this.run) return;
     this.saving = -1;
-    if (how === "failed") return void this.save(); // it can still be sent from there
+    if (how === "failed") return void this.save(); // it can still be shared from there
     if (how === "cancelled") return;
-    if (result.bundle) this.bundles.add(result.bundle);
+    const { made, name, bundle, original } = result;
+    if (bundle) this.bundles.add(bundle);
     if (this.n + 1 < this.jobs.length) return this.next();
-    this.show({ at: "sent", keepOpen: this.downloading });
+    this.end({ at: "sent", made, name, many: !!bundle, original, keepOpen: this.downloading }, "sent");
   }
 
   // ---- passkeys ----
