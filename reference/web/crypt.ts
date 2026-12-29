@@ -66,34 +66,46 @@ export async function kindOf(file: Blob): Promise<"ours" | "unknown" | "other"> 
   }
 }
 
+/**
+ * Each job has a copy of the key for itself, which is wiped when the job is over. So the page can wipe its own at any time: a
+ * small job that was cancelled still goes on for a moment, and it must never encrypt with the zeros that are left then. Nor may
+ * a new one, so what has been wiped is no key at all.
+ */
+function ownKey({ masterPrk }: Identity): Uint8Array<ArrayBuffer> | undefined {
+  if (!masterPrk?.some(Boolean)) return undefined;
+  const key = new Uint8Array(new ArrayBuffer(masterPrk.length)); // in a buffer of its own, which can be handed over
+  key.set(masterPrk);
+  return key;
+}
+
 /** Encrypts it for yourself, or for whoever a link belongs to. */
 export function encrypt(parcel: Parcel, to: { self: Identity } | { link: DecodedShareKey }, onProgress: Progress): Going<Blob> {
-  const self = "self" in to ? to.self : null;
-  if (self && !self.masterPrk) throw new FileKeyError("these keys can't encrypt for yourself", "master_prk_missing");
+  const key = "self" in to ? ownKey(to.self) : undefined;
+  if ("self" in to && !key) throw new FileKeyError("these keys can't encrypt for yourself", "master_prk_missing");
   const file = parcel.items[0]?.file;
   const job = {
     from: parcel.zip || !file ? { items: parcel.items } : { file },
     name: parcel.name,
     type: parcel.zip ? "application/zip" : (file?.type || "application/octet-stream").slice(0, 200),
     rpId: ("self" in to ? to.self : to.link).namespace.canonicalRpId,
-    to: "self" in to ? { self: to.self.masterPrk! } : { link: to.link.recipientPkRaw },
+    to: "self" in to ? { self: key! } : { link: to.link.recipientPkRaw },
   };
-  return parcel.size < BIG ? here(encryptBlob(job, onProgress)) : inWorker<Blob>({ encrypt: job }, onProgress);
+  return parcel.size < BIG ? here(encryptBlob(job, onProgress), key) : inWorker<Blob>({ encrypt: job }, onProgress, key);
 }
 
 export type Decrypted = { blob: Blob; metadata: Metadata };
 
 /** Decrypts it. The result is only there once every byte has proved to be right. */
 export function decrypt(file: Blob, identity: Identity, onProgress: Progress): Going<Decrypted> {
-  const { namespace, keyPair, staticPkRaw, masterPrk } = identity;
-  if (file.size < BIG) return here(decryptBlob(file, new NamespaceSet([namespace.canonicalRpId]), async () => identity, onProgress));
-  return inWorker<Decrypted>({ decrypt: { file, rpId: namespace.canonicalRpId, keyPair, staticPk: staticPkRaw, masterPrk } }, onProgress);
+  const { namespace, keyPair, staticPkRaw } = identity, masterPrk = ownKey(identity), rpId = namespace.canonicalRpId;
+  if (file.size < BIG) return here(decryptBlob(file, new NamespaceSet([rpId]), async () => ({ ...identity, masterPrk }), onProgress), masterPrk);
+  return inWorker<Decrypted>({ decrypt: { file, rpId, keyPair, staticPk: staticPkRaw, masterPrk } }, onProgress, masterPrk);
 }
 
 // A small job can't be stopped, but it's over in a moment, and then nobody takes its result.
-const here = <T>(result: Promise<T>): Going<T> => ({ result, cancel: () => {} });
+const here = <T>(result: Promise<T>, key?: Uint8Array): Going<T> => ({ result: result.finally(() => key?.fill(0)), cancel: () => {} });
 
-function inWorker<T>(job: Job, onProgress: Progress): Going<T> {
+function inWorker<T>(job: Job, onProgress: Progress, key?: Uint8Array<ArrayBuffer>): Going<T> {
   const worker = new Worker(new URL("./crypt-worker.js", import.meta.url), { type: "module" });
   const result = new Promise<T>((resolve, reject) => {
     worker.onmessage = ({ data }: MessageEvent) => {
@@ -108,7 +120,7 @@ function inWorker<T>(job: Job, onProgress: Progress): Going<T> {
     };
     worker.addEventListener("error", lost);
     worker.addEventListener("messageerror", lost);
-    worker.postMessage(job);
+    worker.postMessage(job, key ? [key.buffer] : []); // the key goes over to the worker, so there's no copy of it left here
   });
   return { result, cancel: () => worker.terminate() };
 }

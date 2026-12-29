@@ -23,10 +23,17 @@ describe("a big file", () => {
 
   test("goes there and back in the worker, with the progress on the way", async () => {
     const seen: number[] = [];
-    const locked = await encrypt(parcelOf([big()]), { self: mine }, (done) => seen.push(done)).result;
+    /** The page can wipe its key right away: the worker has one of its own. */
+    const wiped = <T>(use: (keys: Identity) => T): T => {
+      const masterPrk = mine.masterPrk!.slice();
+      const going = use({ ...mine, masterPrk });
+      masterPrk.fill(0);
+      return going;
+    };
+    const locked = await wiped((self) => encrypt(parcelOf([big()]), { self }, (done) => seen.push(done))).result;
     expect(seen.length).toBeGreaterThan(2);
     expect(seen.at(-1)).toBe(BIG);
-    const { blob, metadata } = await decrypt(locked, mine, quiet).result;
+    const { blob, metadata } = await wiped((keys) => decrypt(locked, keys, quiet)).result;
     expect(metadata).toMatchObject({ filename: "big.bin", originalSize: BIG });
     expect(blob.size).toBe(BIG);
     // The kind of error survives the trip: another passkey is something else than a worker that broke.
@@ -47,9 +54,53 @@ describe("a big file", () => {
   }, 30_000);
 });
 
+const real = globalThis.Worker;
+afterEach(() => void (globalThis.Worker = real));
+
+describe("the key for a big file", () => {
+  const blob = { size: BIG, name: "big.bin", type: "" } as File;
+
+  test("is handed over to the worker, so the page is left with its own", () => {
+    const sent: { key: Uint8Array; handedOver: unknown }[] = [];
+    globalThis.Worker = class extends EventTarget {
+      postMessage(job: any, handedOver: unknown) { sent.push({ key: job.decrypt?.masterPrk ?? job.encrypt.to.self, handedOver }); }
+    } as unknown as typeof Worker;
+    void encrypt(parcelOf([{ path: "big.bin", file: blob, fromFolder: false }]), { self: mine }, quiet);
+    void decrypt(blob, mine, quiet);
+    expect(sent.length).toBe(2);
+    for (const { key, handedOver } of sent) {
+      expect(key).toEqual(mine.masterPrk!);
+      expect(key.buffer).not.toBe(mine.masterPrk!.buffer);
+      expect(handedOver).toEqual([key.buffer]);
+    }
+  });
+
+  test("is wiped in there when the job is over", async () => {
+    // It's loaded into this test in place of a worker, to see its memory.
+    const inside = globalThis as unknown as { onmessage: ((e: { data: unknown }) => void) | null; postMessage: unknown };
+    const { onmessage, postMessage } = inside;
+    let answered: (answer: { kind: string; result: any }) => void;
+    inside.postMessage = (answer: { kind: string; result: any }) => { if (answer.kind !== "progress") answered(answer); };
+    try {
+      await import("../web/crypt-worker.js");
+      const ask = (job: unknown) => new Promise<{ kind: string; result: any }>((resolve) => {
+        answered = resolve;
+        inside.onmessage!({ data: job });
+      });
+      const key = (identity: Identity) => identity.masterPrk!.slice(), wiped = new Uint8Array(32);
+      const forIt = key(mine), forOpening = key(mine), wrong = key(another);
+      const locked = await ask({ encrypt: { from: { file: new Blob(["hello"]) }, name: "a.txt", type: "text/plain", rpId: "filekey.app", to: { self: forIt } } });
+      const open = ({ keyPair, staticPkRaw }: Identity, masterPrk: Uint8Array) => ask({ decrypt: { file: locked.result, rpId: "filekey.app", keyPair, staticPk: staticPkRaw, masterPrk } });
+      expect(await (await open(mine, forOpening)).result.blob.text()).toBe("hello");
+      expect((await open(another, wrong)).kind).toBe("error");
+      expect([forIt, forOpening, wrong]).toEqual([wiped, wiped, wiped]);
+    } finally {
+      Object.assign(inside, { onmessage, postMessage });
+    }
+  });
+});
+
 describe("a worker that breaks", () => {
-  const real = globalThis.Worker;
-  afterEach(() => void (globalThis.Worker = real));
 
   test("doesn't leave the page waiting", async () => {
     for (const how of ["error", "messageerror"]) {
