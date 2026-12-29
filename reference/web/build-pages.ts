@@ -5,6 +5,7 @@
 // Run: bun run web/build-pages.ts  (also invoked by build:web)
 // The guide to encrypting files with a passkey (pages/passkey-encryption.md) is one of those pages too, for people who
 // look that up. It has a button under its title.
+// And the page that the app's "Use a Code" opens, /recovery/: the recovery tool (recover.ts) in the site's look.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -154,7 +155,7 @@ const PAGE_CSS = `
 }
 `;
 
-function layout(o: { title: string; description: string; canonical: string; path: string; main: string }): string {
+function layout(o: { title: string; description: string; canonical: string; path: string; main: string; cls?: string; css?: string; script?: string }): string {
   return '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
     "<title>" + esc(o.title) + "</title>\n" +
     '<meta name="description" content="' + esc(o.description) + '">\n' +
@@ -175,9 +176,9 @@ function layout(o: { title: string; description: string; canonical: string; path
     '<meta name="twitter:description" content="' + esc(o.description) + '">\n' +
     '<meta name="twitter:image" content="' + SITE + '/og.png">\n' +
     '<link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>\n' +
-    '<script src="/blog.js"></script>\n' +
-    "<style>" + HOME_CSS + PAGE_CSS + "</style>\n" +
-    "</head>\n<body>\n" + HEADER + '\n\n<main id="main" class="legal wrap">\n' + o.main + "\n</main>\n\n" +
+    '<script src="/blog.js"></script>\n' + (o.script ? '<script type="module" src="' + o.script + '"></script>\n' : "") +
+    "<style>" + HOME_CSS + PAGE_CSS + (o.css ?? "") + "</style>\n" +
+    "</head>\n<body>\n" + HEADER + '\n\n<main id="main" class="legal wrap' + (o.cls ? " " + o.cls : "") + '">\n' + o.main + "\n</main>\n\n" +
     FOOTER.replace('<a href="' + o.path + '/">', '<a href="' + o.path + '/" aria-current="page">') + "\n</body>\n</html>\n";
 }
 
@@ -226,6 +227,60 @@ for (const pg of pages) {
   const main = '<div class="legal-side">\n<h1>' + esc(pg.title) + "</h1>\n" + button + '</div>\n<div class="md-body">\n' + pg.html + "\n</div>";
   write(join(webDir, pg.path.replace(/^\//, ""), "index.html"), layout({ title: pg.title + " \u00b7 FileKey", description: pg.description, canonical: SITE + pg.path + "/", path: pg.path, main }));
 }
+
+// ---- For whoever has a recovery code, and no passkey ----
+// The fields are the ones that recover.ts makes for the file that people keep (/recover.html), in the site's look.
+write(join(webDir, "recovery", "index.html"), layout({
+  title: "Decrypt with your recovery code \u00b7 FileKey",
+  description: "Open your FileKey files with your 24-word recovery code, without your passkey. Everything happens on your device.",
+  canonical: SITE + "/recovery/",
+  path: "/recovery",
+  script: "/dist/recover.js",
+  css: `
+/* ---- /recovery/ ---- */
+.legal.rec{display:block;max-width:640px;padding-top:clamp(36px,9vh,96px);font-size:16px;line-height:1.55;color:var(--text);}
+.rec h1,.rec h1+p{text-align:center;}
+.rec h1{color:var(--ink);}
+.rec h1+p{margin:14px 0 0;}
+.rec label{display:block;margin:26px 0 8px;font-size:15px;line-height:1.4;font-weight:600;color:var(--ink);}
+.rec textarea,.rec #drop{display:block;width:100%;margin:0;border-radius:16px;font:inherit;color:var(--ink);background:transparent;}
+.rec textarea{min-height:108px;padding:14px 16px;border:1px solid var(--border-strong);resize:vertical;field-sizing:content;}
+.rec textarea::placeholder{color:var(--muted);opacity:1;}
+.rec #drop{min-height:80px;padding:16px;border:2px dashed var(--ant);color:var(--link);font-weight:500;cursor:pointer;}
+.rec #drop.over{background:var(--lift);}
+@media (hover:hover){.rec #drop:hover{background:var(--lift);}}
+.rec .by-touch{display:none;}
+@media (pointer:coarse){.rec .by-touch{display:inline;}.rec .by-mouse{display:none;}}
+.rec #files_list{margin:10px 0 0;padding:0;list-style:none;}
+.rec #files_list li{padding:3px 0;overflow-wrap:anywhere;}
+.rec #go{width:100%;justify-content:center;margin-top:22px;padding:18px 20px;border-radius:14px;font-size:16px;font-variant-numeric:tabular-nums;}
+.rec #go:disabled{opacity:.6;cursor:default;transform:none;box-shadow:none;}
+.rec #msg{margin:14px 0 0;text-align:center;overflow-wrap:anywhere;}
+.rec #out{display:grid;gap:10px;margin-top:22px;}
+.rec #msg,.rec #out{scroll-margin-bottom:24px;}
+.rec .res{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:14px;background:var(--surface);}
+.rec .res .name{flex:1;min-width:0;overflow-wrap:anywhere;}
+.rec .res b{font-weight:600;color:var(--ink);}
+.rec .res a{margin:-12px;padding:12px;font-weight:600;}
+.rec #msg,.rec .res.err{color:var(--bad);}
+:root{--bad:#c4202f;}
+@media (prefers-color-scheme:dark){:root:not([data-theme]){--bad:#ff99a4;}}
+:root[data-theme="dark"]{--bad:#ff99a4;}
+`,
+  cls: "rec",
+  main: `<h1>Decrypt with your recovery code</h1>
+<p>No passkey needed. Everything happens on this device.</p>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<label for="rec">Your recovery code</label>
+<textarea id="rec" rows="3" placeholder="Your 24 words" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea>
+<label for="drop">Your .filekey files</label>
+<button id="drop" type="button"><span class="by-mouse">Drop files here, or click to choose</span><span class="by-touch">Choose Files</span></button>
+<input id="picker" type="file" multiple hidden>
+<ul id="files_list"></ul>
+<button class="btn btn-primary" id="go" type="button">Decrypt</button>
+<p id="msg" role="alert" hidden></p>
+<div id="out" aria-live="polite"></div>`,
+}));
 
 // ---- For an address that has no page ----
 // Vercel takes this file by itself, Cloudflare because wrangler.jsonc says so.

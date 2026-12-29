@@ -8,7 +8,7 @@ const root = join(import.meta.dir, "..");
 const read = (file: string) => readFileSync(join(root, file), "utf8");
 
 const markdown = readdirSync(join(root, "pages")).map((f) => "pages/" + f);
-const built = markdown.map((f) => read(f).match(/^path: (\/\S+)$/m)![1]! + "/");
+const built = [...markdown.map((f) => read(f).match(/^path: (\/\S+)$/m)![1]! + "/"), "/recovery/"];
 const builtFiles = ["/recover.html", "/source.txt"];
 const ignored = read(".gitignore").split("\n"); // what the build makes, so an old copy of it doesn't count as a page
 /** Where the old addresses lead. Lines that end in 200 lead nowhere else. */

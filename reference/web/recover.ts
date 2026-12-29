@@ -1,4 +1,5 @@
-// FileKey — Offline Recovery Tool (entry for the single self-contained recover.html).
+// FileKey — Recovery Tool: the entry for the single self-contained recover.html, which people keep, and for the same
+// tool as a page of the site, /recovery/, which the app's "Use a Code" opens.
 //
 // Break-glass utility: decrypt your .filekey files using your RECOVERY CODE alone —
 // no passkey, no account, no server — even if filekey.app no longer exists. It reuses
@@ -6,8 +7,8 @@
 //
 //     recovery code  ->  master_prk  ->  deriveIdentity(file's namespace)  ->  decrypt
 //
-// Everything runs locally; the page makes zero network requests (enforced by its CSP).
-// Bundled into web/recover.html by web/build-recover.ts.
+// Everything runs locally; recover.html makes zero network requests (enforced by its CSP).
+// Bundled into web/recover.html by web/build-recover.ts. The page is in web/build-pages.ts.
 import {
   decodeRecoveryAuto,
   deriveIdentity,
@@ -17,6 +18,7 @@ import {
   type Metadata,
 } from "../src/index.js";
 import { decryptBlob } from "./blob-decrypt.js";
+import { problemWith, tidyCode } from "./typed-code.js";
 
 const LOGO = `<svg viewBox="0 0 22 27" fill="#1377F9" width="26" height="32" aria-hidden="true"><path d="M21.9873 8.81596C21.9827 8.75523 21.9678 8.69679 21.9506 8.63607C21.9334 8.57648 21.9174 8.51919 21.8899 8.46419C21.8807 8.44471 21.8796 8.42409 21.8693 8.40461C19.9924 5.27768 17.349 2.63298 14.2221 0.757408C14.2037 0.74595 14.182 0.74595 14.1625 0.735638C14.1086 0.708138 14.0525 0.692095 13.9929 0.674909C13.931 0.657721 13.8715 0.64168 13.8084 0.638242C13.7878 0.638242 13.7706 0.62793 13.75 0.62793H5.5C2.46693 0.62793 0 3.09492 0 6.12793V20.7946C0 23.8277 2.46699 26.2946 5.5 26.2946H16.5C19.5331 26.2946 22 23.8276 22 20.7946V8.87793C22 8.85616 21.9896 8.83773 21.9873 8.81596ZM19.3748 7.96116H18.3332C16.312 7.96116 14.6666 6.31573 14.6666 4.29449V3.25292C16.4793 4.55459 18.073 6.14839 19.3748 7.96116ZM16.4999 24.4612H5.49992C3.47867 24.4612 1.83325 22.8157 1.83325 20.7945V6.12783C1.83325 4.10658 3.47867 2.46116 5.49992 2.46116H12.8332V4.29449C12.8332 7.32756 15.3002 9.79449 18.3332 9.79449H20.1666V20.7945C20.1666 22.8157 18.5212 24.4612 16.4999 24.4612ZM14.6666 14.5462V12.5444C14.6666 10.5232 13.0212 8.87777 10.9999 8.87777C8.97867 8.87777 7.33325 10.5232 7.33325 12.5444V14.5462C6.26877 14.9266 5.49992 15.9338 5.49992 17.1278V19.8778C5.49992 21.3937 6.73397 22.6278 8.24992 22.6278H13.7499C15.2659 22.6278 16.4999 21.3937 16.4999 19.8778V17.1278C16.4999 15.9338 15.7311 14.9266 14.6666 14.5462ZM9.16658 12.5444C9.16658 11.5338 9.98929 10.7111 10.9999 10.7111C12.0105 10.7111 12.8332 11.5338 12.8332 12.5444V14.3778H9.16658V12.5444ZM14.6666 19.8778C14.6666 20.3831 14.2552 20.7944 13.7499 20.7944H8.24992C7.74459 20.7944 7.33325 20.3831 7.33325 19.8778V17.1278C7.33325 16.6224 7.74459 16.2111 8.24992 16.2111H13.7499C14.2552 16.2111 14.6666 16.6224 14.6666 17.1278V19.8778Z"/></svg>`;
 
@@ -84,14 +86,17 @@ const MARKUP = `
 </div>
 `;
 
-const style = document.createElement("style");
-style.textContent = CSS;
-document.head.appendChild(style);
-document.body.innerHTML = MARKUP;
+// The page brings these fields along, in the site's own look.
+if (!document.getElementById("rec")) {
+  const style = document.createElement("style");
+  style.textContent = CSS;
+  document.head.appendChild(style);
+  document.body.innerHTML = MARKUP;
+}
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const recEl = byId<HTMLTextAreaElement>("rec");
-const siteEl = byId<HTMLInputElement>("site");
+const siteEl = document.getElementById("site") as HTMLInputElement | null; // the page doesn't ask: it's the site that it's on
 const dropEl = byId<HTMLElement>("drop");
 const pickerEl = byId<HTMLInputElement>("picker");
 const listEl = byId<HTMLElement>("files_list");
@@ -103,7 +108,8 @@ let chosen: File[] = [];
 
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`);
+// The number and its unit stay on one line.
+const fmtSize = (n: number) => (n < 1024 ? `${n}\u00a0B` : n < 1048576 ? `${(n / 1024).toFixed(1)}\u00a0KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)}\u00a0MB` : `${(n / 1073741824).toFixed(2)}\u00a0GB`);
 // Also strip Unicode bidi override/isolate controls (U+202A–202E, U+2066–2069): a sender-controlled
 // filename can otherwise use RLO to disguise its extension on display/save (e.g. "x<RLO>gpj.exe").
 const sanitize = (n: string) => (n.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/[/\\]/g, "_").replace(/[\x00-\x1f]/g, "").trim() || "decrypted").slice(0, 200);
@@ -119,14 +125,22 @@ function addFiles(fl: FileList | null) {
 function setMsg(t: string) {
   msgEl.textContent = t;
   msgEl.hidden = !t;
+  if (t) msgEl.scrollIntoView({ block: "nearest" });
 }
 
 dropEl.addEventListener("click", () => pickerEl.click());
 pickerEl.addEventListener("change", () => { addFiles(pickerEl.files); pickerEl.value = ""; });
-for (const e of ["dragenter", "dragover"]) dropEl.addEventListener(e, (ev) => { ev.preventDefault(); dropEl.classList.add("over"); });
-for (const e of ["dragleave", "dragend"]) dropEl.addEventListener(e, (ev) => { ev.preventDefault(); dropEl.classList.remove("over"); });
-dropEl.addEventListener("drop", (ev) => { ev.preventDefault(); dropEl.classList.remove("over"); addFiles((ev as DragEvent).dataTransfer?.files ?? null); });
+// Files can be dropped anywhere: next to the box, the browser would open them, and what was typed here would be gone.
+for (const e of ["dragenter", "dragover", "dragleave", "drop"]) document.addEventListener(e, (ev) => {
+  const { dataTransfer } = ev as DragEvent;
+  if (!dataTransfer?.types.includes("Files")) return;
+  ev.preventDefault();
+  dropEl.classList.toggle("over", e === "dragenter" || e === "dragover");
+  if (e === "drop") addFiles(dataTransfer.files);
+});
 goEl.addEventListener("click", () => void run());
+// Whoever goes back to this page later doesn't find the code there.
+addEventListener("pagehide", () => { recEl.value = ""; });
 
 // Canonicalize a pasted site to a bare lowercase host (handles https://host/path, ports, trailing dot).
 function canonSite(s: string): string {
@@ -155,14 +169,17 @@ function addOk(srcName: string, meta: Metadata, plaintext: Blob) {
   row.innerHTML = `<span class="name">✓ <b>${escapeHtml(name)}</b> &middot; ${fmtSize(plaintext.size)}</span>`;
   const a = document.createElement("a");
   a.textContent = "Download";
-  a.addEventListener("click", () => download(plaintext, name));
+  a.href = "#"; // or the keyboard wouldn't get to it
+  a.addEventListener("click", (ev) => { ev.preventDefault(); download(plaintext, name); });
   row.appendChild(a);
   outEl.appendChild(row);
 }
 function addErr(srcName: string, e: unknown) {
   const code = e instanceof FileKeyError ? e.code : "";
   const why =
-    code === "wrong_namespace" ? "encrypted for a different site (set the correct domain in step 2)"
+    code === "wrong_namespace" ? `encrypted for a different site${siteEl ? " (set the correct domain in step 2)" : ""}`
+    : code === "bad_magic" ? "not an encrypted FileKey file"
+    : code === "truncated" ? "not a complete FileKey file"
     : code === "auth_failed" ? "couldn't decrypt (wrong recovery code, or this file wasn't encrypted for you)"
     : code === "out_of_space" ? "decrypted, but this browser ran out of room to keep it (try a normal window, not a private one, or free up disk space)"
     : (e as Error).message || "couldn't read this file";
@@ -175,11 +192,12 @@ function addErr(srcName: string, e: unknown) {
 async function run() {
   setMsg("");
   outEl.innerHTML = "";
-  const code = recEl.value.trim();
-  const siteRaw = siteEl.value.trim();
+  const code = tidyCode(recEl.value);
+  const siteRaw = siteEl ? siteEl.value.trim() : location.hostname;
   const site = canonSite(siteRaw);
-  if (!code) { setMsg("Enter your recovery code in step 1."); return; }
-  if (!chosen.length) { setMsg("Add at least one .filekey file in step 3."); return; }
+  const problem = problemWith(code);
+  if (problem) { setMsg(problem); return; }
+  if (!chosen.length) { setMsg("Add at least one .filekey file."); return; }
 
   let nsSet: NamespaceSet;
   try { nsSet = new NamespaceSet([site]); }
@@ -189,7 +207,7 @@ async function run() {
   try { masterPrk = decodeRecoveryAuto(code, nsSet).masterPrk; }
   catch (e) {
     setMsg((e as FileKeyError).code === "wrong_namespace"
-      ? "That recovery code is for a different site. Set the correct domain in step 2."
+      ? `That recovery code is for a different site.${siteEl ? " Set the correct domain in step 2." : ""}`
       : `That doesn't look like a valid recovery code: ${(e as Error).message}`);
     return;
   }
@@ -217,6 +235,7 @@ async function run() {
   }
   goEl.disabled = false;
   goEl.textContent = "Decrypt";
+  outEl.scrollIntoView({ block: "nearest" });
 }
 
 // Defensive: Web Crypto needs a secure context. file:// IS a secure context in major desktop

@@ -283,11 +283,11 @@ async function zipRoundtrip(page, paths, expected, options) {
 
     console.log("== A new visitor's first file (staging) ==");
     try {
-      const { encrypted, words, tool, decrypted } = await firstVisit(browser, small.p);
-      const recovered = await recover(browser, save(tool.name, tool.bytes), words, encrypted);
-      const same = [decrypted, recovered].map(({ name, bytes }) => name === small.name && sha(bytes) === small.hash);
+      const { encrypted, words, recovered, tool, decrypted } = await firstVisit(browser, small.p);
+      const kept = await recover(browser, save(tool.name, tool.bytes), words, encrypted);
+      const same = [decrypted, recovered, kept].map(({ name, bytes }) => name === small.name && sha(bytes) === small.hash);
       const ok = encrypted.name === small.name + ".filekey" && suiteByte(encrypted.bytes) === 0x02 && words.length === 24 && same.every(Boolean);
-      record("a new visitor: file, passkey, the browser's save window, recovery code", true, ok, `${encrypted.name}, suite 0x${suiteByte(encrypted.bytes).toString(16)}, match=${same[0]}, ${words.length} words, match in ${tool.name}=${same[1]}`);
+      record("a new visitor: file, passkey, the browser's save window, recovery code", true, ok, `${encrypted.name}, suite 0x${suiteByte(encrypted.bytes).toString(16)}, match=${same[0]}, ${words.length} words, match in /recovery/=${same[1]}, in ${tool.name}=${same[2]}`);
     } catch (e) {
       record("a new visitor: file, passkey, the browser's save window, recovery code", true, false, "failed: " + String((e && e.message) || e).slice(0, 120));
     }
