@@ -199,7 +199,7 @@ export class View {
     const { step, screen } = this.next!;
     const before = this.shown;
     this.shown = this.next;
-    const { icon: art, title, text, facts, name, called, bar, part, code, link, list, steps, note, buttons, low = [], x, waits } = screen;
+    const { icon: art, title, text, facts, name, called, bar, part, code, link, list, note, buttons, low = [], x, waits } = screen;
 
     const say = el("div", "say", el("div", art === "problem" ? "art bad" : "art", picture(art)), el("h1", { tabindex: "-1" }, title));
     if (name) say.append(nameLine(name));
@@ -218,7 +218,6 @@ export class View {
     const field = link && el("input", { class: "url", readonly: "readonly", value: link.url, "aria-label": "Your link" });
     field?.addEventListener("click", () => setTimeout(() => field.select())); // only after the browser has put its cursor there
     if (list) say.append(el("ul", "list", ...list.map((line) => el("li", "", line))));
-    if (steps) say.append(el("ol", "steps", ...steps.map((line) => el("li", "", line))));
     if (note) {
       const { before, link: label, href, download, after } = note;
       say.append(el("p", "note", before, el("a", download ? { href, download } : { href, target: "_blank" }, label), after));

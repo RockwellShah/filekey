@@ -16,7 +16,7 @@ const MADE: Made[] = ["encrypted", "forThem", "decrypted"];
 
 /** Every step there is, in every form. */
 const STEPS: Step[] = [
-  { at: "start" }, { at: "how" }, { at: "works" }, { at: "offer" },
+  { at: "start" }, { at: "works" }, { at: "offer" },
   ...PLACES.flatMap((place) => both.flatMap((known) => [WHYS[0]!, WHYS[3]!].map((why): Step => ({ at: "which", why, known, place })))),
   ...["FileKey", ""].map((name): Step => ({ at: "name", name, usual: "FileKey", from: { at: "start" } })),
   ...both.map((several): Step => ({ at: "code", code: "abandon ".repeat(23) + "art", several })),
@@ -47,8 +47,8 @@ describe("every step", () => {
   test("has its words, and none that are left over from the code", () => {
     for (const { screen } of screens) {
       expect(screen.title).toBeTruthy();
-      const { title, text = [], facts = [], name, part, link, list = [], steps = [], note, buttons, low = [] } = screen;
-      const all = [title, ...text, ...facts, name?.before?.trim(), part, link?.lead, link?.button.label, ...list, ...steps, note?.before.trim(), note?.link, note?.after, ...[...buttons, ...low].map((b) => b.label)];
+      const { title, text = [], facts = [], name, part, link, list = [], note, buttons, low = [] } = screen;
+      const all = [title, ...text, ...facts, name?.before?.trim(), part, link?.lead, link?.button.label, ...list, note?.before.trim(), note?.link, note?.after, ...[...buttons, ...low].map((b) => b.label)];
       for (const words of all) if (words) expect(words).not.toMatch(/undefined|null|NaN|\[object|'|—| $/);
     }
   });

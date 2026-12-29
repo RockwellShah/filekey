@@ -34,8 +34,6 @@ export interface Screen {
   /** The link to send, with a button of its own. `lead` says what to do with it. */
   link?: { url: string; lead: string; button: Button };
   list?: string[];
-  /** What to do, one thing after the other. */
-  steps?: string[];
   /** Small print, with a link in it that opens in a new tab, or that's a download. */
   note?: { before: string; link: string; href: string; download?: string; after?: string };
   /** Side by side, and on top of each other where there's no room. */
@@ -222,19 +220,6 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         link: { url, lead: "Send them this link.", button: { does: "copy", label: "Copy", icon: "copy", main: !send } },
         buttons: send ? [{ does: "sendLink", label: "Send Link…", icon: "share", main: true }] : [],
         low: [{ does: "close", label: "Done" }],
-      };
-    }
-
-    case "how": {
-      const drop = touch ? "Choose" : "Drop in";
-      return {
-        icon: "logo",
-        title: "How it works",
-        steps: guest
-          ? [`${drop} the files you want to send. Your browser encrypts them.`, "Save the encrypted file, and send it any way you like.", "Only the person who sent you this link can open it."]
-          : [`${drop} a file${folders ? " or a folder" : ""}. Your passkey encrypts it.`, "Save the encrypted file wherever you like.", `${drop} the encrypted file, and your passkey decrypts it.`],
-        note: { before: "It all happens on your device. Nothing is uploaded. ", link: "More questions?", href: "/#faq" },
-        buttons: [{ does: "close", label: "Got It", main: true }],
       };
     }
 

@@ -53,15 +53,15 @@ export type Step =
   /** `several`: there's more than one passkey, and each has its own code. */
   | { at: "code"; code: string; several: boolean }
   | { at: "link"; link: string; send: boolean }
-  /** How it works, and the list of what it works on. */
-  | { at: "how" } | { at: "works" }
+  /** The list of what it works on. */
+  | { at: "works" }
   /** `over`: closing it brings back what's under it. `file`: which one it is, where it isn't the one in line. */
   | { at: "trouble"; what: Trouble; why: Why; over?: boolean; place?: Place; file?: string; site?: string };
 
 /** What a button does. The page takes care of the first ones itself. */
 export type Action =
   | "files" | "folder" | "copy" | "sendLink" | "leave"
-  | "use" | "other" | "create" | "make" | "save" | "send" | "retry" | "skip" | "code" | "link" | "how" | "works" | "close" | "restart";
+  | "use" | "other" | "create" | "make" | "save" | "send" | "retry" | "skip" | "code" | "link" | "works" | "close" | "restart";
 
 /** Everything outside this file. */
 export interface Outside {
@@ -296,9 +296,9 @@ export class Flow {
         this.begin(); // the browser's window for this file may still be on its way, and mustn't answer for the next one
         return this.next();
       case "code": case "link": return this.free ? this.aside(action) : undefined;
-      case "how": case "works":
+      case "works":
         this.before.push(step);
-        return this.show({ at: action });
+        return this.show({ at: "works" });
       case "restart": return this.restart();
     }
   }
