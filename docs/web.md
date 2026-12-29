@@ -70,4 +70,4 @@ You can let anyone encrypt files for you. They don't need FileKey, an account or
 
 The link has your public key in it, which can only encrypt, so it isn't a secret. It stays the same for as long as you use the same passkey.
 
-> **Share Keys and contacts** were part of FileKey on the web until version 1.13. Files that were encrypted for your Share Key still open, and links you sent back then still work. If you need the version that had them, it's at [v113.filekey.app](https://v113.filekey.app), and your passkey works there, too.
+> **Share Keys and contacts** were part of FileKey on the web until version 1.13. Files that were encrypted for your Share Key still open, and links you sent back then still work. If you need the version that had them, it's at [v113.filekey.app](https://v113.filekey.app). Your passkey works there, too, and contacts that you saved in the same browser come along.

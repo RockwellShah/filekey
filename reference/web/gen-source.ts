@@ -34,6 +34,7 @@ const files = [
   "web/index.html",
   "web/home.js",
   "web/blog.js",
+  "web/v113.js",
   "web/selftest.ts",
   "src/index.ts",
   "src/constants.ts",
