@@ -119,21 +119,24 @@ button.btn{font-family:inherit;cursor:pointer;}
 
 /* ---- The film: the Mac page's video block (mac/index.html), with the Mac video's poster, since both films show
         that same right-click moment. Nothing loads until it's played. /blog.js puts the Watch button in the middle
-        (so a laptop's first screen shows it) in place of the native controls, which come back once it plays. ---- */
+        (so a laptop's first screen shows it) in place of the native controls, which come with a tap on the film
+        once it plays. ---- */
 .film{max-width:1008px;margin-top:clamp(48px,8vh,80px);}
 .film-box{position:relative;aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:#fff;border:1px solid var(--border);box-shadow:var(--tile);}
-.film-box video{display:block;width:100%;height:100%;object-fit:cover;background:#fff;}
+.film-box video{display:block;width:100%;height:100%;object-fit:cover;background:#fff;-webkit-tap-highlight-color:transparent;}
 .film-box video:focus-visible{outline-offset:-3px;border-radius:17px;} /* the frame clips anything drawn outside it */
-/* On Windows and Linux, that moment in the visitor's own system lies over the Mac's until the film plays. The video has
-   its controls whenever the Watch button isn't standing in for them. */
+/* On Windows and Linux, that moment in the visitor's own system lies over the Mac's until the film plays. Where
+   /blog.js didn't run, the video has its controls from the start, and the picture stays away. */
 .film-still{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#fff;}
-.film-box video[controls]~.film-still{display:none;}
+.film-box.playing .film-still,.film-box video[controls]~.film-still{display:none;}
 .film-play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:8px;height:44px;padding:0 18px 0 14px;border:0;border-radius:999px;background:#0d0d0dcc;color:#fff;font:600 15px/1 'Inter',system-ui,sans-serif;letter-spacing:-.01em;cursor:pointer;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 6px 20px #00000029;transition:transform .15s ease,background .15s ease;}
 .film-play:hover{transform:translate(-50%,calc(-50% - 1px));background:#0d0d0de6;}
 .film-play:focus-visible{border-radius:999px;}
 .film-play svg{width:18px;height:18px;flex:none;fill:currentColor;}
 .film-play .len{font-weight:500;color:#ffffffa6;font-variant-numeric:tabular-nums;}
 .film-play[hidden],.film-box.playing .film-play{display:none;}
+.film-box.starting .film-play{animation:film-starting .7s ease-in-out .4s infinite alternate;} /* pressed, but the film is still loading */
+@keyframes film-starting{to{opacity:.4;}}
 
 /* ---- Proof: one outside voice, set like a heading, on an edge-to-edge band of the drop-bar tint
         (letlena.com's testimonial bar, in our blue). The star count lives in the nav. ---- */

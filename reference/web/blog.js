@@ -63,27 +63,53 @@
     addEventListener("storage", function (e) { if (e.key === KEY || e.key === LEGACY) { mem = null; apply(saved()); render(); } });
   }
 
-  // The Mac page's video. The markup gives it native controls and a hidden Watch button, so with no script it
-  // still plays. Here the Watch button stands in for the controls until the first play (nothing downloads before
-  // then: preload="none"), the controls take over while it plays, and at the end it goes back to the poster.
+  // The film on the homepage and the Mac page. The markup gives it native controls and a hidden Watch button, so with
+  // no script it still plays. Here the Watch button stands in for the controls (nothing downloads before it's pressed:
+  // preload="none"), and the film starts without them: an iPhone shades the whole picture for as long as they show.
+  // A tap on the film brings them, and so does a mouse that moves over it, a key, or a stop halfway. From then on the
+  // browser shows and hides them by itself. At the end it goes back to the poster.
   function wireFilm() {
     var boxes = document.querySelectorAll(".film-box");
     for (var i = 0; i < boxes.length; i++) (function (box) {
       var v = box.querySelector("video"), b = box.querySelector(".film-play");
       if (!v || !b) return;
+      var start = null; // the click that started the film, while it's on
+      function bare() { return start && !v.controls; }
+      function show() { box.classList.add("playing"); v.controls = true; }
       v.controls = false;
       b.hidden = false;
-      b.addEventListener("click", function () {
-        box.classList.add("playing");
-        v.controls = true;
+      b.addEventListener("click", function (e) {
+        start = e;
+        box.classList.add("starting"); // the button stays until the film has loaded
+        v.tabIndex = 0; // so that it takes keys without its controls, too
+        if (!e.detail) show(); // pressed with the keyboard or a screen reader, which only reach controls that are there
         var p = v.play();
-        if (p && p.catch) p.catch(function () {}); // a failed start leaves the native controls to retry with
+        if (p && p.catch) p.catch(show); // a failed start leaves the native controls to retry with
         try { v.focus({ preventScroll: true }); } catch (e) {} // keyboard users land on the playing video
       });
+      v.addEventListener("playing", function () { if (start) box.classList.add("playing"); });
+      v.addEventListener("click", function (e) {
+        if (!bare()) return;
+        if (e.pointerType === "mouse") v.pause(); // as a click does once the controls are there
+        else show();
+      });
+      v.addEventListener("pointermove", function (e) {
+        if (!bare() || e.pointerType !== "mouse") return;
+        // Not for a twitch of the hand that just clicked Watch.
+        if (Math.abs(e.clientX - start.clientX) + Math.abs(e.clientY - start.clientY) > 8) show();
+      });
+      v.addEventListener("keydown", function (e) {
+        if (!bare()) return;
+        if (e.key === " ") { e.preventDefault(); v.pause(); } // so does the space bar
+        show();
+      });
+      v.addEventListener("pause", function () { if (bare() && !v.ended) show(); });
       v.addEventListener("ended", function () {
         var had = document.activeElement === v;
-        box.classList.remove("playing");
+        start = null;
+        box.classList.remove("starting", "playing");
         v.controls = false;
+        v.removeAttribute("tabindex");
         v.load(); // back to the poster
         if (had) try { b.focus({ preventScroll: true }); } catch (e) {}
       });
