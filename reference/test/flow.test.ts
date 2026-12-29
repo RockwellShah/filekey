@@ -1717,6 +1717,89 @@ describe("how it works", () => {
   });
 });
 
+describe("sharing a file of one's own", () => {
+  const sharing = (more: Parameters<typeof open>[0] = {}) => {
+    const shared: string[] = [];
+    return { shared, page: open({ known: true, canSend: () => true, sendFile: async (_, name) => (shared.push(name), "sent"), ...more }) };
+  };
+
+  test("goes for what was encrypted and for what was decrypted, in place of saving it", async () => {
+    const { page, shared } = sharing();
+    page.passkeys.push(mine, mine);
+    await page.drop(...loose(file("a.txt")));
+    expect(page.screen).toMatchObject({ title: "Encrypted with your passkey", text: ["Only you can open it."] });
+    await page.press("Share");
+    expect(page.screen).toMatchObject({ title: "All set", text: ["Your original is still there, not encrypted."] });
+    await page.press("Share Again");
+    expect(page.at).toBe("sent");
+    await page.press("Done");
+    await page.drop(...loose(await locked("b.txt", mine)));
+    await page.press("Share");
+    expect(page.screen).toMatchObject({ title: "All set", name: { name: "b.txt" } });
+    await page.press("Done");
+    expect(page.at).toBe("start");
+    expect(shared).toEqual(["a.txt.filekey", "a.txt.filekey", "b.txt"]);
+    expect(page.saved).toEqual([]);
+  });
+
+  test("the first one with a new passkey is followed by its recovery code, too, and that only once", async () => {
+    const { page } = sharing({ created: [1] });
+    page.passkeys.push(mine, mine, mine);
+    await page.drop(...loose(file("a.txt")));
+    await page.press("Share");
+    expect(page.screen.title).toBe("One last thing");
+    await page.press("Get My Recovery Code");
+    expect(page.at).toBe("code");
+    await page.press("Done");
+    expect(page.screen.title).toBe("All set");
+    await page.press("Done");
+    await page.drop(...loose(file("b.txt")));
+    await page.press("Share");
+    expect(page.at).toBe("sent");
+  });
+
+  test("the next archive doesn't get the name of one that was shared", async () => {
+    const { page, shared } = sharing();
+    page.passkeys.push(mine, mine);
+    for (const name of ["a.jpg", "b.jpg"]) {
+      await page.drop(inFolder(`Photos/${name}`));
+      await page.press("Share");
+      expect(page.screen).toMatchObject({ title: "All set", text: ["Your originals are still there, not encrypted."] });
+      await page.press("Done");
+    }
+    expect(shared).toEqual(["Photos.zip.filekey", "Photos-2.zip.filekey"]);
+  });
+
+  test("someone who thinks better of it can still save it, and it's saved if sharing doesn't work", async () => {
+    let how: "cancelled" | "failed" = "cancelled";
+    const { page } = sharing({ sendFile: async () => how });
+    page.passkeys.push(mine);
+    await page.drop(...loose(file("a.txt")));
+    await page.press("Share");
+    expect(page.at).toBe("ready");
+    expect(page.saved).toHaveLength(0);
+    how = "failed";
+    await page.press("Share");
+    expect(page.screen.title).toBe("Saved");
+    expect(page.saved).toHaveLength(1);
+  });
+
+  test("of several locked files, each can be shared or saved before the next", async () => {
+    const { page, shared } = sharing();
+    page.passkeys.push(mine);
+    await page.drop(...loose(...await Promise.all(["a.txt", "b.txt", "c.txt"].map((name) => locked(name, mine)))));
+    await page.press("Share");
+    expect(page.screen).toMatchObject({ name: { name: "b.txt" }, part: "2 of 3" });
+    await page.press("Save");
+    expect(page.screen).toMatchObject({ name: { name: "c.txt" }, part: "3 of 3" });
+    await page.press("Share");
+    expect(page.at).toBe("sent");
+    expect(shared).toEqual(["a.txt", "c.txt"]);
+    expect(page.saved.map(({ name }) => name)).toEqual(["b.txt"]);
+    expect(page.asked).toEqual(["use"]);
+  });
+});
+
 describe("the page that somebody's link opens", () => {
   test("encrypts for them, without a passkey", async () => {
     const page = open({ link: mine });
@@ -1757,6 +1840,16 @@ describe("the page that somebody's link opens", () => {
       await page.press(way);
       await page.press("Done");
       expect(page.screen.title).toBe("Drop files in to encrypt them");
+    }
+  });
+
+  test("a passkey that they have created themselves has nothing to do with it, so its recovery code isn't offered", async () => {
+    const page = open({ link: mine, created: [1], canSend: () => true });
+    for (const [way, then] of [["Send…", "sent"], ["Save", "saved"]] as const) {
+      await page.drop(...loose(file("a.txt")));
+      await page.press(way);
+      expect(page.at).toBe(then);
+      await page.press("Done");
     }
   });
 
