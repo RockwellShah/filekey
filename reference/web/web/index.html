@@ -217,6 +217,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 .points svg{position:absolute;top:2px;left:0;width:21px;height:21px;stroke-width:2.4;color:var(--accent);}
 .points h3{font-size:18px;line-height:25px;font-weight:600;letter-spacing:-.012em;}
 .points p{margin-top:4px;font-size:16px;line-height:24px;color:var(--muted);text-wrap:pretty;}
+.whole{white-space:nowrap;}
 .end{margin-top:52px;font-size:16px;line-height:24px;font-weight:500;text-align:center;}
 
 /* Only where there's a pointer: after a tap with a finger, it would stay. */
@@ -375,7 +376,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 		<li><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg><h3>Free &amp; Open Source</h3><p>No subscription. The code is public under GPLv3, so anyone can check it.</p></li>
 		<li><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg><h3>Accountless</h3><p>No logins, no tracking, and no account that anyone could suspend.</p></li>
 		<li class="for-you"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg><h3>Passkey-Based Encryption</h3><p>No passwords or PGP keys. Works with your device, password manager or security key.</p></li>
-		<li><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg><h3>No Cloud</h3><p>Files are sealed with AES-256 on your device. Nothing is ever uploaded.</p></li>
+		<li><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg><h3>No Cloud</h3><p>Files are sealed with <span class="whole">AES-256</span> on your device. Nothing is ever uploaded.</p></li>
 		<li class="for-you"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg><h3>Files From Anyone</h3><p>Send someone your link, and they can encrypt files that only you can open.</p></li>
 		<li class="for-you"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg><h3>Recovery Codes</h3><p>Save your 24 words in case you lose your passkey. They work even without filekey.app.</p></li>
 		<li><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg><h3>Folders &amp; Large Files</h3><p>Encrypt whole folders and <span class="for-mouse">multi-gigabyte files easily</span><span class="for-touch">large files</span>.</p></li>
