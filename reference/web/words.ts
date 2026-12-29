@@ -233,9 +233,10 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
           low: [{ does: "close", label: "Done" }],
         };
       }
+      const thing = `One ${after.more ? "more" : "last"} thing`;
       return {
         icon: "shield",
-        title: after.how === "saved" ? "Saved. One last thing" : "One last thing",
+        title: after.how === "saved" ? `Saved. ${thing}` : thing,
         text: ["If you lose your passkey, a recovery code is the only way back into your files.", ...(after.keepOpen ? [KEEP_OPEN] : [])],
         buttons: [{ does: "use", label: "Get My Recovery Code", main: true }],
         low: [{ does: "close", label: "Not Now" }],

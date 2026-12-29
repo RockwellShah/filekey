@@ -54,8 +54,8 @@ export function deploymentRpId(): string {
 /** This passkey can't do PRF, so it can't encrypt files. One that was being created has been saved all the same. */
 export class PasskeyWithoutPrf extends Error {}
 
-/** Which passkey it is, in the browser's words. */
-export type NewPasskey = PublicKeyCredentialDescriptor;
+/** A passkey that has just been created. `id` is what the browser calls it, and `descriptor` is how it wants to hear that. */
+export interface NewPasskey { id: string; descriptor: PublicKeyCredentialDescriptor }
 
 /**
  * Enroll a new passkey with the PRF extension enabled (§4.1). Throws PasskeyWithoutPrf if it was saved but can't do PRF.
@@ -103,21 +103,22 @@ export async function enrollPasskey(displayName: string, signal?: AbortSignal): 
     throw new PasskeyWithoutPrf("this authenticator/browser does not support the PRF extension");
   }
   const transports = (cred.response as AuthenticatorAttestationResponse).getTransports?.() as AuthenticatorTransport[] | undefined;
-  return { type: "public-key", id: cred.rawId, transports };
+  return { id: cred.id, descriptor: { type: "public-key", id: cred.rawId, transports } };
 }
 
 /**
- * Perform a PRF assertion and return the 32-byte prf_secret (§4.1). Throws PasskeyWithoutPrf if the passkey gives none.
+ * Perform a PRF assertion and return the 32-byte prf_secret (§4.1), and what the browser calls the passkey that it's from.
+ * Throws PasskeyWithoutPrf if the passkey gives none.
  * Uses a discoverable-credential get() with no allowCredentials, unless it has to be the one that has `only` just been created.
  * `signal` closes the browser's window.
  */
-export async function getPrfSecret(signal?: AbortSignal, only?: NewPasskey): Promise<Uint8Array> {
+export async function getPrfSecret(signal?: AbortSignal, only?: NewPasskey): Promise<{ secret: Uint8Array; id: string }> {
   const assertion = (await navigator.credentials.get({
     signal,
     publicKey: {
       rpId: deploymentRpId(),
       challenge: bs(randomBytes(32)),
-      allowCredentials: only && [only],
+      allowCredentials: only && [only.descriptor],
       userVerification: "required", // MUST match enrollment: PRF returns a different secret without UV (see enrollPasskey)
       timeout: 60_000,
       extensions: {
@@ -130,10 +131,10 @@ export async function getPrfSecret(signal?: AbortSignal, only?: NewPasskey): Pro
   const ext = assertion.getClientExtensionResults() as { prf?: { results?: { first?: ArrayBuffer } } };
   const first = ext.prf?.results?.first;
   if (!first) throw new PasskeyWithoutPrf("no PRF output returned");
-  const out = new Uint8Array(first);
-  if (out.length !== 32) {
-    out.fill(0);
-    throw new Error(`PRF output is ${out.length} bytes, expected 32`);
+  const secret = new Uint8Array(first);
+  if (secret.length !== 32) {
+    secret.fill(0);
+    throw new Error(`PRF output is ${secret.length} bytes, expected 32`);
   }
-  return out;
+  return { secret, id: assertion.id };
 }

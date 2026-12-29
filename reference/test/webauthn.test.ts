@@ -19,7 +19,7 @@ describe("enrollPasskey", () => {
       value: {
         create: async ({ publicKey }: { publicKey: PublicKeyCredentialCreationOptions }) => {
           asked = publicKey;
-          return { rawId: id, response, getClientExtensionResults: () => ({ prf }) };
+          return { id: "the new one", rawId: id, response, getClientExtensionResults: () => ({ prf }) };
         },
       },
     });
@@ -41,9 +41,9 @@ describe("enrollPasskey", () => {
 
   test("says which passkey it is, and how to reach it where the browser knows that", async () => {
     prf = { enabled: true };
-    expect(await enrollPasskey("FileKey")).toEqual({ type: "public-key", id, transports: undefined });
+    expect(await enrollPasskey("FileKey")).toEqual({ id: "the new one", descriptor: { type: "public-key", id, transports: undefined } });
     response = { getTransports: () => ["internal", "hybrid"] };
-    expect(await enrollPasskey("FileKey")).toEqual({ type: "public-key", id, transports: ["internal", "hybrid"] });
+    expect(await enrollPasskey("FileKey")).toEqual({ id: "the new one", descriptor: { type: "public-key", id, transports: ["internal", "hybrid"] } });
   });
 
   test("scrubs a PRF secret that comes at once", async () => {

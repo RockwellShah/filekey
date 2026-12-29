@@ -23,7 +23,7 @@ const STEPS: Step[] = [
   ...MADE.flatMap((made) => both.flatMap((many) => both.flatMap((original) => both.map((keepOpen): Step => ({ at: "sent", made, name: savedAs(made), many, original, keepOpen }))))),
   ...both.map((several): Step => ({ at: "code", code: "abandon ".repeat(23) + "art", several })),
   ...both.map((send): Step => ({ at: "link", link: "https://filekey.app/web/#to=abc", send })),
-  ...[...HOWS, "sent" as const].flatMap((how) => both.map((keepOpen): Step => ({ at: "offer", after: { how, keepOpen } }))),
+  ...[...HOWS, "sent" as const].flatMap((how) => both.flatMap((keepOpen) => both.map((more): Step => ({ at: "offer", after: { how, keepOpen, more } })))),
   ...WHYS.flatMap((why) => [
     ...PLACES.flatMap((place) => [
       ...both.flatMap((make) => both.map((press): Step => ({ at: "ask", why, make, press, place }))),

@@ -5,7 +5,7 @@ import {
   type Identity,
 } from "../src/index.js";
 import type { BundleItem } from "../web/bundle.js";
-import { decrypt, encrypt, freeName, kindOf, parcelOf } from "../web/crypt.js";
+import { BIG, decrypt, encrypt, freeName, kindOf, parcelOf } from "../web/crypt.js";
 
 // What the page encrypts and decrypts with. The files are the same as before, so what's checked here most is that they
 // still go both ways.
@@ -187,6 +187,22 @@ describe("the key", () => {
     const read = encrypt(parcelOf([loose("a.txt")]), { self: watched().keys }, (done, total) => done === total && stop());
     stop = read.cancel;
     await expect(read.result).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  test("goes when there's no worker for a big job", async () => {
+    const real = globalThis.Worker, file = { size: BIG, name: "big.bin", type: "" } as File;
+    globalThis.Worker = class { constructor() { throw new Error("no workers here"); } } as unknown as typeof Worker;
+    try {
+      for (const job of [(keys: Identity) => encrypt(parcelOf([{ path: "big.bin", file, fromFolder: false }]), { self: keys }, quiet), (keys: Identity) => decrypt(file, keys, quiet)]) {
+        const { keys, copies } = watched();
+        const { result, cancel } = job(keys);
+        await expect(result).rejects.toThrow("no workers here");
+        cancel();
+        expect(copies.map(zeros)).toEqual([true]);
+      }
+    } finally {
+      globalThis.Worker = real;
+    }
   });
 
   test("encrypts nothing any more once it has been wiped", async () => {
