@@ -4,15 +4,14 @@ import type { Progress } from "./blob-encrypt.js";
 export interface Saved {
   /**
    * "saved": it's in the place the person chose. "handed": the browser downloads it, and doesn't say when that's done, or
-   * whether it worked. "instead": it's downloaded because it couldn't be written in the place they chose. "cancelled": they
-   * changed their mind.
+   * whether it worked. "cancelled": they changed their mind. "failed": it couldn't be written in the place they chose.
    */
-  how: "saved" | "handed" | "instead" | "cancelled";
+  how: "saved" | "handed" | "cancelled" | "failed";
   /** What it's called there. In the browser's window, the person can give it another name. */
   name: string;
   /**
-   * It's "cancelled", but they had chosen a place already, which is the one with that `name`. The browser empties a file as soon
-   * as it's to be replaced, so whatever was there before is gone.
+   * It isn't there, but the place was chosen already. The browser empties a file as soon as it's to be replaced, so whatever was
+   * there before is gone.
    */
   emptied?: boolean;
 }
@@ -60,9 +59,6 @@ const unless = <T>(signal: AbortSignal, work: Promise<T>) => new Promise<T>((res
   work.then(resolve, reject);
 });
 
-/** That long, in ms, tidying up can take without anybody having to know. */
-const SOON = 2000;
-
 /**
  * The places where something is being taken away again. Whatever is saved there next waits until that's done, or it would be
  * taken away too.
@@ -73,30 +69,30 @@ export const tidying = () => leaving.size > 0;
 
 /**
  * Saves it. Where the browser has a window for that (Chrome and Edge), the person chooses the place, and it's known when the
- * file is written; `onProgress` is called while that lasts, and `signal` gives it up. If they do that so late that the file is
- * there all the same, it's deleted again. `left` is called if that doesn't work, or takes long, and what it returns once the
- * file is gone after all. Everywhere else the browser downloads it, the way it does with any file.
+ * file is written; `onProgress` is called while that lasts, and `signal` gives it up. If they do that so late that the file may
+ * be there all the same, `left` is called with its name, and what that returns once it turns out that it isn't. Everywhere else,
+ * and with `toDownloads`, the browser downloads it, the way it does with any file.
  */
-export async function saveFile(blob: Blob, name: string, onProgress: Progress, signal: AbortSignal, left: (name: string) => () => void): Promise<Saved> {
+export async function saveFile(blob: Blob, name: string, onProgress: Progress, signal: AbortSignal, toDownloads: boolean, left: (name: string) => () => void): Promise<Saved> {
   const picker = (window as unknown as { showSaveFilePicker?: (o: { suggestedName: string }) => Promise<FileHandle> }).showSaveFilePicker;
-  if (!picker) return download(blob, name, "handed");
+  if (!picker || toDownloads) return download(blob, name);
   let place: FileHandle;
   try {
     place = await picker.call(window, { suggestedName: name });
   } catch (e) {
     const why = (e as Error).name;
     if (why === "AbortError" || signal.aborted) return { how: "cancelled", name };
-    console.error("FileKey: the browser's window for saving didn't work, so it's downloaded instead.", e);
-    // These say that it didn't open. With anything else, the person did choose a place, and it can't be written there.
-    return download(blob, name, ["SecurityError", "NotAllowedError", "TypeError"].includes(why) ? "handed" : "instead");
+    console.error("FileKey: the browser's window for saving didn't work.", e);
+    // These say that it didn't open. With anything else, the person did choose a place, and nothing can be written there. Then
+    // whatever is there stays.
+    return ["SecurityError", "NotAllowedError", "TypeError"].includes(why) ? download(blob, name) : { how: "failed", name };
   }
   try {
     await write(blob, place, onProgress, signal, left);
     return { how: "saved", name: place.name };
   } catch (e) {
-    if (signal.aborted) return { how: "cancelled", name: place.name, emptied: true };
-    console.error("FileKey: it couldn't be saved there, so it's downloaded instead.", e);
-    return download(blob, name, "instead");
+    if (!signal.aborted) console.error("FileKey: it couldn't be saved there.", e);
+    return { how: signal.aborted ? "cancelled" : "failed", name: place.name, emptied: true };
   }
 }
 
@@ -118,32 +114,30 @@ async function write(blob: Blob, place: FileHandle, onProgress: Progress, signal
     await unless(signal, closing);
   } catch (e) {
     // What was written so far goes away. But once the browser is finishing the file, that can't be stopped any more. For a big one
-    // it takes seconds, because it's checked first, and on a slow disk much longer.
-    const came = closing ? closing.then(() => blob.size) : Promise.resolve(opening).then((file) => file?.abort()).then(() => 0);
-    const gone = came.catch(() => 0).then((size) => takeAway(place, size));
-    const over = gone.catch(() => {}).then(() => void leaving.delete(place));
-    leaving.set(place, over);
-    if (closing && signal.aborted) {
-      let takeBack: (() => void) | undefined;
-      const say = () => void (takeBack ??= left(place.name));
-      const soon = setTimeout(say, SOON);
-      gone.then(() => (clearTimeout(soon), takeBack?.()), (e) => (say(), console.error("FileKey: what was cancelled couldn't be deleted.", e)));
-    }
-    // The download that comes instead may be for the same folder, where the name is free after this. It isn't held up for long, though.
-    if (!signal.aborted) await Promise.race([over, new Promise((done) => setTimeout(done, SOON))]);
+    // it takes seconds, because it's checked first, and on a slow disk much longer. Then it's there all the same, and it stays: by
+    // the time that the page gets to know, it may be something else that has been saved there since.
+    const takeBack = closing && signal.aborted ? left(place.name) : undefined;
+    const tidy = async () => {
+      try {
+        if (closing) return await closing;
+        await (await opening)?.abort();
+      } catch {} // it isn't there, then
+      await takeAway(place);
+      takeBack?.();
+    };
+    leaving.set(place, tidy().catch(() => {}).then(() => void leaving.delete(place)));
     throw e;
   }
 }
 
 /**
  * The browser makes an empty file as soon as the place is chosen, before the page gets to know it, and empties one that's to
- * be replaced. If nothing gets written after all, it mustn't stay there and look like the real one, and neither must a whole
- * one that was cancelled. `size`: how much of it is there. With any other size, it's something that has been saved there
- * since, from another tab, say.
+ * be replaced. If nothing gets written after all, it mustn't stay there and look like the real one. If it isn't empty, it's
+ * something that has been saved there since, from another tab, say.
  */
-async function takeAway(place: FileHandle, size: number): Promise<void> {
+async function takeAway(place: FileHandle): Promise<void> {
   try {
-    if ((await place.getFile()).size === size) await place.remove!();
+    if (!(await place.getFile()).size) await place.remove!();
   } catch (e) {
     if ((e as Error).name !== "NotFoundError") throw e; // or it's gone already
   }
@@ -155,13 +149,13 @@ async function takeAway(place: FileHandle, size: number): Promise<void> {
  */
 export const downloadTime = (bytes: number) => Math.min(600_000, Math.max(60_000, Math.ceil(bytes / MB) * 1000));
 
-function download(blob: Blob, name: string, how: "handed" | "instead"): Saved {
+function download(blob: Blob, name: string): Saved {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), downloadTime(blob.size)); // it ends with the page in any case
-  return { how, name };
+  return { how: "handed", name };
 }
 
 /** A phone or a tablet. */
