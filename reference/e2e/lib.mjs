@@ -156,6 +156,12 @@ export async function firstVisit(browser, filePath) {
       const folder = () => navigator.storage.getDirectory();
       const value = async ({ suggestedName }) => (await folder()).getFileHandle((window.savedAs = suggestedName), { create: true });
       Object.defineProperty(window, "showSaveFilePicker", { value, configurable: true });
+      // The browser checks a file before it's there, which takes a moment.
+      const { close } = FileSystemWritableFileStream.prototype;
+      FileSystemWritableFileStream.prototype.close = async function () {
+        await new Promise((checked) => setTimeout(checked, 500));
+        return close.call(this);
+      };
       window.whatWasSaved = async () => {
         const file = await (await (await folder()).getFileHandle(window.savedAs)).getFile();
         return { name: file.name, bytes: Array.from(new Uint8Array(await file.arrayBuffer())) };
@@ -163,8 +169,10 @@ export async function firstVisit(browser, filePath) {
     });
     await openApp(page, STAGING);
     const save = async () => {
+      const title = await page.$("#box h1");
       await page.click('#box [data-does="save"]');
       await boxSaved(page);
+      if (!(await title.evaluate((h1) => h1.isConnected))) throw new Error("the screen didn't stay as it was while saving");
       const { name, bytes } = await page.evaluate(() => window.whatWasSaved());
       return { name, bytes: Buffer.from(bytes) };
     };
@@ -197,7 +205,7 @@ export async function firstVisit(browser, filePath) {
   }
 }
 
-/** Someone who has lost their passkey, in the recovery tool, with the words that were shown and a file. The eye hides the words. */
+/** Someone who has lost their passkey, in the recovery tool, with the words that were shown and a file. The eye hides the words, and an X takes a wrong file out. */
 async function openWithCode(page, words, { name, bytes }) {
   await page.fill("#rec", words.join(" "));
   const looks = () => page.$eval("#rec", (field) => getComputedStyle(field).webkitTextSecurity);
@@ -205,12 +213,19 @@ async function openWithCode(page, words, { name, bytes }) {
     await page.click("#eye");
     if (await looks() !== wanted) throw new Error(`the eye in the recovery code's field: ${await looks()} instead of ${wanted}`);
   }
-  await page.setInputFiles("#picker", { name, mimeType: "", buffer: bytes });
+  await page.setInputFiles("#picker", [{ name: "wrong.txt", mimeType: "", buffer: Buffer.from("no") }, { name, mimeType: "", buffer: bytes }]);
+  await page.click("#files_list li:first-child button");
   await page.click("#go");
   await page.waitForSelector("#out .res, #msg:not([hidden])", { timeout: 60000 });
-  if (!(await page.locator("#out .ok").count())) throw new Error("the recovery tool says: " + (await page.locator("#out, #msg").allInnerTexts()).join(" ").trim());
+  if (!(await page.locator("#out .ok").count()) || (await page.locator("#out .err").count())) throw new Error("the recovery tool says: " + (await page.locator("#out, #msg").allInnerTexts()).join(" ").trim());
   const [download] = await Promise.all([page.waitForEvent("download"), page.click("#out .ok a")]);
-  return captured(download);
+  const opened = await captured(download);
+  // A quarter of an hour later, and back from another tab, the code isn't there any more.
+  await page.clock.install();
+  await page.clock.fastForward(15 * 60_000);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  if (await page.inputValue("#rec")) throw new Error("the recovery code is still there after a quarter of an hour");
+  return opened;
 }
 
 /** The same in the file for keeping, opened from the disk and without a connection. */

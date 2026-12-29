@@ -231,7 +231,7 @@ window.addEventListener("keydown", (e) => {
   if (menuOpen()) {
     openMenu(false);
     menuButton.focus();
-  } else if (flow.step.at !== "ready") flow.close(); // what isn't saved yet only goes away with its own button
+  } else if (view.at !== "ready") flow.close(); // what isn't saved yet only goes away with its own button
 });
 const brand = $<HTMLAnchorElement>("brand");
 if (guest) {
@@ -269,8 +269,16 @@ const SEEN = "filekey-seen-version";
 interface Notice { text: string; parts: Node[]; urgent: boolean }
 let news: Notice[] = [], telling: Notice | undefined;
 
-function showNotice(): void {
-  const now = news.find(({ urgent }) => urgent) ?? (flow.idle ? news[0] : undefined); // Update loads the page again
+/**
+ * `anew`: there's more to say, or they've just come back. Otherwise something new only comes up at the start: when a file is
+ * saved or shared, the screen stays as it is, and so does what's here.
+ */
+function showNotice(anew = false): void {
+  const { step, idle } = flow; // Update loads the page again
+  const saving = step.at === "work" && step.doing === "saving";
+  const now = news.find(({ urgent }) => urgent)
+    ?? (idle && (anew || step.at === "start") ? news[0] : undefined)
+    ?? (idle || saving ? news.find((one) => one === telling) : undefined);
   if (now === telling) return;
   telling = now;
   const notice = $("notice");
@@ -284,11 +292,11 @@ function tell(text: string, action: HTMLElement | null, urgent = false): void {
   for (const button of [action, later]) {
     button?.addEventListener("click", () => {
       news = news.filter((other) => other.text !== text); // it may have been said twice
-      showNotice();
+      showNotice(true);
     });
   }
   news.unshift({ text, parts: [el("span", "", text), action, later].filter((part) => part !== null), urgent });
-  showNotice();
+  showNotice(true);
 }
 
 /** The version that they've been told about. */
@@ -320,6 +328,7 @@ setInterval(() => flow.tick(), 5000);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   flow.tick();
+  showNotice(true);
   void checkVersion();
 });
 // The browser may keep a page that was left, or put one to sleep, and bring it back later as it was. The keys don't stay for that.

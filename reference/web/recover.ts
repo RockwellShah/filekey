@@ -35,14 +35,19 @@ body{margin:0;font-family:-apple-system,system-ui,"Segoe UI",Roboto,sans-serif;c
 textarea,input[type=text]{width:100%;border:1px solid #0000001f;border-radius:10px;padding:12px 14px;font-size:15px;font-family:inherit;color:#0d0d0d;outline:none;background:#fff}
 textarea{display:block;min-height:84px;padding-right:50px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;line-height:1.6}
 .field{position:relative}
-#eye{position:absolute;top:3px;right:3px;width:44px;height:44px;padding:10px;border:none;border-radius:8px;background:none;color:#777;cursor:pointer;-webkit-tap-highlight-color:transparent}
-#eye:hover{color:#0d0d0d}
+#eye,#files_list button{width:44px;height:44px;padding:0;border:none;border-radius:8px;background:none;color:#777;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#eye:hover,#files_list button:hover{color:#0d0d0d}
+#eye svg,#files_list svg{display:block;margin:auto}
+#eye{position:absolute;top:3px;right:3px}
 textarea:focus,input[type=text]:focus{border-color:#1377f9aa}
 #drop{border:1.5px dashed #c8c8ce;border-radius:12px;padding:26px;text-align:center;color:#666;cursor:pointer;background:#fbfbfd;font-size:14px}
 #drop:hover{border-color:#9aa}
 #drop.over{border-color:#1377F9;background:#1377f90d;color:#1377F9}
 #files_list{list-style:none;padding:0;margin:12px 0 0}
-#files_list li{font-size:13px;color:#444;padding:3px 0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all}
+#files_list li{display:flex;align-items:center;gap:8px;font-size:13px;color:#444;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all}
+#files_list span{flex:1;padding:3px 0}
+#files_list button{flex:none;height:28px;margin-right:3px}
+@media (pointer:coarse){#files_list button{height:44px}}
 #go{background:#1377F9;color:#fff;border:none;border-radius:10px;padding:13px 22px;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit}
 #go:hover{background:#0e63d6}
 #go:disabled{opacity:.5;cursor:default}
@@ -108,7 +113,7 @@ const outEl = byId<HTMLElement>("out");
 const msgEl = byId<HTMLElement>("msg");
 const goEl = byId<HTMLButtonElement>("go");
 
-let chosen: File[] = [];
+const chosen: File[] = [];
 
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -118,13 +123,26 @@ const fmtSize = (n: number) => (n < 1024 ? `${n}\u00a0B` : n < 1048576 ? `${(n /
 // filename can otherwise use RLO to disguise its extension on display/save (e.g. "x<RLO>gpj.exe").
 const sanitize = (n: string) => (n.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/[/\\]/g, "_").replace(/[\x00-\x1f]/g, "").trim() || "decrypted").slice(0, 200);
 
-function renderList() {
-  listEl.innerHTML = chosen.map((f) => `<li>${escapeHtml(f.name)} &middot; ${fmtSize(f.size)}</li>`).join("");
-}
+const icon = (path: string, size: number) =>
+  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+
 function addFiles(fl: FileList | null) {
-  if (!fl) return;
-  for (const f of Array.from(fl)) chosen.push(f);
-  renderList();
+  for (const file of Array.from(fl ?? [])) {
+    chosen.push(file);
+    const li = document.createElement("li"), x = document.createElement("button");
+    li.innerHTML = `<span>${escapeHtml(file.name)} &middot; ${fmtSize(file.size)}</span>`;
+    x.type = "button";
+    x.setAttribute("aria-label", `Remove ${file.name}`);
+    x.innerHTML = icon("M6 6l12 12M18 6 6 18", 20);
+    x.addEventListener("click", () => {
+      chosen.splice(chosen.indexOf(file), 1);
+      // With the keyboard, the next X is at hand then.
+      if (x.matches(":focus-visible")) ((li.nextElementSibling ?? li.previousElementSibling)?.querySelector("button") ?? dropEl).focus();
+      li.remove();
+    });
+    li.append(x);
+    listEl.append(li);
+  }
 }
 function setMsg(t: string) {
   msgEl.textContent = t;
@@ -142,7 +160,7 @@ function drawEye() {
     ? { webkitTextSecurity: "disc", letterSpacing: "-.1em", minHeight: `${recEl.getBoundingClientRect().height}px` }
     : { webkitTextSecurity: "", letterSpacing: "", minHeight: "" });
   eyeEl.setAttribute("aria-label", hidden ? "Show the code" : "Hide the code");
-  eyeEl.innerHTML = `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${hidden ? EYE_CROSSED_OUT : EYE}"/></svg>`;
+  eyeEl.innerHTML = icon(hidden ? EYE_CROSSED_OUT : EYE, 24);
 }
 if ("webkitTextSecurity" in recEl.style) drawEye(); // Firefox has it too, since 2023
 else eyeEl.remove();
@@ -160,11 +178,21 @@ for (const e of ["dragenter", "dragover", "dragleave", "drop"]) document.addEven
   if (e === "drop") addFiles(dataTransfer.files);
 });
 goEl.addEventListener("click", () => void run());
-// Whoever goes back to this page later doesn't find the code there.
-addEventListener("pagehide", () => {
+
+/** The code doesn't stay here any longer than the app shows one (CODE_STAYS in flow.ts), counted from the last thing that somebody did. */
+const CODE_STAYS = 15 * 60_000;
+let used = Date.now();
+for (const e of ["pointerdown", "keydown", "input", "change", "drop"]) addEventListener(e, () => { used = Date.now(); }, { capture: true });
+function forgetCode() {
+  if (!recEl.value) return;
   recEl.value = "";
   setMsg(""); // it can have some of the words
-});
+}
+const lapse = () => { if (Date.now() - used >= CODE_STAYS) forgetCode(); };
+setInterval(lapse, 5000);
+document.addEventListener("visibilitychange", lapse); // in a tab that sleeps, no timer runs
+// Whoever goes back to this page later doesn't find the code there, either.
+addEventListener("pagehide", forgetCode);
 
 // Canonicalize a pasted site to a bare lowercase host (handles https://host/path, ports, trailing dot).
 function canonSite(s: string): string {
@@ -246,7 +274,9 @@ async function run() {
     painted = now;
     goEl.textContent = `Decrypting… ${fmtSize(done)} of ${fmtSize(total)}`;
   };
-  for (const f of chosen) {
+  // One after the other. What's added meanwhile comes too, and what's taken out before its turn doesn't.
+  const done = new Set<File>();
+  for (let f; (f = chosen.find((file) => !done.has(file))); done.add(f)) {
     let copy: Uint8Array | undefined; // each identity has one of masterPrk
     try {
       // Streamed, so files bigger than memory open: read in slices, plaintext kept as Blob parts. Still
