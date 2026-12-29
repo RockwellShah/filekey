@@ -108,7 +108,8 @@ let chosen: File[] = [];
 
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`);
+// The number and its unit stay on one line.
+const fmtSize = (n: number) => (n < 1024 ? `${n}\u00a0B` : n < 1048576 ? `${(n / 1024).toFixed(1)}\u00a0KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)}\u00a0MB` : `${(n / 1073741824).toFixed(2)}\u00a0GB`);
 // Also strip Unicode bidi override/isolate controls (U+202A–202E, U+2066–2069): a sender-controlled
 // filename can otherwise use RLO to disguise its extension on display/save (e.g. "x<RLO>gpj.exe").
 const sanitize = (n: string) => (n.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/[/\\]/g, "_").replace(/[\x00-\x1f]/g, "").trim() || "decrypted").slice(0, 200);
