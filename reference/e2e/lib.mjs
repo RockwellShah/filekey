@@ -132,6 +132,20 @@ const boxSaved = (page, timeout = 45000) => page.waitForFunction(() => window.on
 
 const captured = async (download) => ({ name: download.suggestedFilename(), bytes: readFileSync(await download.path()) });
 
+/** Saves what's ready in the box, as a download. */
+async function saveBox(page, timeout) {
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout }), page.click('#box [data-does="save"]')]);
+  await boxSaved(page);
+  return captured(download);
+}
+
+/** The menu's page with both ways back in: the recovery code and a backup key. */
+async function openRecovery(page) {
+  await page.click("#menuBtn");
+  await page.click('#menu [data-does="recovery"]');
+  await boxAt(page, ["recovery"]);
+}
+
 /** Upload file(s) -> wait for the result -> click its Save -> capture the output bytes.
  *  Works for both encrypt (upload plaintext) and decrypt (upload .filekey): same UI mechanics.
  *  `folder: true` takes a path to a folder, and needs the box. */
@@ -140,9 +154,7 @@ export async function dropAndSave(page, filePaths, { timeout = 120000, folder = 
   if (await isBox(page)) {
     await giveBox(page, folder ? filePaths : paths, folder ? "#folder" : "#files");
     if ((await boxAt(page, ["ready", "trouble"], timeout)) === "trouble") throw new Error("the box says: " + (await page.locator("#box .now:not(.drop)").innerText()));
-    const [download] = await Promise.all([page.waitForEvent("download", { timeout }), page.click('#box [data-does="save"]')]);
-    await boxSaved(page);
-    return captured(download);
+    return saveBox(page, timeout);
   }
   const before = await page.locator(".std_download").count();
   await page.setInputFiles("#file_input", paths);
@@ -194,25 +206,48 @@ export async function firstVisit(browser, filePath) {
     const { credentials: [passkey] } = await client.send("WebAuthn.getCredentials", { authenticatorId });
     if (passkey.userName !== "My first passkey") throw new Error(`the new passkey is called ${passkey.userName}`);
     const encrypted = await save();
-    const codeInMenu = async () => {
-      await page.click("#menuBtn");
-      await page.click('#menu [data-does="code"]');
-      await boxAt(page, ["offer"]);
-    };
-    await codeInMenu();
-    await page.click('#box [data-does="use"]');
+    await openRecovery(page);
+    await page.click('#box [data-does="showCode"]');
     await boxAt(page, ["code"]);
     const words = await page.locator("#box ol li").allInnerTexts();
     const [download] = await Promise.all([page.waitForEvent("download"), page.click('#box a[href="/recover.html"]')]);
     const tool = await captured(download);
     await page.click('#box [data-does="close"]');
-    await codeInMenu();
+    await openRecovery(page);
     const [tab] = await Promise.all([context.waitForEvent("page"), page.click('#box a[href="/recovery/"]')]);
     const recovered = await openWithCode(tab, words, encrypted);
     await page.click('#box [data-does="close"]');
     await giveBox(page, { name: encrypted.name, mimeType: "", buffer: encrypted.bytes });
     await boxAt(page, ["ready"]);
     return { encrypted, words, recovered, tool, decrypted: await save() };
+  } finally {
+    await context.close();
+  }
+}
+
+/** Someone who sets up a backup key, on a security key, and then loses their passkey. Returns a file that was encrypted before that,
+ *  the recovery file, and what the backup key opened with the two of them. */
+export async function backupKey(browser, filePath) {
+  const { context, page, client, authenticatorId } = await newSession(browser);
+  try {
+    await gotoAndAuth(page, STAGING, { create: true });
+    const encrypted = await dropAndSave(page, filePath);
+    await openRecovery(page);
+    await page.click('#box [data-does="setUp"]');
+    await boxAt(page, ["name"]);
+    await client.send("WebAuthn.addVirtualAuthenticator", { options: { ...VAUTH, transport: "usb" } });
+    await client.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId, enabled: false }); // so the new one goes to the other
+    await page.click('#box [data-does="make"]');
+    await boxAt(page, ["ready"]);
+    const recoveryFile = await saveBox(page);
+    await page.click('#box [data-does="close"]');
+    await client.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
+    await openRecovery(page);
+    await page.click('#box [data-does="bring"]');
+    await boxAt(page, ["bring"]);
+    await page.setInputFiles("#files", [encrypted, recoveryFile].map(({ name, bytes }) => ({ name, mimeType: "", buffer: bytes })));
+    await boxAt(page, ["ready"]);
+    return { encrypted, recoveryFile, opened: await saveBox(page) };
   } finally {
     await context.close();
   }
