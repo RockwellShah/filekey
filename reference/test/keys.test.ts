@@ -74,7 +74,7 @@ describe("the recovery code", () => {
     const got = (await recoveryCode(signal, null))!;
     expect(got.code.split(" ")).toHaveLength(24);
     expect(decodeRecoveryBip39(got.code)).toEqual(masterPrkFromPrfSecret(passkey(1)));
-    expect(got.identity.staticPkRaw).toEqual((await deriveIdentityFromPrf(passkey(1), new Namespace("filekey.app"))).staticPkRaw);
+    expect(got.of.staticPkRaw).toEqual((await deriveIdentityFromPrf(passkey(1), new Namespace("filekey.app"))).staticPkRaw);
   });
 
   test("isn't shown for another passkey than the one that has been used, also when its keys are gone", async () => {
@@ -83,7 +83,7 @@ describe("the recovery code", () => {
     answer = passkey(1);
     const got = (await recoveryCode(signal, { staticPkRaw, namespace }))!;
     expect(decodeRecoveryBip39(got.code)).toEqual(masterPrkFromPrfSecret(passkey(1)));
-    expect(got.identity.masterPrk).toEqual(masterPrkFromPrfSecret(passkey(1))); // it can be used again
+    expect(got.of).toEqual({ staticPkRaw, namespace }); // and no keys
     answer = passkey(2);
     expect(await recoveryCode(signal, { staticPkRaw, namespace })).toBeNull();
   });

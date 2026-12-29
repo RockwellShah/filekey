@@ -10,7 +10,7 @@ FileKey runs in your browser at **[filekey.app/web](https://filekey.app/web/)**.
    A file, several at once, or a whole folder. On a phone, tap **Choose Files**.
 
 2. **Use your passkey**<br>
-   The first time, FileKey creates one with you. It's kept in your password manager or security key (iCloud Keychain, Google Password Manager, 1Password, a YubiKey, etc.). FileKey asks for it again when you haven't used it for 15 minutes.
+   The first time, FileKey creates one with you. It's kept in your password manager or security key (iCloud Keychain, Google Password Manager, 1Password, a YubiKey, etc.). FileKey asks for it every time. Files that you drop in together need it once, unless you leave them waiting for 5 minutes.
 
 3. **Save the encrypted file**<br>
    It's called `name.filekey`. Your original stays where it is, not encrypted. Several files or a folder become one `.zip.filekey`.

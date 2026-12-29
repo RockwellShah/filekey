@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { unzipSync } from "fflate";
 import {
   decodeShareKey, deriveIdentityFromPrf, encodeShareKey, encryptToSelf, encryptToShareKey, Namespace, NamespaceSet, parseHeader,
@@ -114,6 +114,54 @@ describe("there and back", () => {
       expect(seen).toEqual([...seen].sort((a, b) => a - b));
       expect(seen[0]!).toBeLessThan(400_000);
     }
+  });
+});
+
+describe("the key", () => {
+  const zeros = (bytes: Uint8Array) => bytes.every((byte) => !byte);
+  const arrays = Object.getPrototypeOf(Uint8Array.prototype) as Uint8Array, { set } = arrays;
+  const copiesOf = new Map<unknown, Uint8Array[]>();
+  beforeAll(() => {
+    arrays.set = function (from, at) {
+      copiesOf.get(from)?.push(this);
+      return set.call(this, from, at);
+    };
+  });
+  afterAll(() => void (arrays.set = set));
+  /** Keys that the page has, and every copy that's made of the one that matters. */
+  const watched = () => {
+    const masterPrk = mine.masterPrk!.slice(), copies: Uint8Array[] = [];
+    copiesOf.set(masterPrk, copies);
+    return { keys: { ...mine, masterPrk }, copies };
+  };
+
+  test("can be wiped while it's in use: each job has a copy, which goes when the job is over", async () => {
+    // A folder becomes a .zip first, so its key is only needed later.
+    for (const parcel of [parcelOf([loose("a.jpg")]), parcelOf([inFolder("Photos/a.jpg")])]) {
+      const one = watched(), other = watched();
+      const locking = encrypt(parcel, { self: one.keys }, quiet);
+      one.keys.masterPrk.fill(0);
+      const locked = await locking.result;
+      const opening = decrypt(locked, other.keys, quiet);
+      other.keys.masterPrk.fill(0);
+      expect((await opening.result).metadata.filename).toBe(parcel.name);
+      expect([...one.copies, ...other.copies].map(zeros)).toEqual([true, true]);
+    }
+  });
+
+  test("also when it doesn't work out", async () => {
+    const { keys, copies } = watched();
+    const theirs = await encrypt(parcelOf([loose("a.txt")]), { self: another }, quiet).result;
+    await expect(decrypt(theirs, keys, quiet).result).rejects.toThrow();
+    expect(copies.map(zeros)).toEqual([true]);
+  });
+
+  test("encrypts nothing any more once it has been wiped", async () => {
+    const { keys } = watched();
+    const locked = await encrypt(parcelOf([loose("a.txt")]), { self: keys }, quiet).result;
+    keys.masterPrk.fill(0);
+    expect(() => encrypt(parcelOf([loose("a.txt")]), { self: keys }, quiet)).toThrow("these keys can't encrypt for yourself");
+    await expect(decrypt(locked, keys, quiet).result).rejects.toThrow();
   });
 });
 

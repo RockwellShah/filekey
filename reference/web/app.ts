@@ -320,4 +320,6 @@ document.addEventListener("visibilitychange", () => {
   flow.tick();
   void checkVersion();
 });
+// The browser may keep a page that was left, or put one to sleep, and bring it back later as it was. The keys don't stay for that.
+for (const gone of ["pagehide", "freeze"]) window.addEventListener(gone, () => flow.forget(), { capture: true });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {}); // it works offline, and can be installed
