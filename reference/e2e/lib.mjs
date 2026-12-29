@@ -156,6 +156,12 @@ export async function firstVisit(browser, filePath) {
       const folder = () => navigator.storage.getDirectory();
       const value = async ({ suggestedName }) => (await folder()).getFileHandle((window.savedAs = suggestedName), { create: true });
       Object.defineProperty(window, "showSaveFilePicker", { value, configurable: true });
+      // The browser checks a file before it's there, which takes a moment.
+      const { close } = FileSystemWritableFileStream.prototype;
+      FileSystemWritableFileStream.prototype.close = async function () {
+        await new Promise((checked) => setTimeout(checked, 500));
+        return close.call(this);
+      };
       window.whatWasSaved = async () => {
         const file = await (await (await folder()).getFileHandle(window.savedAs)).getFile();
         return { name: file.name, bytes: Array.from(new Uint8Array(await file.arrayBuffer())) };
@@ -163,8 +169,10 @@ export async function firstVisit(browser, filePath) {
     });
     await openApp(page, STAGING);
     const save = async () => {
+      const title = await page.$("#box h1");
       await page.click('#box [data-does="save"]');
       await boxSaved(page);
+      if (!(await title.evaluate((h1) => h1.isConnected))) throw new Error("the screen didn't stay as it was while saving");
       const { name, bytes } = await page.evaluate(() => window.whatWasSaved());
       return { name, bytes: Buffer.from(bytes) };
     };
