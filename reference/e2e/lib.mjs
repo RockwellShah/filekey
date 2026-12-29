@@ -197,7 +197,7 @@ export async function firstVisit(browser, filePath) {
   }
 }
 
-/** Someone who has lost their passkey, in the recovery tool, with the words that were shown and a file. The eye hides the words. */
+/** Someone who has lost their passkey, in the recovery tool, with the words that were shown and a file. The eye hides the words, and an X takes a wrong file out. */
 async function openWithCode(page, words, { name, bytes }) {
   await page.fill("#rec", words.join(" "));
   const looks = () => page.$eval("#rec", (field) => getComputedStyle(field).webkitTextSecurity);
@@ -205,10 +205,11 @@ async function openWithCode(page, words, { name, bytes }) {
     await page.click("#eye");
     if (await looks() !== wanted) throw new Error(`the eye in the recovery code's field: ${await looks()} instead of ${wanted}`);
   }
-  await page.setInputFiles("#picker", { name, mimeType: "", buffer: bytes });
+  await page.setInputFiles("#picker", [{ name: "wrong.txt", mimeType: "", buffer: Buffer.from("no") }, { name, mimeType: "", buffer: bytes }]);
+  await page.click("#files_list li:first-child button");
   await page.click("#go");
   await page.waitForSelector("#out .res, #msg:not([hidden])", { timeout: 60000 });
-  if (!(await page.locator("#out .ok").count())) throw new Error("the recovery tool says: " + (await page.locator("#out, #msg").allInnerTexts()).join(" ").trim());
+  if (!(await page.locator("#out .ok").count()) || (await page.locator("#out .err").count())) throw new Error("the recovery tool says: " + (await page.locator("#out, #msg").allInnerTexts()).join(" ").trim());
   const [download] = await Promise.all([page.waitForEvent("download"), page.click("#out .ok a")]);
   const opened = await captured(download);
   // A quarter of an hour later, and back from another tab, the code isn't there any more.

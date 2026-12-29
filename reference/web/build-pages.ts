@@ -247,16 +247,20 @@ write(join(webDir, "recovery", "index.html"), layout({
 .rec textarea{min-height:108px;padding:14px 54px 14px 16px;border:1px solid var(--border-strong);resize:vertical;field-sizing:content;}
 .rec textarea::placeholder{color:var(--muted);opacity:1;}
 .rec .field{position:relative;}
-.rec #eye{position:absolute;top:5px;right:5px;width:44px;height:44px;padding:10px;border:0;border-radius:12px;background:none;color:var(--muted);cursor:pointer;-webkit-tap-highlight-color:transparent;}
-.rec #eye svg{display:block;}
-@media (hover:hover){.rec #eye:hover{color:var(--ink);}}
+.rec #eye{position:absolute;top:5px;right:5px;}
+.rec #eye,.rec #files_list button{width:44px;height:44px;padding:0;border:0;border-radius:12px;background:none;color:var(--muted);cursor:pointer;-webkit-tap-highlight-color:transparent;}
+.rec #eye svg,.rec #files_list svg{display:block;margin:auto;}
+@media (hover:hover){.rec #eye:hover,.rec #files_list button:hover{color:var(--ink);}}
 .rec #drop{min-height:80px;padding:16px;border:2px dashed var(--ant);color:var(--link);font-weight:500;cursor:pointer;}
 .rec #drop.over{background:var(--lift);}
 @media (hover:hover){.rec #drop:hover{background:var(--lift);}}
 .rec .by-touch{display:none;}
 @media (pointer:coarse){.rec .by-touch{display:inline;}.rec .by-mouse{display:none;}}
 .rec #files_list{margin:10px 0 0;padding:0;list-style:none;}
-.rec #files_list li{padding:3px 0;overflow-wrap:anywhere;}
+.rec #files_list li{display:flex;align-items:center;gap:10px;}
+.rec #files_list span{flex:1;min-width:0;padding:3px 0;overflow-wrap:anywhere;}
+.rec #files_list button{flex:none;height:32px;margin-right:5px;}
+@media (pointer:coarse){.rec #files_list button{height:44px;}}
 .rec #go{width:100%;justify-content:center;margin-top:22px;padding:18px 20px;border-radius:14px;font-size:16px;font-variant-numeric:tabular-nums;}
 .rec #go:disabled{opacity:.6;cursor:default;transform:none;box-shadow:none;}
 .rec #msg{margin:14px 0 0;text-align:center;overflow-wrap:anywhere;}
