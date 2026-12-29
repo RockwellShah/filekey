@@ -160,11 +160,21 @@ for (const e of ["dragenter", "dragover", "dragleave", "drop"]) document.addEven
   if (e === "drop") addFiles(dataTransfer.files);
 });
 goEl.addEventListener("click", () => void run());
-// Whoever goes back to this page later doesn't find the code there.
-addEventListener("pagehide", () => {
+
+/** The code doesn't stay here any longer than the app shows one (CODE_STAYS in flow.ts), counted from the last thing that somebody did. */
+const CODE_STAYS = 15 * 60_000;
+let used = Date.now();
+for (const e of ["pointerdown", "keydown", "input", "change", "drop"]) addEventListener(e, () => { used = Date.now(); }, { capture: true });
+function forgetCode() {
+  if (!recEl.value) return;
   recEl.value = "";
   setMsg(""); // it can have some of the words
-});
+}
+const lapse = () => { if (Date.now() - used >= CODE_STAYS) forgetCode(); };
+setInterval(lapse, 5000);
+document.addEventListener("visibilitychange", lapse); // in a tab that sleeps, no timer runs
+// Whoever goes back to this page later doesn't find the code there, either.
+addEventListener("pagehide", forgetCode);
 
 // Canonicalize a pasted site to a bare lowercase host (handles https://host/path, ports, trailing dot).
 function canonSite(s: string): string {
