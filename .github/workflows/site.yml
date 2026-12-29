@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: site-${{ github.ref }} # one at a time, and of those that wait only the newest
+  group: site-${{ github.ref }}
+  queue: max # one at a time, and none of those that wait gets dropped
 
 defaults:
   run:
@@ -23,16 +24,29 @@ jobs:
     timeout-minutes: 15
     environment: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - run: npm install --global "$(node -p 'require("./package.json").packageManager')" # bun@…, the version that Vercel has
+      - run: npm install --global --allow-scripts=bun "$(node -p 'require("./package.json").packageManager')" # bun@…, the version that Vercel has
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun test
       - run: bun run build:site
         env:
           GITHUB_TOKEN: ${{ github.token }} # for the number of stars (web/build-stars.ts). It can only read.
-      - run: node_modules/.bin/wrangler deploy --env="$COPY" --message="$GITHUB_SHA"
+      # GitHub doesn't promise to keep runs in order, and somebody can start an old one again. So this only goes on if the branch still
+      # has this version of the site. A newer one has a run of its own.
+      - id: branch
+        run: |
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/git/trees/$GITHUB_REF_NAME" --jq '.tree[] | select(.path == "reference").sha')
+          if [ "$newest" = "$(git rev-parse HEAD:reference)" ]; then
+            echo "unchanged=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Nothing was published, because $GITHUB_REF_NAME has a newer version of the site."
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.branch.outputs.unchanged == 'true'
+        run: node_modules/.bin/wrangler deploy --env="$COPY" --message="$GITHUB_SHA"
         env:
           COPY: ${{ github.ref_name == 'staging' && 'staging' || '' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
