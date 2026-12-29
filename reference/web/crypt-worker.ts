@@ -28,8 +28,13 @@ function run(job: Job): Promise<unknown> {
   return decryptBlob(file, new NamespaceSet([rpId]), async () => identity, progress);
 }
 
+/** The key that came with the job, if it takes one. It's this worker's own. */
+const keyOf = (job: Job) => ("decrypt" in job ? job.decrypt.masterPrk : "self" in job.encrypt.to ? job.encrypt.to.self : undefined);
+
 ctx.onmessage = (e: MessageEvent) => {
-  run(e.data as Job)
+  const job = e.data as Job;
+  run(job)
+    .finally(() => keyOf(job)?.fill(0))
     .then((result) => ctx.postMessage({ kind: "done", result }))
     // An error's class doesn't survive the trip either, so what the page needs goes along (crypt.ts puts it together again).
     .catch((err: Error & { file?: string }) =>
