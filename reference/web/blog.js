@@ -88,9 +88,11 @@
         try { v.focus({ preventScroll: true }); } catch (e) {} // keyboard users land on the playing video
       });
       v.addEventListener("playing", function () { if (start) box.classList.add("playing"); });
+      var finger = false; // an iPhone calls the click of a finger a mouse's (WebKit bug 282988), but not what comes before it
+      v.addEventListener("pointerdown", function (e) { finger = e.pointerType !== "mouse"; });
       v.addEventListener("click", function (e) {
         if (!bare()) return;
-        if (e.pointerType === "mouse") v.pause(); // as a click does once the controls are there
+        if (e.pointerType === "mouse" && !finger) v.pause(); // as a click does once the controls are there
         else show();
       });
       v.addEventListener("pointermove", function (e) {
