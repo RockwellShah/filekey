@@ -30,16 +30,11 @@ export const unlock = (signal: AbortSignal, only?: NewPasskey): Promise<Keys> =>
   withMasterPrk(signal, async (masterPrk, namespace, id) => ({ ...(await deriveIdentity(masterPrk, namespace)), id: only?.id ?? id }), only);
 
 /**
- * Asks for the passkey and makes its recovery code. `of` says which passkey it was.
+ * Asks for the passkey and makes its recovery code.
  *
  * The browser offers every FileKey passkey, so the answer can come from another one than `mine`, which has been used on this
  * page. Its code wouldn't open what was encrypted here, so then the answer is null.
  */
-export function recoveryCode(signal: AbortSignal, mine: PublicSide | null): Promise<{ code: string; of: PublicSide } | null> {
-  return withMasterPrk(signal, async (masterPrk, namespace, id) => {
-    if (mine && !(await sameIdentity(masterPrk, mine))) return null;
-    const { staticPkRaw, masterPrk: copy } = await deriveIdentity(masterPrk, namespace);
-    copy?.fill(0);
-    return { code: encodeRecoveryBip39(masterPrk), of: { staticPkRaw, namespace, id } };
-  });
+export function recoveryCode(signal: AbortSignal, mine: PublicSide | null): Promise<string | null> {
+  return withMasterPrk(signal, async (masterPrk) => (mine && !(await sameIdentity(masterPrk, mine)) ? null : encodeRecoveryBip39(masterPrk)));
 }

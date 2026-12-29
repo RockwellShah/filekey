@@ -2,7 +2,7 @@
 // view.ts draws what's described here.
 import type { Action, Made, Place, Step, Why } from "./flow.js";
 
-export type Icon = "logo" | "locked" | "unlocked" | "key" | "shield" | "problem" | "inbox" | "plane" | "download" | "copy" | "share";
+export type Icon = "logo" | "locked" | "unlocked" | "key" | "shield" | "problem" | "inbox" | "download" | "copy" | "share";
 
 export interface Button {
   does: Action;
@@ -48,15 +48,9 @@ export interface Screen {
 
 const FILES: Button = { does: "files", label: "Choose Files", main: true };
 const FOLDER: Button = { does: "folder", label: "Choose Folder" };
-/** Back to where it started. */
-const DONE: Button = { does: "close", label: "Done", main: true };
 const WORKS: Button = { does: "works", label: "See What Works", main: true };
 const SKIP: Button = { does: "skip", label: "Skip This File" };
 const NEXT: Button = { does: "skip", label: "Next File", main: true };
-const DOWNLOAD: Button = { does: "download", label: "Save to Downloads" };
-const KEEP_OPEN = "Keep this page open until the download is done.";
-/** The browser empties a file as soon as it's chosen to be replaced. Nobody can tell whether there was one. */
-const REPLACED = "If you were replacing a file, it’s already gone.";
 const RECOVERY_TOOL = { link: "recovery tool", href: "/recover.html", download: "filekey-offline-recovery.html" };
 
 const several = (place?: Place): place is Place => !!place && place.of > 1;
@@ -95,13 +89,13 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         return {
           icon: "logo", waits: !touch, buttons: choose,
           title: touch ? "Add files to encrypt them" : "Drop files in to encrypt them",
-          text: ["Only the person who sent you this link can open them.", ...(step.keepOpen ? [KEEP_OPEN] : [])],
+          text: ["Only the person who sent you this link can open them."],
         };
       }
       return {
         icon: "logo", waits: !touch, buttons: choose,
         title: "Encrypt files with Passkeys",
-        ...(step.keepOpen ? { text: [KEEP_OPEN] } : { facts: ["Free", "Offline", "Open Source"] }),
+        facts: ["Free", "Offline", "Open Source"],
       };
 
     case "which": {
@@ -165,22 +159,17 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
     }
 
     case "ready": {
-      const { made, name, send, failed, emptied, keepOpen, place } = step, forThem = made === "forThem";
+      const { made, name, send, failed, place } = step, forThem = made === "forThem";
       const save: Button = { does: "save", label: "Save", icon: "download", main: !(forThem && send) };
       const share: Button = { does: "send", label: forThem ? "Send…" : "Share", icon: "share", main: forThem };
       return {
         icon: made === "decrypted" ? "unlocked" : "locked", x: "Start Over",
         title: made === "decrypted" ? "Decrypted" : made === "encrypted" ? "Encrypted with your passkey" : "Encrypted",
         name: { name },
-        text: [
-          ...(failed === "save" ? ["It couldn’t be saved there.", "Try another place."] : []),
-          ...(failed === "send" ? [`${forThem ? "Sending" : "Sharing"} didn’t work.`, "You can save it instead."] : []),
-          ...(emptied ? [REPLACED] : []),
-          ...(keepOpen ? [KEEP_OPEN] : []),
-        ],
+        text: failed ? [`${forThem ? "Sending" : "Sharing"} didn’t work.`, "You can save it instead."] : [],
         part: placeOf(place),
         buttons: !send ? [save] : forThem ? [save, share] : [share, save],
-        low: [...(failed === "save" ? [DOWNLOAD] : []), ...(goesOn(place) ? [SKIP] : [])],
+        low: goesOn(place) ? [SKIP] : [],
       };
     }
 
@@ -189,43 +178,20 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         icon: step.made === "decrypted" ? "unlocked" : "locked", x: "Cancel",
         title: "Start over without saving?",
         name: { name: step.name },
-        text: step.emptied ? [REPLACED] : [],
         part: placeOf(step.place),
         buttons: [{ does: "restart", label: "Start Over" }, { does: "save", label: "Save", icon: "download", main: true }],
       };
 
-    case "saved": {
-      const known = step.how === "saved"; // of a download, the browser doesn't say how it went
-      return {
-        icon: "plane",
-        title: "Now send it to them",
-        text: [known ? "Any way you like." : "Look for it in your downloads.", "Only they can open it.", ...(step.keepOpen ? [KEEP_OPEN] : [])],
-        buttons: [DONE], low: [{ does: "save", label: "Save Again" }],
-      };
-    }
-
-    case "offer": {
-      const { after } = step;
-      // From the menu it can also be somebody who has a code already, and no passkey any more.
-      if (!after) {
-        return {
-          icon: "shield",
-          title: "Your recovery code",
-          text: ["If you lose your passkey, it’s the only way back into your files."],
-          note: { before: "Have one already? You use it in the ", ...RECOVERY_TOOL, after: "." },
-          buttons: [{ does: "use", label: "Show My Code", main: true }],
-          low: [{ does: "close", label: "Done" }],
-        };
-      }
-      const thing = `One ${after.more ? "more" : "last"} thing`;
+    case "offer":
+      // It can also be somebody who has a code already, and no passkey any more.
       return {
         icon: "shield",
-        title: after.how === "saved" ? `Saved. ${thing}` : thing,
-        text: ["If you lose your passkey, a recovery code is the only way back into your files.", ...(after.keepOpen ? [KEEP_OPEN] : [])],
-        buttons: [{ does: "use", label: "Get My Recovery Code", main: true }],
-        low: [{ does: "close", label: "Not Now" }],
+        title: "Your recovery code",
+        text: ["If you lose your passkey, it’s the only way back into your files."],
+        note: { before: "Have one already? You use it in the ", ...RECOVERY_TOOL, after: "." },
+        buttons: [{ does: "use", label: "Show My Code", main: true }],
+        low: [{ does: "close", label: "Done" }],
       };
-    }
 
     case "code":
       return {
@@ -282,7 +248,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
       const skip = goesOn(place) ? [SKIP] : [];
       const onward = goesOn(place) ? [NEXT] : [FILES];
       const say = (title: string, text: string[], buttons: Button[], more: Partial<Screen> = {}): Screen => ({
-        icon: "problem", x: step.over ? "Close" : "Cancel", title, text: step.keepOpen ? [...text, KEEP_OPEN] : text,
+        icon: "problem", x: step.over ? "Close" : "Cancel", title, text,
         part: placeOf(place), buttons, low: skip, ...more,
       });
       /** The same about a file, and it says which one. It may just be the wrong one. */

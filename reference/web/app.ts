@@ -48,9 +48,8 @@ const recallAll = <T extends number | string>(key: string, is: (one: unknown) =>
     return [];
   }
 };
-const text = (one: unknown) => typeof one === "string";
 const created = () => recallAll("filekey.created", (at) => typeof at === "number");
-const names = () => recallAll("filekey.names", text);
+const names = () => recallAll("filekey.names", (name) => typeof name === "string");
 
 // ---- the link that opened this page, if it's one to send files with: /web/#to=<share key> ----
 
@@ -88,8 +87,7 @@ const outside: Outside = {
     return document.hasFocus();
   },
   createPasskey: enrollPasskey,
-  unlock, recoveryCode, kindOf, encrypt, decrypt, canSend, sendFile, tooBigFor,
-  saveFile: (...job) => saveFile(...job, (name) => tell(`“${name}” may have been saved anyway.`, null, true, true)),
+  unlock, recoveryCode, kindOf, encrypt, decrypt, saveFile, canSend, sendFile, tooBigFor,
   linkOf: ({ staticPkRaw, namespace }) => `${location.origin}/web/#to=${encodeShareKey(staticPkRaw, namespace)}`,
   canSendLink: canShare,
   oldSite: RP_ID.includes(".") ? `v1.${RP_ID}` : "v1.filekey.app",
@@ -98,10 +96,8 @@ const outside: Outside = {
     addCreated: (at) => note("filekey.created", JSON.stringify([...created(), at])),
     names,
     addName: (name) => note("filekey.names", JSON.stringify([...names(), name])),
-    owed: () => recallAll("filekey.owed", text),
-    setOwed: (ids) => note("filekey.owed", JSON.stringify(ids)),
-    has: (name) => recall(`filekey.${name}`) === "1",
-    set: (name, to) => note(`filekey.${name}`, to ? "1" : "0"),
+    used: () => recall("filekey.used") === "1",
+    setUsed: () => note("filekey.used", "1"),
   },
   now: Date.now,
 };
@@ -282,21 +278,17 @@ function showNotice(): void {
   notice.replaceChildren(...(now?.parts ?? [])); // only once it shows, so that screen readers read it out
 }
 
-/**
- * Says it under the box, with a button if there's something to do: at once, or as soon as the box has nothing else to do.
- * What it returns takes it back. `each`: the same words again are about another file, so each is closed on its own.
- */
-function tell(text: string, action: HTMLElement | null, urgent = false, each = false): () => void {
+/** Says it under the box, with a button if there's something to do: at once, or as soon as the box has nothing else to do. */
+function tell(text: string, action: HTMLElement | null, urgent = false): void {
   const later = el("button", { class: "notice-x", type: "button", "aria-label": "Close" }, icon("close"));
-  const one: Notice = { text, parts: [el("span", "", text), action, later].filter((part) => part !== null), urgent };
-  const drop = (which: (other: Notice) => boolean) => () => {
-    news = news.filter((other) => !which(other));
-    showNotice();
-  };
-  for (const button of [action, later]) button?.addEventListener("click", drop((other) => other === one || (!each && other.text === text))); // it may have been said twice
-  news.unshift(one);
+  for (const button of [action, later]) {
+    button?.addEventListener("click", () => {
+      news = news.filter((other) => other.text !== text); // it may have been said twice
+      showNotice();
+    });
+  }
+  news.unshift({ text, parts: [el("span", "", text), action, later].filter((part) => part !== null), urgent });
   showNotice();
-  return drop((other) => other === one);
 }
 
 /** The version that they've been told about. */

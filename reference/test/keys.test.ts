@@ -73,19 +73,17 @@ describe("unlock", () => {
 describe("the recovery code", () => {
   test("is the passkey's, in 24 words", async () => {
     answer = passkey(1);
-    const got = (await recoveryCode(signal, null))!;
-    expect(got.code.split(" ")).toHaveLength(24);
-    expect(decodeRecoveryBip39(got.code)).toEqual(masterPrkFromPrfSecret(passkey(1)));
-    expect(got.of.staticPkRaw).toEqual((await deriveIdentityFromPrf(passkey(1), new Namespace("filekey.app"))).staticPkRaw);
+    const code = (await recoveryCode(signal, null))!;
+    expect(code.split(" ")).toHaveLength(24);
+    expect(decodeRecoveryBip39(code)).toEqual(masterPrkFromPrfSecret(passkey(1)));
+    expect(answer).toEqual(new Uint8Array(32)); // what the passkey gave is wiped here, too
   });
 
   test("isn't shown for another passkey than the one that has been used, also when its keys are gone", async () => {
     answer = passkey(1);
     const { staticPkRaw, namespace, id } = await unlock(signal), used = { staticPkRaw, namespace, id };
     answer = passkey(1);
-    const got = (await recoveryCode(signal, used))!;
-    expect(decodeRecoveryBip39(got.code)).toEqual(masterPrkFromPrfSecret(passkey(1)));
-    expect(got.of).toEqual(used); // and no keys
+    expect(decodeRecoveryBip39((await recoveryCode(signal, used))!)).toEqual(masterPrkFromPrfSecret(passkey(1)));
     answer = passkey(2);
     expect(await recoveryCode(signal, used)).toBeNull();
   });

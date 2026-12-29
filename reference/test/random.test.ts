@@ -1,7 +1,7 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
 import { FileKeyError, Namespace, type DecodedShareKey } from "../src/index.js";
 import type { BundleItem } from "../web/bundle.js";
-import { Flow, type Action, type Keys, type Outside, type PublicSide } from "../web/flow.js";
+import { Flow, type Action, type Keys, type Outside } from "../web/flow.js";
 import type { Saved } from "../web/save.js";
 import { PasskeyWithoutPrf } from "../web/webauthn.js";
 import { screenOf } from "../web/words.js";
@@ -57,15 +57,10 @@ async function play(seed: number): Promise<string | null> {
   let clock = 1e6;
 
   const passkeys = ["A", "B"];
-  /** The new ones whose recovery code has to be offered. "any": before 1.14, nobody noted which one it was. */
-  const due = new Set<string>(maybe(0.15) ? ["any"] : []);
-  const isDue = (id: string) => due.has(id) || due.has("any");
-  const offered = (id: string) => { due.delete(id); due.delete("any"); };
-
   /** A passkey came into being after all. A page that was there before doesn't know that yet. */
   let unnoticed = false;
-  const created = due.size ? [1] : [], names: string[] = [], marks = new Set<string>(due.size || maybe(0.5) ? ["used"] : []);
-  let owed: string[] = [];
+  const created = maybe(0.15) ? [1] : [], names: string[] = [];
+  let used = created.length > 0 || maybe(0.5);
 
   /** What the browser, the disk or the encryption hasn't answered yet. `off`: it was told to stop. */
   interface Open { what: string; run: number; off: boolean; onProgress?: OnProgress; answer(): void }
@@ -106,10 +101,8 @@ async function play(seed: number): Promise<string | null> {
   let result: { of: string; out: boolean } | null = null;
   /** The ones that have had a place chosen for them, and aren't known to be there. */
   const emptied = new Set<string>();
-  const byWhom = new Map<string, string | undefined>();
-  /** It has just been saved or shared. `more`: the passkey is still needed for the ones that came with it. */
-  let out: { by?: string; as: string; more: boolean } | null = null;
-  const takeOut = () => { const it = out; out = null; return it; };
+  /** Something has just been saved or shared. */
+  let out = false;
   /** What it has to say about the file that has just gone wrong: one of these. */
   let why: string[] | null = null;
   let lastFile: string | undefined, lastLink: string | undefined, codeSince = 0;
@@ -153,7 +146,6 @@ async function play(seed: number): Promise<string | null> {
         if (!wrong && (lucky || maybe(0.9))) {
           for (const name of names) left.delete(name);
           result = { of: name, out: false };
-          byWhom.set(name, its?.of);
           lastFile = its?.of ?? lastFile;
           return yes({ of: name });
         }
@@ -170,8 +162,7 @@ async function play(seed: number): Promise<string | null> {
     log.push(`  ${as}`);
     if (as === "saved") emptied.delete(name);
     if (emptied.has(name)) return; // nobody knows whether a download worked, so it stays
-    out = { by: byWhom.get(name), as, more: forMore(name) };
-    result!.out = true;
+    out = result!.out = true;
   };
 
   const o: Outside = {
@@ -184,8 +175,6 @@ async function play(seed: number): Promise<string | null> {
       const id = `N${passkeys.length - 1}`;
       log.push(`  ${id}`);
       passkeys.push(id);
-      due.delete("any");
-      due.add(id);
       yes({ id, descriptor: { type: "public-key", id: new ArrayBuffer(1) } });
     }),
     unlock: (signal, only) => {
@@ -211,7 +200,7 @@ async function play(seed: number): Promise<string | null> {
         const id = mine && maybe(0.7) ? mine.id : oneOf(passkeys);
         log.push(`  ${id}`);
         codeSince = clock;
-        yes(mine && mine.id !== id ? null : { code: id, of: { id } as PublicSide });
+        yes(mine && mine.id !== id ? null : id);
       });
     },
     linkOf: ({ id }) => id,
@@ -229,19 +218,20 @@ async function play(seed: number): Promise<string | null> {
       const { done, cancel } = work([(file as File).name], keys as Keys, onProgress);
       return { result: done.then(({ of }) => ({ blob: { size: 1, of } as unknown as Blob, metadata: { filename: of } }) as never), cancel };
     },
-    saveFile: (blob, name, onProgress, signal, toDownloads) => new Promise<Saved>((yes, not) => {
+    saveFile: (blob, _name, onProgress, signal) => new Promise<Saved>((yes, not) => {
       const { of } = blob as unknown as { of: string };
-      rule("nothing goes to the downloads without being asked", toDownloads === (done === "download"));
       const it = ask(`save ${of}`, () => {
-        // Even when it's called off, it may just have been done.
-        const goes = lucky || toDownloads ? "well" : it.off && maybe(0.8) ? "halfway" : oneOf(["well", "well", "well", "well", "closed", "failed", "broke"]);
-        const how = goes === "well" ? (toDownloads ? "handed" : lucky ? "saved" : oneOf(["saved", "handed"] as const)) : goes === "failed" ? "failed" : "cancelled";
-        const gone = (goes === "halfway" || goes === "failed") && maybe(0.7);
+        // Even when it's called off, it may just have been done. "instead": it's downloaded, because the place didn't work.
+        const goes = lucky ? "saved" : it.off && maybe(0.8) ? "halfway" : oneOf(["saved", "saved", "handed", "handed", "closed", "instead", "broke"]);
+        const how = goes === "saved" ? "saved" : ["handed", "instead"].includes(goes) ? "handed" : "cancelled";
+        const gone = ["halfway", "instead", "broke"].includes(goes);
         if (!late(it)) {
           waited = 0; // also if the window was only closed: somebody is there
-          if (gone) emptied.add(of);
-          if (goes === "well") went(of, how);
-          if (gone || goes === "failed" || goes === "broke") [result!.out, ready] = [false, 0]; // also if it was saved there before
+          if (gone) {
+            emptied.add(of);
+            [result!.out, ready] = [false, 0]; // also if it was saved there before
+          }
+          if (how !== "cancelled") went(of, how);
         }
         if (goes === "broke") not(new Error("the disk is gone"));
         else yes({ how, emptied: gone });
@@ -263,8 +253,7 @@ async function play(seed: number): Promise<string | null> {
     notes: {
       created: () => created, addCreated: (at) => void created.push(at),
       names: () => names, addName: (name) => void names.push(name),
-      owed: () => owed, setOwed: (ids) => void (owed = ids),
-      has: (mark) => marks.has(mark), set: (mark, to) => void (to ? marks.add(mark) : marks.delete(mark)),
+      used: () => used, setUsed: () => void (used = true),
     },
     now: () => clock,
   };
@@ -367,20 +356,20 @@ async function play(seed: number): Promise<string | null> {
   // ---- what has to be true ----
 
   const step = async (happens: () => void) => {
-    const before = flow.step, moment = oneOf([0, 0, 500, 2000]);
+    const before = flow.step, n = flow["n"], moment = oneOf([0, 0, 500, 2000]);
     clock += moment;
     waited += moment;
     done = "";
-    takeOut();
+    out = false;
     happens();
     await settled();
-    const gone = takeOut(), { step } = flow, at = [step, ...flow["before"]].map(({ at }) => at), more = flow["n"] + 1 < flow["jobs"].length;
+    const { step } = flow, at = [step, ...flow["before"]].map(({ at }) => at), more = flow["n"] + 1 < flow["jobs"].length;
     if (step !== before) {
       log.push(`= ${step.at}${"why" in step && "name" in step.why ? ` ${step.why.name}` : ""}${"what" in step ? `, ${step.what}` : ""}`);
       waited = 0;
     }
     if (at.includes("trouble")) ready = 0;
-    if (result?.out && !at.some((at) => ["ready", "saved"].includes(at)) && !(step.at === "work" && ["reading", "saving"].includes(step.doing))) result = null; // it made room for something else
+    if (result?.out && !at.includes("ready") && !(step.at === "work" && ["reading", "saving"].includes(step.doing))) result = null; // it made room for something else
     if (done === "too late") rule("an answer that comes too late changes nothing", step === before);
 
     // files
@@ -415,29 +404,26 @@ async function play(seed: number): Promise<string | null> {
     rule("and they're one passkey's at most", held().length <= 1);
     rule("a passkey window is only open while the page waits for it", step.at === "ask" || !windows().length);
     for (const { what } of windows()) rule("the page says whether it's to create one or to use it", step.at === "ask" && step.make === (what === "passkey: create"));
-    if (step.at === "which" && step !== before && !unnoticed) rule("it knows whether they've had one before", step.known === (marks.has("used") || created.length > 0));
+    if (step.at === "which" && step !== before && !unnoticed) rule("it knows whether they've had one before", step.known === (used || created.length > 0));
 
     // what came out
     if (result && !result.out) rule("what isn't saved stays, and the browser asks before the page goes", flow["result"] && flow.unsaved && (at.includes("ready") || at.includes("work")));
     if (step.at === "ready" || step.at === "sure") {
       rule("what's ready is really there", result && (flow["result"]!.blob as unknown as { of: string }).of === result.of);
-      rule("it says when a file that it was to replace is gone", !!step.emptied === emptied.has(result!.of));
+      rule("it knows when there may be nothing in the place that was chosen", !!flow["result"]!.emptied === emptied.has(result!.of));
     }
     if (step.at === "ready") rule("what's out makes room for the next one", !result?.out || !more);
+    if (out) rule("and with none in line, it stays", step.at === "ready" || flow["n"] > n);
     if (step.at === "sure") rule("it doesn't ask whether to go without what's out", !result!.out);
-    if (!at.some((at) => ["ready", "work", "saved"].includes(at))) rule("what's done with doesn't stay in memory", !flow["result"]);
+    if (!at.includes("ready") && !at.includes("work")) rule("what's done with doesn't stay in memory", !flow["result"]);
     if (result?.out !== false && step.at !== "work" && !open.some(({ what }) => what.startsWith("save"))) rule("the browser doesn't ask for nothing", !flow.unsaved);
 
     // the recovery code
     if (step.at === "code") {
       rule("the code doesn't show when nobody waits for it", done !== "it's left, and comes back");
       rule("it's the last passkey's", step.code === (lastFile ?? lastLink ?? step.code));
-      offered(step.code);
     }
-    if (gone?.by && isDue(gone.by) && !gone.more) {
-      rule("a new passkey's code is offered once its first files are out", step.at === "offer" && step.after?.more === more);
-      offered(gone.by);
-    } else rule("it's offered once, and for no other passkey", !gone || step.at !== "offer");
+    if (step.at === "offer" || step.at === "code") rule("it only comes up from the menu", flow["goal"] === "code");
 
     // what to do next
     if (flow.idle) rule("the page isn't loaded again while something is still to do", result?.out !== false && !left.size && !flow.busy && !windows().length);
