@@ -479,6 +479,7 @@ html[data-theme="dark"] .warning_dp{border-color:#f0b86a55;}
 :root{--older:40px;}
 html.older_closed{--older:0px;}
 html.older_closed #older{display:none;}
+html.older_away body{visibility:hidden;} /* on the way to filekey.app and back, for somebody's contacts (older.js) */
 #older{position:fixed;top:0;left:0;width:100%;height:var(--older);z-index:1200;display:flex;align-items:center;justify-content:center;gap:.4em;background:#eaf2fe;color:#0d0d0d;font-size:14px;line-height:1;white-space:nowrap;}
 #older a{padding:13px 0;color:#0e63d6;font-weight:500;text-decoration:none;}
 #older a:hover{color:#1377F9;}

@@ -1,5 +1,6 @@
 // Tries v113.filekey.app in a browser of its own, with made-up passkeys, next to filekey.app and the version on staging: the
-// same keys everywhere, files that open in every direction, sharing, the recovery code, no connection, and the page itself.
+// same keys everywhere, files that open in every direction, sharing, contacts from filekey.app, the recovery code, no connection,
+// and the page itself.
 //   FK=<reference/e2e of a checkout of staging, after `npm ci` there>  node check.mjs [group ...]
 // LOCAL=1 leads the three names to servers on this machine instead, to try a change before it's published. They have to speak
 // https at the ports below (`wrangler dev --local-protocol https`). SPKI is a file with the fingerprint of their certificate.
@@ -12,7 +13,7 @@ import { createRequire } from "node:module";
 const FK = process.env.FK;
 const lib = await import(pathToFileURL(join(FK, "lib.mjs")).href);
 const { chromium } = createRequire(join(FK, "lib.mjs"))("playwright-core");
-const { newSession, gotoAndAuth, openApp, shareKey, dropAndSave, dropExpectFail, sha, suiteByte } = lib;
+const { newSession, gotoAndAuth, openApp, auth, shareKey, dropAndSave, dropExpectFail, sha, suiteByte } = lib;
 
 const OLD = "https://v113.filekey.app", LIVE = process.env.LIVE || "https://filekey.app", NEXT = process.env.NEXT || "https://go.filekey.app";
 const LOCAL = process.env.LOCAL === "1";
@@ -40,7 +41,12 @@ const watch = (page, name, log) => {
 };
 const same = (got, fx) => sha(got.bytes) === fx.hash && got.name === fx.name;
 const short = (key) => key.slice(0, 16) + "…";
-const old = (page) => gotoAndAuth(page, OLD + "/web/", { create: false });
+/** Opens v113. A first visit goes to filekey.app and comes back with contacts, so this waits until that's over. */
+const visit = async (page, path = "/web/") => {
+  await page.goto(OLD + path, { waitUntil: "commit" }).catch((e) => { if (!/interrupted by another navigation|ERR_ABORTED/.test(e.message)) throw e; });
+  await page.waitForFunction((site) => location.origin === site && !document.documentElement.classList.contains("older_away") && /Unlock|Create/.test(document.body?.innerText), OLD);
+};
+const old = async (page, { create = false, path } = {}) => { await visit(page, path); await auth(page, { create }); };
 const onClick = async (page, event, locator) => (await Promise.all([page.waitForEvent(event), locator.click()]))[0];
 /** Contacts, in the menu of 1.13. */
 const contactsOf = async (page) => {
@@ -77,7 +83,7 @@ const groups = {
   async passkeyFromOld(browser, log) {
     const { page, context } = await newSession(browser); watch(page, "from v113", log);
     const workers = []; page.on("worker", (w) => workers.push(w.url()));
-    await gotoAndAuth(page, OLD + "/", { create: true });
+    await old(page, { create: true, path: "/" });
     check("v113.filekey.app leads to /web/", page.url() === OLD + "/web/", page.url());
     const key = await shareKey(page);
     for (const [what, fx, timeout] of [["a small file", small], ["an empty file", empty], ["a name in other scripts", uni], ["65 MiB, in the background script", large, 240000]]) {
@@ -104,7 +110,7 @@ const groups = {
     watch(B.page, "Bob", log); watch(A.page, "Alice", log);
     await openApp(A.page, LIVE + "/web/");
     const start = (await A.page.locator("#box").count()) ? OLD : LIVE; // filekey.app itself has contacts up to 1.13.2
-    await Promise.all([gotoAndAuth(B.page, OLD + "/web/", { create: true }), gotoAndAuth(A.page, start + "/web/", { create: true })]);
+    await Promise.all([old(B.page, { create: true }), start === OLD ? old(A.page, { create: true }) : gotoAndAuth(A.page, LIVE + "/web/", { create: true })]);
     const bob = await shareKey(B.page);
     // Alice encrypts for Bob's share key, and saves him as a contact.
     await A.page.setInputFiles("#file_input", small.p);
@@ -127,12 +133,11 @@ const groups = {
     // Alice on v113. When she started there, somebody else takes her contacts.
     const taker = start === LIVE ? A : await newSession(browser);
     if (taker !== A) watch(taker.page, "Carol", log);
-    await gotoAndAuth(taker.page, OLD + "/web/", { create: taker !== A });
+    await old(taker.page, { create: taker !== A });
     let list = await contactsOf(taker.page);
-    check("contacts don't come along to v113 by themselves", (await list.names()).length === 0);
-    const said = await list.import(contacts);
+    const said = (await list.names()).length ? "they came along by themselves" : await list.import(contacts);
     await old(taker.page); list = await contactsOf(taker.page);
-    check("v113 takes them as a file, and keeps them", /Imported 1 contact/.test(said) && (await list.names()).join().includes("Bob"), said);
+    check("v113 takes them as a file, and keeps them", /Imported 1 contact|by themselves/.test(said) && (await list.names()).join().includes("Bob"), said);
     if (taker !== A) await taker.context.close();
     await old(A.page);
     const wrong = await dropExpectFail(A.page, put("alice", forBob));
@@ -163,10 +168,34 @@ const groups = {
     check("an old link with a name is passed on whole", (await page.locator("#older a").getAttribute("href")) === `https://filekey.app/web/#to=${bob}&name=Bob`);
     await guest.close(); await A.context.close(); await B.context.close();
   },
+  /** Contacts that somebody saved on filekey.app before 1.14. The list comes from v113 and is put where 1.13.2 had it. */
+  async contacts(browser, log) {
+    const { page, context } = await newSession(browser); watch(page, "contacts", log);
+    const way = []; page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) way.push(frame.url()); });
+    const lists = () => page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith("filekey.contacts."))));
+    await old(page, { create: true });
+    const people = put("people", { name: "people.json", bytes: Buffer.from(JSON.stringify([{ key: await shareKey(page), nickname: "Зоя 机密" }])) });
+    await (await contactsOf(page)).import(people);
+    const saved = await lists();
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(LIVE + "/version.json"); await page.evaluate((lists) => { for (const [key, list] of Object.entries(lists)) localStorage.setItem(key, list); }, saved);
+    way.length = 0; await visit(page, "/");
+    check("a first visit goes to filekey.app and straight back", way.length === 4 && way[1].startsWith(LIVE + "/web/v113/#") && page.url() === OLD + "/web/", way.map((url) => url.slice(0, 48)).join("  ->  "));
+    check("the contacts from filekey.app come along, still encrypted", Object.keys(saved).length === 1 && JSON.stringify(await lists()) === JSON.stringify(saved));
+    await auth(page, { create: false });
+    check("and v113 shows them", (await (await contactsOf(page)).names()).join() === "Зоя 机密");
+    way.length = 0; await visit(page); check("the next visit stays on v113", way.length === 1);
+    await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith("filekey.contacts.")) localStorage.removeItem(key); });
+    const [[key, list]] = Object.entries(saved);
+    await page.goto("about:blank"); await visit(page, `/web/#contacts=here;${key.slice(-32)}=${list}`);
+    await page.goto("about:blank"); await visit(page, `/web/#contacts=3f2b8c1e-5d4a-4c6b-9e7f-1a2b3c4d5e6f;${key.slice(-32)}=${list}`);
+    check("a stranger's link can't put contacts into v113", Object.keys(await lists()).length === 0 && page.url() === OLD + "/web/", page.url());
+    await context.close();
+  },
   /** The recovery code, and the tool that opens files with it, from the disk and without a connection. */
   async recovery(browser, log) {
     const { page, context } = await newSession(browser); watch(page, "recovery", log);
-    await gotoAndAuth(page, OLD + "/web/", { create: true });
+    await old(page, { create: true });
     const enc = await dropAndSave(page, small.p);
     await page.click("#acct_icon_container"); await page.click("#chiz_recovery");
     await page.locator(".msg_clickable").filter({ hasText: "Show it" }).click();
@@ -190,16 +219,16 @@ const groups = {
   /** Without a connection, after one visit. */
   async offline(browser, log) {
     const { page, context } = await newSession(browser);
-    await gotoAndAuth(page, OLD + "/web/", { create: true });
+    await old(page, { create: true });
     const key = await shareKey(page);
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.waitForFunction(async () => (await (await caches.open("filekey-ref-v9")).keys()).length >= 13);
     const kept = await page.evaluate(async () => (await (await caches.open("filekey-ref-v9")).keys()).map((r) => new URL(r.url).pathname).sort());
     await context.setOffline(true);
     watch(page, "offline", log);
-    await page.goto(OLD + "/"); await page.waitForSelector('button:has-text("Unlock")');
+    await visit(page, "/");
     check("offline, v113.filekey.app still leads to the app", page.url() === OLD + "/web/", kept.join(" "));
-    await page.goto(OLD + "/web/?from=somewhere"); await page.waitForSelector('button:has-text("Unlock")');
+    await visit(page, "/web/?from=somewhere");
     check("offline, an address with something added gets the app", (await page.locator("#older a").count()) === 1);
     await old(page);
     check("offline, the passkey gives the same key", key === (await shareKey(page)));
@@ -217,7 +246,7 @@ const groups = {
   /** The page itself: the line at the top, installing, the menu, the changelog, files of the original version. */
   async page(browser, log) {
     const { page, context, client } = await newSession(browser); watch(page, "page", log);
-    await gotoAndAuth(page, OLD + "/web/", { create: true });
+    await old(page, { create: true });
     const head = await page.evaluate(() => ({ title: document.title, robots: document.querySelector('meta[name="robots"]').content, canonical: document.querySelector('link[rel="canonical"]')?.href ?? null, line: document.querySelector("#older").innerText.replace(/\s+/g, " ").trim(), href: document.querySelector("#older a").href }));
     check("title, line and link", head.title === "FileKey 1.13 (older version)" && head.line === "This is FileKey 1.13, an older version. Go to the current one" && head.href === "https://filekey.app/web/" && head.robots === "noindex, nofollow" && !head.canonical, JSON.stringify(head));
     const manifest = await client.send("Page.getAppManifest");
@@ -248,10 +277,10 @@ const groups = {
     check("other addresses say that there's nothing", (await page.locator("h1").innerText()) === "Page not found" && (await page.locator('a[href="/web/"]').count()) === 1);
     const i = log.findIndex((l) => /404 .*\/mac\//.test(l)); if (i >= 0) log.splice(i, 1);
     const j = log.findIndex((l) => /page: console: .*404/.test(l)); if (j >= 0) log.splice(j, 1);
-    await page.goto(OLD + "/web/"); await page.waitForSelector('button:has-text("Unlock")');
+    await visit(page);
     await page.click("#older a"); await page.waitForURL(LIVE + "/web/");
     check("the line's link leads to filekey.app/web/", page.url() === LIVE + "/web/");
-    await page.goto(OLD + "/web/"); await page.waitForSelector('button:has-text("Unlock")');
+    await visit(page);
     const places = () => page.evaluate(() => ["#older", "#logo_container"].map((part) => { const { top, height } = document.querySelector(part).getBoundingClientRect(); return part === "#older" ? height : top; }).join());
     const open = await places(); await page.click("#older_close"); const closed = await places();
     await page.reload(); await page.waitForSelector('button:has-text("Unlock")');
