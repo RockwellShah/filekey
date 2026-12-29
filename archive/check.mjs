@@ -41,10 +41,10 @@ const watch = (page, name, log) => {
 };
 const same = (got, fx) => sha(got.bytes) === fx.hash && got.name === fx.name;
 const short = (key) => key.slice(0, 16) + "…";
-/** Opens v113. A first visit goes to filekey.app and comes back with contacts, so this waits until that's over. */
+/** Opens v113. A first visit asks filekey.app for contacts, so this waits until that's over. */
 const visit = async (page, path = "/web/") => {
   await page.goto(OLD + path, { waitUntil: "commit" }).catch((e) => { if (!/interrupted by another navigation|ERR_ABORTED/.test(e.message)) throw e; });
-  await page.waitForFunction((site) => location.origin === site && !document.documentElement.classList.contains("older_away") && /Unlock|Create/.test(document.body?.innerText), OLD);
+  await page.waitForFunction((site) => location.origin === site && !document.documentElement.classList.contains("older_waiting") && !document.querySelector("iframe") && /Unlock|Create/.test(document.body?.innerText), OLD);
 };
 const old = async (page, { create = false, path } = {}) => { await visit(page, path); await auth(page, { create }); };
 const onClick = async (page, event, locator) => (await Promise.all([page.waitForEvent(event), locator.click()]))[0];
@@ -172,24 +172,34 @@ const groups = {
   async contacts(browser, log) {
     const { page, context } = await newSession(browser); watch(page, "contacts", log);
     const way = []; page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) way.push(frame.url()); });
+    const asked = []; page.on("request", (r) => { if (r.url().startsWith(LIVE)) asked.push(r.url()); });
     const lists = () => page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith("filekey.contacts."))));
+    const again = async (path) => { await page.goto("about:blank"); way.length = asked.length = 0; await visit(page, path); };
     await old(page, { create: true });
     const people = put("people", { name: "people.json", bytes: Buffer.from(JSON.stringify([{ key: await shareKey(page), nickname: "Зоя 机密" }])) });
     await (await contactsOf(page)).import(people);
     const saved = await lists();
     await page.evaluate(() => localStorage.clear());
     await page.goto(LIVE + "/version.json"); await page.evaluate((lists) => { for (const [key, list] of Object.entries(lists)) localStorage.setItem(key, list); }, saved);
-    way.length = 0; await visit(page, "/");
-    check("a first visit goes to filekey.app and straight back", way.length === 4 && way[1].startsWith(LIVE + "/web/v113/#") && page.url() === OLD + "/web/", way.map((url) => url.slice(0, 48)).join("  ->  "));
-    check("the contacts from filekey.app come along, still encrypted", Object.keys(saved).length === 1 && JSON.stringify(await lists()) === JSON.stringify(saved));
+    const came = async () => Object.keys(saved).length === 1 && JSON.stringify(await lists()) === JSON.stringify(saved);
+    await again("/");
+    check("on a first visit, the contacts from filekey.app come along, still encrypted, and nobody leaves v113", (await came()) && way.join() === OLD + "/web/", asked.join());
     await auth(page, { create: false });
     check("and v113 shows them", (await (await contactsOf(page)).names()).join() === "Зоя 机密");
-    way.length = 0; await visit(page); check("the next visit stays on v113", way.length === 1);
-    await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith("filekey.contacts.")) localStorage.removeItem(key); });
+    await again(); check("the next visit asks filekey.app for nothing", asked.length === 0);
+    // A stranger's link. What v113 noted about the first visit is still there the first time, and gone the second time.
     const [[key, list]] = Object.entries(saved);
-    await page.goto("about:blank"); await visit(page, `/web/#contacts=here;${key.slice(-32)}=${list}`);
-    await page.goto("about:blank"); await visit(page, `/web/#contacts=3f2b8c1e-5d4a-4c6b-9e7f-1a2b3c4d5e6f;${key.slice(-32)}=${list}`);
-    check("a stranger's link can't put contacts into v113", Object.keys(await lists()).length === 0 && page.url() === OLD + "/web/", page.url());
+    for (const [number, forget] of [["here", (key) => localStorage.removeItem(key)], ["3f2b8c1e-5d4a-4c6b-9e7f-1a2b3c4d5e6f", () => localStorage.clear()]]) {
+      await page.evaluate(forget, key); await again(`/web/#contacts=${number};${key.slice(-32)}=${list}`);
+      check("a stranger's link can't put contacts into v113", Object.keys(await lists()).length === 0 && page.url() === OLD + "/web/", number);
+    }
+    // Safari gives a frame of filekey.app an empty storage of its own. So v113 goes there and comes back.
+    await context.addInitScript((site) => { if (window !== top && location.origin === site) { const none = Object.create({ getItem: () => null }); Object.defineProperty(window, "localStorage", { get: () => none }); } }, LIVE);
+    await again("/");
+    check("like in Safari, a first visit goes to filekey.app and straight back with them", (await came()) && way.length === 4 && way[1].startsWith(LIVE + "/web/v113/#") && page.url() === OLD + "/web/", way.map((url) => url.slice(0, 48)).join("  ->  "));
+    await again(); check("and the next one doesn't", asked.length === 0 && (await came()));
+    const copies = await page.evaluate(async () => (await (await caches.open("filekey-ref-v9")).keys()).map((r) => r.url));
+    check("the offline copies don't have them in their addresses", copies.length > 0 && !copies.some((url) => url.includes("#")), `${copies.length} copies`);
     await context.close();
   },
   /** The recovery code, and the tool that opens files with it, from the disk and without a connection. */

@@ -41,6 +41,8 @@ self.addEventListener("fetch", (event) => {
   // Let cross-origin requests (e.g. the web font) go straight to the network.
   if (url.origin !== self.location.origin) return;
   const fresh = req.mode !== "navigate" && req.cache === "default" ? new Request(req, { cache: "no-cache" }) : req;
+  // A page is kept under its path alone. The rest of the address can be somebody's contacts on their way here (older.js).
+  const key = req.mode === "navigate" ? url.pathname : req;
   event.respondWith(
     fetch(fresh)
       .then((resp) => {
@@ -48,15 +50,15 @@ self.addEventListener("fetch", (event) => {
         // with an error page; status===200 also skips 206 partials (range requests for the font/media).
         if (resp.ok && resp.status === 200) {
           const copy = resp.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
+          caches.open(CACHE).then((c) => c.put(key, copy));
         }
         return resp;
       })
       .catch(() =>
-        caches.match(req).then((cached) => {
+        caches.match(key).then((cached) => {
           if (cached) return cached;
-          // Offline and uncached (say, the address had a query string): the app's address gets the app, and / leads
-          // there. A missed sub-resource gets a real 504, not the wrong page.
+          // Offline and uncached: the app's address gets the app, and / leads there. A missed sub-resource gets a real 504, not
+          // the wrong page.
           const path = url.pathname;
           if (req.mode === "navigate" && /^\/web(\/|$)/.test(path)) return caches.match("/web/");
           if (req.mode === "navigate" && path === "/") return Response.redirect("/web/");

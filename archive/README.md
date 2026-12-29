@@ -8,10 +8,13 @@ This branch is the web app as filekey.app had it before 1.14: version 1.13.2, fr
 
 ## Contacts from filekey.app
 
-Whoever saved contacts on filekey.app before 1.14 still has them in their browser, which shows them to pages of that address only. So the first visit to v113.filekey.app in a browser goes to `filekey.app/web/v113/` and comes straight back with them (`reference/web/older.js` here, `reference/web/v113.js` on `main`). They're still encrypted with the passkey, and they travel behind the `#` of the address, which no server sees.
+Whoever saved contacts on filekey.app before 1.14 still has them in their browser, which shows them to pages of that address only. So the first visit to v113.filekey.app in a browser asks `filekey.app/web/v113/` for them (`reference/web/older.js` here, `reference/web/v113.js` on `main`). They stay encrypted with the passkey on the way, and no server sees them.
 
-- `filekey.app/web/v113/` has to stay for as long as this copy does. Without it, every first visit ends in "Page not found" on filekey.app. The next one works, without the contacts.
-- An invisible frame instead of the way there and back works in Chrome and Firefox, but not in Safari. It keeps such data apart for each address, also within one site.
+- In Chrome, Edge and Firefox, that page opens in an invisible frame and passes them on as a message. filekey.app lets v113.filekey.app frame it, and nobody else.
+- In Safari, such a frame sees nothing of what filekey.app keeps. So v113 goes to that page itself and comes straight back, with the contacts behind the `#` of the address. The browser's history may keep that address. More than a million letters (about 5,000 contacts) don't fit.
+- The page stays hidden until that's done, because 1.13 reads the contacts when somebody unlocks. After three seconds without an answer it shows up without them, and the next visit tries again. The way there is tried three times at most.
+- It's done once. Whoever has saved contacts at v113.filekey.app already keeps those.
+- `filekey.app/web/v113/` has to stay for as long as this copy does. Without it, v113 works, but nobody's contacts get there any more.
 - Contacts that somebody saved in an installed copy don't come along if it's on an iPhone's home screen, or in a Mac's Dock from Safari: Apple keeps such a copy's data to itself.
 - Under Contacts, 1.13 also has Export and Import, to take them to another browser or device.
 
