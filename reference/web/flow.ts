@@ -30,6 +30,11 @@ export type Step =
   /** With a new passkey, or with one that they have? `known`: one has been created or used here before. */
   | { at: "which"; why: Why; known: boolean; place?: Place }
   /**
+   * What should a new passkey be called? `name`: what the field says. `usual`: what it's called if that's nothing. `from`: where
+   * Cancel leads.
+   */
+  | { at: "name"; name: string; usual: string; from: Step }
+  /**
    * The browser's passkey window is open. `press`: it may not open without a click, so there's a button. `only`: it's for the
    * passkey that has just been created.
    */
@@ -56,7 +61,7 @@ export type Step =
 /** What a button does. The page takes care of the first ones itself. */
 export type Action =
   | "files" | "folder" | "copy" | "sendLink" | "leave"
-  | "use" | "other" | "create" | "save" | "send" | "retry" | "skip" | "code" | "link" | "how" | "works" | "close" | "restart";
+  | "use" | "other" | "create" | "make" | "save" | "send" | "retry" | "skip" | "code" | "link" | "how" | "works" | "close" | "restart";
 
 /** Everything outside this file. */
 export interface Outside {
@@ -132,7 +137,7 @@ const wipe = ({ masterPrk }: Identity) => void masterPrk?.fill(0);
 
 /** In these, the files are waiting for a passkey. */
 const waiting = (step: Step) =>
-  ["which", "ask", "shutout"].includes(step.at) ||
+  ["which", "name", "ask", "shutout"].includes(step.at) ||
   (step.at === "trouble" && ["noPrf", "passkeyNoPrf", "notCreated"].includes(step.what));
 
 /** The date, with the time of day if one isn't enough. */
@@ -166,6 +171,8 @@ export class Flow {
    * none, it's the one that the last link was made with. They're still known when their keys are gone.
    */
   private mine: { file?: PublicSide; link?: PublicSide } = {};
+  /** What they've typed as a new passkey's name. The field still says it when it comes back, until there's a passkey with it. */
+  private typed: string | null = null;
   /** The file at hand hasn't opened with a passkey that was tried on it. */
   private tried = false;
   private jobs: Job[] = [];
@@ -278,7 +285,8 @@ export class Flow {
       case "other":
         // A new one may do as well, but it's no help with what an old one encrypted.
         return ["encrypt", "link"].includes(this.why.to) ? this.askWhich() : void this.usePasskey(true);
-      case "create": return void this.createPasskey();
+      case "create": return void this.newPasskey(step);
+      case "make": return void this.createPasskey();
       case "save":
         if (step.at === "sure") this.resume(this.before.pop()!); // whatever comes of it, that question is done with
         return void this.save();
@@ -293,6 +301,12 @@ export class Flow {
         return this.show({ at: action });
       case "restart": return this.restart();
     }
+  }
+
+  /** What the field for the new passkey's name says now. The page calls this with every letter. */
+  type(name: string): void {
+    this.typed = name;
+    if (this.step.at === "name") this.step.name = name;
   }
 
   /** The X, Done, Not Now, and Escape. */
@@ -314,6 +328,7 @@ export class Flow {
     if (this.saving === this.run) return this.stop?.(); // and then save() shows the result again
     this.begin();
     if (step.at === "work" && step.doing === "reading") return; // what was there before is back
+    if (step.at === "name") return this.resume(step.from);
     const under = this.before.pop();
     if (!under || under === this.home) return this.restart();
     if (step.at !== "works") this.goal = "files"; // something from the menu is done with
@@ -424,11 +439,12 @@ export class Flow {
     void this.usePasskey(false);
   }
 
-  /** Back to the files' own step. */
+  /** Back to a step from before. */
   private resume(own: Step): void {
     if (own.at === "which") return this.askWhich(); // a passkey may have been created in the meantime
+    if (own.at === "name") return this.askName(own.from); // and that one may have the usual name
     if (own.at === "ready") return this.result!.out && this.more ? this.next() : this.show(this.ready(own.failed));
-    this.show("place" in own ? { ...own, place: this.place } : own); // and more files may have joined
+    this.show("place" in own ? { ...own, place: this.placeOfFile } : own); // and more files may have joined
   }
 
   private next(): void {
@@ -589,28 +605,46 @@ export class Flow {
     this.show({ at: "which", why: this.why, known: this.known, place: this.placeOfFile });
   }
 
+  /** They want a new one. It gets a name first. */
+  private async newPasskey(from: Step): Promise<void> {
+    const run = this.begin();
+    // If the browser can't do it at all, nobody has to think of a name, and no passkey is left behind that's good for nothing.
+    const can = await this.o.canPrf();
+    if (run !== this.run) return;
+    if (can === false) return this.trouble("noPrf");
+    this.askName(from);
+  }
+
+  private askName(from: Step): void {
+    const usual = this.newName();
+    this.show({ at: "name", name: this.typed ?? usual, usual, from });
+  }
+
   private async createPasskey(): Promise<void> {
-    const before = this.step, { why } = this, { notes } = this.o;
-    const name = this.newName();
-    let made: NewPasskey;
+    const { step, why } = this, { notes } = this.o;
+    if (step.at !== "name") return;
+    const { usual, from } = step;
+    const name = stripBidi(step.name).trim() || usual;
     const quit = new AbortController();
     const run = this.begin(() => quit.abort());
+    /** It exists now, whatever comes of it. So the next one gets another name. */
+    const exists = () => {
+      if (name === usual) notes.addName(name); // what somebody has typed is their own business
+      if (run === this.run) this.typed = null;
+    };
     this.show({ at: "ask", why, make: true, press: false, place: this.placeOfFile });
+    let made: NewPasskey | undefined;
     try {
-      // If the browser can't do it at all, don't leave a passkey behind that's good for nothing.
-      if ((await this.o.canPrf()) === false) throw new NoPrf();
-      if (run !== this.run) return;
       made = await this.o.createPasskey(name, quit.signal);
-      notes.addName(name);
+      exists();
       notes.addCreated(this.o.now());
-      quit.signal.throwIfAborted(); // it's there, but nobody waits for it any more
+      quit.signal.throwIfAborted(); // but nobody waits for it any more
     } catch (e) {
-      if (e instanceof PasskeyWithoutPrf) notes.addName(name); // it's there all the same
+      if (e instanceof PasskeyWithoutPrf) exists();
       if (run !== this.run) return;
       this.stop = null;
-      if (e instanceof NoPrf) return this.trouble("noPrf");
       if (e instanceof PasskeyWithoutPrf) return this.trouble("passkeyNoPrf");
-      if (turnedDown(e)) return before.at === "which" ? this.askWhich() : this.show(before);
+      if (turnedDown(e)) return made ? this.resume(from) : this.askName(from);
       console.error("FileKey: the passkey couldn't be created.", e);
       return this.trouble("notCreated");
     }
@@ -620,8 +654,8 @@ export class Flow {
   }
 
   /**
-   * The first one here is just "FileKey". Later ones get a date, and more if there's one like that already, so that they can be
-   * told apart in the browser's window.
+   * What a new one is called unless they type something else. The first one here is just "FileKey". Later ones get a date, and
+   * more if there's one like that already, so that they can be told apart in the browser's window.
    */
   private newName(): string {
     const { notes } = this.o, now = this.o.now();
@@ -744,6 +778,7 @@ export class Flow {
     this.tried = false;
     this.result = null;
     this.goal = "files";
+    this.typed = null;
     this.before.length = 0;
   }
 }

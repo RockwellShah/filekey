@@ -84,12 +84,22 @@ export async function gotoAndAuth(page, url, { create }) {
   await auth(page, { create });
 }
 
+/** Creates a passkey, where the box asks which one it should be. If the site then asks for its name (go.filekey.app does so
+ *  before filekey.app), it gets this one, or the one that's in the field already. */
+async function createPasskey(page, name) {
+  await page.click('#box [data-does="create"]');
+  if ((await boxAt(page, ["name", "link", "ready"])) !== "name") return;
+  if (!name) return page.click('#box [data-does="make"]');
+  await page.fill("#box .called", name);
+  await page.press("#box .called", "Enter");
+}
+
 /** The link for getting files from others, as the box gives it. It's also how these tests sign in there: the box asks for a
  *  passkey when something needs one, and the link does without a file. */
 export async function boxLink(page, { create = false } = {}) {
   await page.click("#menuBtn");
   await page.click('#menu [data-does="link"]');
-  if ((await boxAt(page, ["which", "link"])) === "which") await page.click(`#box [data-does="${create ? "create" : "use"}"]`);
+  if ((await boxAt(page, ["which", "link"])) === "which") await (create ? createPasskey(page) : page.click('#box [data-does="use"]'));
   await boxAt(page, ["link"]);
   const link = await page.locator("#box .url").inputValue();
   await page.click('#box [data-does="close"]');
@@ -145,12 +155,13 @@ export async function dropAndSave(page, filePaths, { timeout = 120000, folder = 
   return captured(download);
 }
 
-/** A new visitor's first file, in the order that people do it: the file comes first, then the passkey, then the browser's window
- *  for saving. No other test here opens that window. It can't be operated from here, so a stand-in takes its place, which saves in
- *  the page's own private folder. After that, they get their recovery code from the menu, and try it with "Use a Code". Returns what
- *  was saved, encrypted and decrypted again, the code's words, what they opened, and the recovery tool, from the link next to them. */
+/** A new visitor's first file, in the order that people do it: the file comes first, then the passkey, with a name of their own,
+ *  then the browser's window for saving. No other test here opens that window. It can't be operated from here, so a stand-in takes
+ *  its place, which saves in the page's own private folder. After that, they get their recovery code from the menu, and try it with
+ *  "Use a Code". Returns what was saved, encrypted and decrypted again, the code's words, what they opened, and the recovery tool,
+ *  from the link next to them. */
 export async function firstVisit(browser, filePath) {
-  const { context, page } = await newSession(browser);
+  const { context, page, client, authenticatorId } = await newSession(browser);
   try {
     await page.addInitScript(() => {
       const folder = () => navigator.storage.getDirectory();
@@ -178,8 +189,10 @@ export async function firstVisit(browser, filePath) {
     };
     await page.setInputFiles("#files", filePath);
     await boxAt(page, ["which"]);
-    await page.click('#box [data-does="create"]');
+    await createPasskey(page, "My first passkey");
     await boxAt(page, ["ready"]);
+    const { credentials: [passkey] } = await client.send("WebAuthn.getCredentials", { authenticatorId });
+    if (passkey.userName !== "My first passkey") throw new Error(`the new passkey is called ${passkey.userName}`);
     const encrypted = await save();
     const codeInMenu = async () => {
       await page.click("#menuBtn");

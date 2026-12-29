@@ -48,6 +48,11 @@ const logo = (state = "") => svg(`logo ${state}`, "0 0 22 27",
 const picture = (name: Icon) =>
   name === "logo" ? logo() : name === "locked" ? logo("full shut") : name === "unlocked" ? logo("full open") : icon(name);
 
+/** What a passkey can be called at most. It's the same in the desktop apps. */
+const LONGEST = "40";
+/** Password managers put their own menu over a field that asks for a name. These keep it away, one by one. */
+const NO_FILLING = { autocomplete: "off", "data-1p-ignore": "true", "data-lpignore": "true", "data-bwignore": "true", "data-form-type": "other" };
+
 const dotted = (facts: string[]) => facts.flatMap((fact, i) => (i ? [" ", el("span", { class: "dot", "aria-hidden": "true" }, "·"), " ", fact] : fact));
 
 /** Hebrew, Arabic and the other scripts that are written from right to left. */
@@ -82,6 +87,18 @@ function nameLine({ before = "", name }: { before?: string; name: string }): HTM
   return line;
 }
 
+/** Where they type the new passkey's name. */
+function nameField({ name, usual }: { name: string; usual: string }, label: string): HTMLElement {
+  const field = el("input", { class: "called", placeholder: usual, "aria-label": label, maxlength: LONGEST, enterkeyhint: "go", spellcheck: "false", autocorrect: "off", ...NO_FILLING });
+  field.value = name;
+  // The first time the cursor gets there, the usual one is selected, so that typing replaces it.
+  const select = () => void (field.value === usual && field.setSelectionRange(0, usual.length));
+  field.addEventListener("focus", () => (select(), setTimeout(select)), { once: true }); // a tap puts the cursor somewhere in between
+  // It's a form, so that Enter, or Go on a phone's keyboard, presses the button. While a word is still being put together, as in
+  // Japanese, Enter only ends that.
+  return el("form", { novalidate: "novalidate" }, field);
+}
+
 function button({ does, label, icon: art, main, href }: Button, looks: string): HTMLElement {
   const cls = main ? `${looks} main` : looks;
   const inside = [art && icon(art), el("span", "", label)];
@@ -101,7 +118,8 @@ export class View {
   private frame = 0;
   private said: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly box: HTMLElement, press: (action: Action) => void) {
+  /** `type`: what the field for a name says now. */
+  constructor(private readonly box: HTMLElement, press: (action: Action) => void, type: (name: string) => void) {
     const over = el("div", { class: "now drop", "aria-hidden": "true" }, el("div", "say", el("div", "art", logo()), el("div", "big", "Let go")));
     const outline = svg("dashes", undefined, ["rect", {}]);
     box.replaceChildren(outline, this.now, over);
@@ -111,6 +129,11 @@ export class View {
       const pressed = clicked.closest<HTMLElement>("[data-does]");
       if (pressed) press(pressed.dataset.does as Action);
       else if (this.shown?.screen.waits && outline.getClientRects().length) press("files"); // the phone's layout has no outline
+    });
+    box.addEventListener("input", ({ target }) => type((target as HTMLInputElement).value));
+    box.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!this.patience) press("make");
     });
   }
 
@@ -145,9 +168,9 @@ export class View {
     this.now.removeAttribute("aria-busy");
   }
 
-  /** Puts the reader of the page, or the keyboard, at the start of what the box says. */
+  /** Puts the reader of the page, or the keyboard, at the start of what the box says, or into the field that they can fill in. */
   focus(): void {
-    this.now.querySelector("h1")?.focus();
+    this.now.querySelector<HTMLElement>(this.shown?.screen.called?.ready ? ".called" : "h1")?.focus();
   }
 
   /** Says on one of the blue or white buttons how it went, for a moment. */
@@ -176,12 +199,13 @@ export class View {
     const { step, screen } = this.next!;
     const before = this.shown;
     this.shown = this.next;
-    const { icon: art, title, text, facts, name, bar, part, code, link, list, steps, note, buttons, low = [], x, waits } = screen;
+    const { icon: art, title, text, facts, name, called, bar, part, code, link, list, steps, note, buttons, low = [], x, waits } = screen;
 
     const say = el("div", "say", el("div", art === "problem" ? "art bad" : "art", picture(art)), el("h1", { tabindex: "-1" }, title));
     if (name) say.append(nameLine(name));
     if (text?.length) say.append(el("p", "", text.join(" ")));
     if (facts) say.append(el("p", "", ...dotted(facts)));
+    if (called) say.append(nameField(called, title));
     this.bar = null;
     if (bar !== undefined) {
       const fill = el("div");

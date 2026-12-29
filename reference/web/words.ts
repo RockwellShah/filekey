@@ -23,6 +23,8 @@ export interface Screen {
   facts?: string[];
   /** A file's name on a line of its own, with a few words before it. */
   name?: { before?: string; name: string };
+  /** The field for the new passkey's name. `usual` shows in gray when it's empty. `ready`: they can type right away. */
+  called?: { name: string; usual: string; ready: boolean };
   /** How far it is, from 0 to 1. */
   bar?: number;
   /** A small line under all that. */
@@ -112,6 +114,14 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         low: goesOn(place) ? [SKIP] : [],
       };
     }
+
+    case "name":
+      return {
+        icon: "key", x: "Cancel",
+        title: "Name your passkey",
+        called: { name: step.name, usual: step.usual, ready: !touch }, // on a phone, the keyboard would come up over half of the page
+        buttons: [{ does: "make", label: "Create Passkey", main: true }],
+      };
 
     case "ask": {
       const { why, make, press, place } = step;
