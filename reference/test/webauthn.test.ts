@@ -46,6 +46,17 @@ describe("enrollPasskey", () => {
     expect(await enrollPasskey("FileKey")).toEqual({ id: "the new one", descriptor: { type: "public-key", id, transports: ["internal", "hybrid"] } });
   });
 
+  test("says where it isn't to be saved: where another passkey is", async () => {
+    prf = { enabled: true };
+    await enrollPasskey("FileKey");
+    expect(asked.excludeCredentials).toEqual([]);
+    await enrollPasskey("FileKey Backup", undefined, "-_8AAQ"); // as the browser writes these bytes
+    const [other, ...more] = asked.excludeCredentials!;
+    expect(more).toEqual([]);
+    expect(other!.type).toBe("public-key");
+    expect([...new Uint8Array(other!.id as ArrayBuffer)]).toEqual([0xfb, 0xff, 0, 1]);
+  });
+
   test("scrubs a PRF secret that comes at once", async () => {
     const first = new Uint8Array(32).fill(7);
     prf = { enabled: true, results: { first: first.buffer } };

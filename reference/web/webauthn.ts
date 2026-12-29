@@ -1,6 +1,7 @@
 // WebAuthn PRF provider (browser-only). Produces the 32-byte prf_secret the core consumes.
 // The credential is discoverable (residentKey: required), so re-authentication needs no
 // stored credential ID — nothing is stored beyond the passkey (§1.1 rule 1).
+import { base64urlnopad } from "@scure/base";
 import { PRF_INPUT_SALT, bs } from "../src/index.js";
 
 export interface PrfSupport {
@@ -60,9 +61,10 @@ export interface NewPasskey { id: string; descriptor: PublicKeyCredentialDescrip
 /**
  * Enroll a new passkey with the PRF extension enabled (§4.1). Throws PasskeyWithoutPrf if it was saved but can't do PRF.
  * Returns which one it is, for the sign-in right after this. Nothing persistent — the credential is discoverable. `signal`
- * closes the browser's window.
+ * closes the browser's window. `not`: what the browser calls another passkey, and where that one is, the new one isn't saved.
+ * It fails with an InvalidStateError there.
  */
-export async function enrollPasskey(displayName: string, signal?: AbortSignal): Promise<NewPasskey> {
+export async function enrollPasskey(displayName: string, signal?: AbortSignal, not?: string): Promise<NewPasskey> {
   const cred = (await navigator.credentials.create({
     signal,
     publicKey: {
@@ -84,6 +86,7 @@ export async function enrollPasskey(displayName: string, signal?: AbortSignal): 
       // are no no-PIN credentials in play either way — "required" excludes no authenticator that could
       // have enrolled.)
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
+      excludeCredentials: not === undefined ? [] : [{ type: "public-key", id: bs(base64urlnopad.decode(not)) }],
       timeout: 60_000,
       // The input is given here too, not only when signing in. Without it, Windows Hello says that its new passkey has no
       // PRF (enabled: false), although it does, and Firefox on Windows fails before it asks for anything. (Seen on Windows

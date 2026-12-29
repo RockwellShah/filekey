@@ -2,7 +2,7 @@
 // view.ts draws what's described here.
 import type { Action, Made, Place, Step, Why } from "./flow.js";
 
-export type Icon = "logo" | "locked" | "unlocked" | "key" | "shield" | "problem" | "inbox" | "download" | "copy" | "share";
+export type Icon = "logo" | "locked" | "unlocked" | "file" | "key" | "shield" | "problem" | "inbox" | "download" | "copy" | "share";
 
 export interface Button {
   does: Action;
@@ -13,6 +13,9 @@ export interface Button {
   /** It's a link to somewhere else, and opens there in a new tab. */
   href?: string;
 }
+
+/** One of two things to choose between. `button` gets it, and `low` is for whoever has it already. */
+export interface Card { icon: Icon; title: string; text: string; button: Button; low: Button }
 
 export interface Screen {
   icon: Icon;
@@ -34,6 +37,7 @@ export interface Screen {
   /** The link to send, with a button of its own. `lead` says what to do with it. */
   link?: { url: string; lead: string; button: Button };
   list?: string[];
+  cards?: Card[];
   /** Small print, with a link in it that opens in a new tab, or that's a download. */
   note?: { before: string; link: string; href: string; download?: string; after?: string };
   /** Side by side, and on top of each other where there's no room. */
@@ -58,10 +62,18 @@ const placeOf = (place?: Place) => (several(place) ? `${place.n} of ${place.of}`
 /** There are more files behind this one. */
 const goesOn = (place?: Place) => !!place && place.n < place.of;
 
+/** It's the backup key that they're asked for, and not the passkey that encrypts their files. */
+const isBackup = (why: Why) => why.to === "backup" || ("backup" in why && !!why.backup);
+const keyOf = (why: Why) => (isBackup(why) ? "backup key" : "passkey");
+
 function forWhat(why: Why): { text: string[] } | { name: { before: string; name: string } } {
-  if (why.to === "code") return { text: ["to show your recovery code"] };
-  if (why.to === "link") return { text: ["to make your link"] };
-  return { name: { before: `to ${why.to} `, name: why.name } };
+  switch (why.to) {
+    case "code": return { text: ["to show your recovery code"] };
+    case "link": return { text: ["to make your link"] };
+    case "setUp": return { text: ["It’s the one you’re backing up."] };
+    case "backup": return { text: ["once, to make sure it works"] };
+    default: return { name: { before: `to ${why.to} `, name: why.name } };
+  }
 }
 
 export function bytes(n: number): string {
@@ -116,9 +128,10 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
     case "name":
       return {
         icon: "key", x: "Cancel",
-        title: "Name your passkey",
+        title: step.backup ? "Name your backup key" : "Name your passkey",
+        text: step.backup ? ["Then save it somewhere other than your main passkey."] : [],
         called: { name: step.name, usual: step.usual, ready: !touch }, // on a phone, the keyboard would come up over half of the page
-        buttons: [{ does: "make", label: "Create Passkey", main: true }],
+        buttons: [{ does: "make", label: step.backup ? "Create Backup Key" : "Create Passkey", main: true }],
       };
 
     case "ask": {
@@ -126,27 +139,32 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
       return {
         icon: "key", x: "Cancel",
         ...("name" in why && !make
-          ? { title: `${why.to === "encrypt" ? "Encrypt" : "Decrypt"} with your passkey`, name: { name: why.name } }
-          : { title: make ? "Save your new passkey" : "Use your passkey", ...forWhat(why) }),
+          ? { title: `${why.to === "encrypt" ? "Encrypt" : "Decrypt"} with your ${keyOf(why)}`, name: { name: why.name } }
+          : make && why.to === "backup"
+          ? { title: "Save your backup key", text: ["on a security key, or in another password manager"] }
+          : { title: make ? "Save your new passkey" : `Use your ${keyOf(why)}`, ...forWhat(why) }),
         part: placeOf(place),
-        buttons: press ? [{ does: "use", label: "Use My Passkey", main: true }] : [],
+        buttons: press ? [{ does: "use", label: isBackup(why) ? "Use My Backup Key" : "Use My Passkey", main: true }] : [],
         low: press && goesOn(place) ? [SKIP] : [],
       };
     }
 
     case "shutout": {
+      const { why } = step;
       const again: Button = { does: "use", label: "Try Again", main: true };
       const screen: Screen = {
         icon: "key", x: "Cancel",
-        title: "Try your passkey again?",
-        name: "name" in step.why ? { name: step.why.name } : undefined,
+        title: `Try your ${keyOf(why)} again?`,
+        name: "name" in why ? { name: why.name } : undefined,
         buttons: [again], low: goesOn(step.place) ? [SKIP] : [],
       };
+      if (why.to === "backup") return screen;
+      if (why.to === "setUp") return { ...screen, ...forWhat(why) };
       // A new passkey is no help with what an old one encrypted.
-      if (step.why.to === "code") return { ...screen, text: ["Your recovery code is made from it."] };
-      if (step.why.to === "decrypt") {
+      if (why.to === "code") return { ...screen, text: ["Your recovery code is made from it."] };
+      if (why.to === "decrypt") {
         return {
-          ...screen, text: ["This file needs the passkey that encrypted it."],
+          ...screen, text: why.backup ? [] : ["This file needs the passkey that encrypted it."],
           note: { before: "Lost it? Your recovery code opens the file in the ", ...RECOVERY_TOOL, after: "." },
         };
       }
@@ -170,6 +188,18 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
       const { made, name, send, failed, place } = step, forThem = made === "forThem";
       const save: Button = { does: "save", label: "Save", icon: "download", main: !(forThem && send) };
       const share: Button = { does: "send", label: forThem ? "Send…" : "Share", icon: "share", main: forThem };
+      if (made === "recoveryFile") {
+        return {
+          icon: "file",
+          title: "Save your recovery file",
+          name: { name },
+          text: failed
+            ? ["Sharing didn’t work.", "You can save it instead."]
+            : ["Your backup key needs this file.", `Keep a copy somewhere off this ${touch ? "device" : "computer"}, like your email.`],
+          buttons: send ? [share, save] : [save],
+          low: [{ does: "close", label: "Done" }],
+        };
+      }
       return {
         icon: made === "decrypted" ? "unlocked" : "locked", x: "Start Over",
         title: made === "decrypted" ? "Decrypted" : made === "encrypted" ? "Encrypted with your passkey" : "Encrypted",
@@ -182,6 +212,14 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
     }
 
     case "sure":
+      if (step.made === "recoveryFile") {
+        return {
+          icon: "file", x: "Cancel",
+          title: "Leave without saving it?",
+          text: ["Your backup key doesn’t work without this file."],
+          buttons: [{ does: "restart", label: "Leave" }, { does: "save", label: "Save", icon: "download", main: true }],
+        };
+      }
       return {
         icon: step.made === "decrypted" ? "unlocked" : "locked", x: "Cancel",
         title: "Start over without saving?",
@@ -190,14 +228,39 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         buttons: [{ does: "restart", label: "Start Over" }, { does: "save", label: "Save", icon: "download", main: true }],
       };
 
-    case "offer":
-      // It can also be somebody who has a code already, and no passkey any more.
+    case "recovery":
+      // It can also be somebody who has one of them already, and no passkey any more.
       return {
         icon: "shield",
-        title: "Your recovery code",
-        text: ["If you lose your passkey, it’s the only way back into your files."],
-        buttons: [{ does: "leave", label: "Use a Code", href: "/recovery/" }, { does: "use", label: "Show My Code", main: true }],
-        low: [{ does: "close", label: "Done" }],
+        title: "Recovery",
+        text: ["If you lose your passkey, either one gets you back in."],
+        cards: [
+          {
+            icon: "shield", title: "Recovery code", text: "24 words to keep somewhere safe.",
+            button: { does: "showCode", label: "Show My Code" }, low: { does: "leave", label: "Use a Code", href: "/recovery/" },
+          },
+          {
+            icon: "key", title: "Backup key", text: "A second passkey, and a file that goes with it.",
+            button: { does: "setUp", label: "Set Up" }, low: { does: "bring", label: "Use My Backup" },
+          },
+        ],
+        buttons: [], low: [{ does: "close", label: "Done" }],
+      };
+
+    case "bring":
+      return {
+        icon: "key", x: "Cancel", waits: !touch,
+        title: "Decrypt with your backup key",
+        text: [`${touch ? "Choose" : "Drop in"} your recovery file and the files to decrypt.`],
+        buttons: [FILES],
+      };
+
+    case "opened":
+      return {
+        icon: "key", x: "Cancel", waits: !touch,
+        title: "Your backup key works",
+        text: [`Now ${touch ? "choose" : "drop in"} the files to decrypt.`],
+        buttons: [{ does: "showCode", label: "Show My Code" }, FILES],
       };
 
     case "code":
@@ -268,6 +331,12 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
           return say("This browser can’t do it yet", ["It’s missing something that FileKey needs for passkeys.", "Updating it usually helps."], [WORKS]);
         case "passkeyNoPrf":
           return say("This passkey won’t work", ["It can’t encrypt files.", "Try another one."], [{ does: "other", label: "Try Another Passkey", main: true }], { low: [...skip, { ...WORKS, main: false }] });
+        case "noRecoveryFile":
+          return about("It didn’t open", ["Your backup key needs its recovery file, too."], [FILES], skip);
+        case "samePlace":
+          return say("Your passkey is already there",
+            ["If you lose one, you’d lose both.", "Save your backup key somewhere else, like a security key or another password manager."],
+            [{ does: "other", label: "Try Again", main: true }]);
         case "otherPasskey":
           return say("That’s a different passkey", ["Use the one that encrypts your files here."], [{ does: "use", label: "Try Again", main: true }]);
         case "notCreated":

@@ -19,6 +19,7 @@ const files = [
   "web/keys.ts",
   "web/webauthn.ts",
   "web/identity-match.ts",
+  "web/recovery-file.ts",
   "web/crypt.ts",
   "web/blob-encrypt.ts",
   "web/blob-decrypt.ts",
