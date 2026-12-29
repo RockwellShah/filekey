@@ -144,7 +144,7 @@ describe("saveFile", () => {
   test("writes it where the person said, piece by piece, and knows what they've called it", async () => {
     const disk = place();
     const seen: number[] = [];
-    expect(await save(blob, (done) => seen.push(done / MB))).toEqual({ how: "saved", name: "chosen.bin" });
+    expect(await save(blob, (done) => seen.push(done / MB))).toEqual({ how: "saved" });
     expect(disk.pieces.map((size) => size / MB)).toEqual([32, 32, 6]);
     expect(seen).toEqual([0, 32, 64, 70]);
     expect(disk).toMatchObject({ closed: true, aborted: false, there: true });
@@ -159,7 +159,7 @@ describe("saveFile", () => {
 
   test("closing the browser's window is a change of mind", async () => {
     place({ pick: "AbortError" });
-    expect(await save(blob)).toEqual({ how: "cancelled", name: "a.bin" });
+    expect(await save(blob)).toEqual({ how: "cancelled" });
     expect(clicked).toHaveLength(0);
   });
 
@@ -168,7 +168,7 @@ describe("saveFile", () => {
       const disk = place();
       const quit = new AbortController();
       expect(tidying()).toBe(false);
-      expect(await save(what, (done) => { if (done) quit.abort(); }, quit.signal)).toEqual({ how: "cancelled", name: "chosen.bin", emptied: true });
+      expect(await save(what, (done) => { if (done) quit.abort(); }, quit.signal)).toEqual({ how: "cancelled", emptied: true });
       expect(tidying()).toBe(true);
       await moment();
       expect(disk).toEqual({ pieces: [what === blob ? 32 * MB : 3], closed: false, aborted: true, there: false });
@@ -180,13 +180,13 @@ describe("saveFile", () => {
   test("without a window for it, or if they want that, the browser downloads it", async () => {
     for (const pick of ["SecurityError", "NotAllowedError", "TypeError"]) {
       place({ pick });
-      expect(await save(blob)).toEqual({ how: "handed", name: "a.bin" });
+      expect(await save(blob)).toEqual({ how: "handed" });
     }
     const disk = place();
-    expect(await save(blob, undefined, on, true)).toEqual({ how: "handed", name: "a.bin" });
+    expect(await save(blob, undefined, on, true)).toEqual({ how: "handed" });
     expect(disk.there).toBe(false); // it didn't ask
     page.window = {};
-    expect(await save(blob)).toEqual({ how: "handed", name: "a.bin" });
+    expect(await save(blob)).toEqual({ how: "handed" });
     expect(clicked.map((a) => a.download)).toEqual(["a.bin", "a.bin", "a.bin", "a.bin", "a.bin"]);
   });
 
@@ -194,13 +194,13 @@ describe("saveFile", () => {
     // A failure with the same name as a change of mind is still a failure: Chrome's check for harmful files ends like that.
     for (const fails of [{ open: "NoModificationAllowedError" }, { write: "NoModificationAllowedError" }, { write: "AbortError" }, { close: "AbortError" }]) {
       const disk = place(fails);
-      expect(await save(blob)).toEqual({ how: "failed", name: "chosen.bin", emptied: true });
+      expect(await save(blob)).toEqual({ how: "failed", emptied: true });
       await moment();
       expect(disk).toMatchObject({ closed: false, there: false });
     }
     // Chrome makes the file before it says what was chosen. Where that isn't allowed, it's the window that fails, and what's there stays.
     place({ pick: "NoModificationAllowedError" });
-    expect(await save(blob)).toEqual({ how: "failed", name: "a.bin" });
+    expect(await save(blob)).toEqual({ how: "failed" });
     expect([clicked, left]).toEqual([[], []]);
   });
 
@@ -210,7 +210,7 @@ describe("saveFile", () => {
       const quit = new AbortController();
       const seen: number[] = [];
       setTimeout(() => quit.abort(), 20);
-      expect(await save("abc", (done) => seen.push(done), quit.signal)).toEqual({ how: "cancelled", name: "chosen.bin", emptied: true });
+      expect(await save("abc", (done) => seen.push(done), quit.signal)).toEqual({ how: "cancelled", emptied: true });
       expect(seen[0]).toBe(0); // that's when the page shows a Cancel
       expect(disk.closed).toBe(false);
     }
@@ -301,7 +301,7 @@ describe("saveFile", () => {
     const first = saveIn(disk, "one", quit);
     await moment();
     quit.abort();
-    expect(await Promise.race([first, moment(500)])).toEqual({ how: "cancelled", name: "a.bin", emptied: true }); // without waiting for it
+    expect(await Promise.race([first, moment(500)])).toEqual({ how: "cancelled", emptied: true }); // without waiting for it
     expect(left).toEqual(["a.bin"]);
     // Anywhere else, the next one doesn't have to wait.
     const other = saveIn(elsewhere, "other"), second = saveIn(disk, "two");

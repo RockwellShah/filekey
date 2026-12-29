@@ -14,13 +14,12 @@ const ABOUT_A_FILE = TROUBLES.slice(0, 7);
 const HOWS = ["saved", "handed"] as const;
 const both = [true, false];
 const MADE: Made[] = ["encrypted", "forThem", "decrypted"];
-const savedAs = (made: Made) => (made === "decrypted" ? NAME : `${NAME}.filekey`);
 
 /** Every step there is, in every form. */
 const STEPS: Step[] = [
   { at: "start" }, { at: "start", keepOpen: true }, { at: "how" }, { at: "works" }, { at: "offer" },
   ...PLACES.flatMap((place) => both.flatMap((known) => [WHYS[0]!, WHYS[3]!].map((why): Step => ({ at: "which", why, known, place })))),
-  ...MADE.flatMap((made) => both.flatMap((many) => both.flatMap((original) => both.map((keepOpen): Step => ({ at: "sent", made, name: savedAs(made), many, original, keepOpen }))))),
+  ...HOWS.flatMap((how) => both.map((keepOpen): Step => ({ at: "saved", how, keepOpen }))),
   ...both.map((several): Step => ({ at: "code", code: "abandon ".repeat(23) + "art", several })),
   ...both.map((send): Step => ({ at: "link", link: "https://filekey.app/web/#to=abc", send })),
   ...[...HOWS, "sent" as const].flatMap((how) => both.flatMap((keepOpen) => both.map((more): Step => ({ at: "offer", after: { how, keepOpen, more } })))),
@@ -32,7 +31,7 @@ const STEPS: Step[] = [
   ]),
   ...PLACES.flatMap((place) => [
     ...(["reading", "encrypting", "decrypting", "saving"] as const).map((doing): Step => ({ at: "work", doing, name: NAME, done: 0, total: 0, place })),
-    ...MADE.flatMap((made) => both.map((send): Step => ({ at: "ready", made, name: NAME, place, send }))),
+    ...MADE.flatMap((made) => both.flatMap((keepOpen) => both.map((send): Step => ({ at: "ready", made, name: NAME, place, send, keepOpen })))),
     ...MADE.flatMap((made) => both.flatMap((emptied) => [
       ...both.map((send): Step => ({ at: "ready", made, name: NAME, place, send, failed: "save", emptied })),
       { at: "ready", made, name: NAME, place, send: false, failed: "send", emptied } as Step,
@@ -44,8 +43,6 @@ const STEPS: Step[] = [
       site: what === "oldFile" ? "v1.filekey.app" : undefined,
     }))),
   ]),
-  ...MADE.flatMap((made) => HOWS.flatMap((how) =>
-    both.flatMap((many) => both.flatMap((original) => both.map((keepOpen): Step => ({ at: "saved", made, name: savedAs(made), how, many, original, keepOpen })))))),
 ];
 const PLACES_TO_BE: Where[] = both.flatMap((guest) => both.flatMap((touch) => both.map((folders) => ({ guest, touch, folders }))));
 const screens = STEPS.flatMap((step) => PLACES_TO_BE.map((where) => ({ step, where, screen: screenOf(step, where) })));
@@ -177,18 +174,6 @@ describe("what it says", () => {
     }
   });
 
-  test("once it's shared", () => {
-    const say = (made: Made, many = false, original = true) => {
-      const { title, name, text, low } = screenOf({ at: "sent", made, name: savedAs(made), many, original, keepOpen: false }, here);
-      return [title, name?.name, ...text!, low![0]!.label];
-    };
-    expect(say("encrypted")).toEqual(["All set", undefined, "Your original is still there, not encrypted.", "Share Again"]);
-    expect(say("encrypted", true)).toEqual(["All set", undefined, "Your originals are still there, not encrypted.", "Share Again"]);
-    expect(say("encrypted", false, false)).toEqual(["All set", undefined, "Share Again"]);
-    expect(say("decrypted")).toEqual(["All set", NAME, "Share Again"]);
-    expect(say("forThem")).toEqual(["All set", undefined, "Only they can open it.", "Send Again…"]);
-  });
-
   test("the page with the link is the same everywhere: a computer's blue button copies it, a phone's sends it on", () => {
     const [phone, computer] = both.map((send) => screenOf({ at: "link", link: "l", send }, here));
     const copy = { does: "copy", label: "Copy", icon: "copy" } as const;
@@ -197,30 +182,12 @@ describe("what it says", () => {
     expect(computer).toEqual({ ...phone!, link: { ...phone!.link!, button: { ...copy, main: true } }, buttons: [] });
   });
 
-  test("where the file went", () => {
-    const say = (made: Made, how: (typeof HOWS)[number], { original = true, many = false } = {}) => {
-      const { title, name, text } = screenOf({ at: "saved", made, name: savedAs(made), how, many, original, keepOpen: false }, here);
-      return [title, name?.name, ...text!];
-    };
-    expect(say("encrypted", "saved")).toEqual(["Saved", undefined, "Your original is still there, not encrypted."]);
-    expect(say("encrypted", "saved", { original: false })).toEqual(["Saved", undefined]);
-    expect(say("decrypted", "saved")).toEqual(["Saved", NAME]);
-    expect(say("forThem", "saved")).toEqual(["Now send it to them", undefined, "Any way you like.", "Only they can open it."]);
+  test("once a file for somebody else is saved, it's still to be sent", () => {
+    const say = (how: (typeof HOWS)[number]) => screenOf({ at: "saved", how, keepOpen: false }, here);
+    expect(say("saved")).toMatchObject({ title: "Now send it to them", text: ["Any way you like.", "Only they can open it."] });
     // The browser doesn't say how a download went.
-    expect(say("encrypted", "handed")).toEqual(["Check your downloads", `${NAME}.filekey`, "Make sure it’s there before you delete your original."]);
-    expect(say("encrypted", "handed", { many: true })).toEqual(["Check your downloads", `${NAME}.filekey`, "Make sure it’s there before you delete your originals."]);
-    expect(say("encrypted", "handed", { original: false })).toEqual(["Check your downloads", `${NAME}.filekey`]);
-    expect(say("decrypted", "handed")).toEqual(["Check your downloads", NAME]);
-    expect(say("forThem", "handed")).toEqual(["Now send it to them", undefined, "Look for it in your downloads.", "Only they can open it."]);
-    for (const { step, screen } of screens) if (step.at === "saved" && step.how === "handed") expect(JSON.stringify(screen)).not.toMatch(/saved/i);
-  });
-
-  test("when a file was saved or sent, the blue button says that it's done", () => {
-    for (const { step, screen } of screens) {
-      if (step.at !== "saved" && step.at !== "sent") continue;
-      expect(screen.buttons).toEqual([{ does: "close", label: "Done", main: true }]);
-      expect(screen.title).not.toBe("Done");
-    }
+    expect(say("handed")).toMatchObject({ title: "Now send it to them", text: ["Look for it in your downloads.", "Only they can open it."] });
+    for (const how of HOWS) expect(say(how).buttons).toEqual([{ does: "close", label: "Done", main: true }]);
   });
 
   test("how many files there are, only when there are several", () => {

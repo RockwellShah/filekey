@@ -88,6 +88,8 @@ export class View {
   private shown: { step: Step; screen: Screen } | null = null;
   private next: { step: Step; screen: Screen } | null = null;
   private patience: ReturnType<typeof setTimeout> | undefined;
+  /** What had the focus before nothing could be pressed any more. */
+  private had: HTMLElement | null = null;
   private bar: { fill: HTMLElement; line: HTMLElement; part: HTMLElement } | null = null;
   private frame = 0;
   private said: ReturnType<typeof setTimeout> | undefined;
@@ -109,11 +111,25 @@ export class View {
     const { shown } = this;
     if (step.at === "work" && shown && !shown.screen.code && !(shown.step.at === "work" && shown.step.doing === step.doing && shown.step.place?.n === step.place?.n)) {
       // Something has begun. What's there stays for a moment, but can't be pressed any more. Only a recovery code goes at once.
+      if (!this.now.inert) this.had = this.now.querySelector<HTMLElement>(":focus");
       this.now.inert = true;
       this.patience ??= setTimeout(() => this.draw(), PATIENCE);
     } else if (step.at === "work" && this.bar) {
       this.frame ||= requestAnimationFrame(() => this.move());
+    } else if (step.at === "ready" && !step.failed && JSON.stringify(shown?.screen) === JSON.stringify(screen)) {
+      // It was saved or shared, and the same screen stays. So it doesn't come in anew.
+      this.shown = this.next;
+      if (!this.now.inert) return;
+      this.still();
+      this.had?.focus({ preventScroll: true });
     } else this.draw();
+  }
+
+  /** What's in the box can be pressed again. */
+  private still(): void {
+    clearTimeout(this.patience);
+    this.patience = undefined;
+    this.now.inert = false;
   }
 
   /** Puts the reader of the page, or the keyboard, at the start of what the box says. */
@@ -143,8 +159,7 @@ export class View {
   }
 
   private draw(): void {
-    clearTimeout(this.patience);
-    this.patience = undefined;
+    this.still();
     const { step, screen } = this.next!;
     const first = !this.shown;
     this.shown = this.next;
@@ -181,7 +196,6 @@ export class View {
       ),
     );
     this.now.replaceChildren(say, act);
-    this.now.inert = false;
     this.box.className = `box at-${step.at}${waits ? " waits" : ""}${first ? "" : " moving"}`;
     this.box.dataset.at = step.at;
     if (first) return;
