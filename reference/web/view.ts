@@ -40,8 +40,6 @@ const logo = (state = "") => svg(`logo ${state}`, "0 0 22 27",
 const picture = (name: Icon) =>
   name === "logo" ? logo() : name === "locked" ? logo("full shut") : name === "unlocked" ? logo("full open") : icon(name);
 
-/** Each sentence stays in one piece, if there's room for it. */
-const sentences = (text: string[]) => text.flatMap((sentence) => [el("span", "whole", sentence), " "]);
 const dotted = (facts: string[]) => facts.flatMap((fact, i) => (i ? [" ", el("span", { class: "dot", "aria-hidden": "true" }, "·"), " ", fact] : fact));
 
 /** Hebrew, Arabic and the other scripts that are written from right to left. */
@@ -154,7 +152,7 @@ export class View {
 
     const say = el("div", "say", el("div", art === "problem" ? "art bad" : "art", picture(art)), el("h1", { tabindex: "-1" }, title));
     if (name) say.append(nameLine(name));
-    if (text?.length) say.append(el("p", "", ...sentences(text)));
+    if (text?.length) say.append(el("p", "", text.join(" ")));
     if (facts) say.append(el("p", "", ...dotted(facts)));
     this.bar = null;
     if (bar !== undefined) {

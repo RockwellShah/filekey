@@ -2068,7 +2068,7 @@ describe("sharing a file of one's own", () => {
     const { page, shared } = sharing();
     page.passkeys.push(mine, mine);
     await page.drop(...loose(file("a.txt")));
-    expect(page.screen).toMatchObject({ title: "Encrypted with your passkey", text: ["Only you can open it."] });
+    expect(page.screen).toMatchObject({ title: "Encrypted with your passkey", text: [] });
     await page.press("Share");
     expect(page.screen).toMatchObject({ title: "All set", text: ["Your original is still there, not encrypted."] });
     await page.press("Share Again");

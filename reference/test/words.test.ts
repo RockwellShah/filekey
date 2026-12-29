@@ -159,10 +159,8 @@ describe("what it says", () => {
     expect(MADE.map((made) => labels(made, false))).toEqual([["[Save]"], ["[Save]"], ["[Save]"]]);
   });
 
-  test("before an encrypted file is shared, it says who can open it", () => {
-    const text = (made: Made, send: boolean) => screenOf({ at: "ready", made, name: NAME, send }, here).text;
-    expect(MADE.map((made) => text(made, true))).toEqual([["Only you can open it."], [], []]);
-    expect(MADE.map((made) => text(made, false))).toEqual([[], [], []]);
+  test("a finished file comes with its name and nothing more to read", () => {
+    for (const made of MADE) for (const send of [true, false]) expect(screenOf({ at: "ready", made, name: NAME, send }, here).text).toEqual([]);
   });
 
   test("if sharing doesn't work, it says what they can do instead", () => {
