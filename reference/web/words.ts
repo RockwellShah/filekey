@@ -17,7 +17,7 @@ export interface Button {
 export interface Screen {
   icon: Icon;
   title: string;
-  /** Sentence by sentence, so that a line breaks between two of them where it can. */
+  /** Its sentences. They're drawn as one paragraph. */
   text?: string[];
   /** A few words in a row, with dots between them. */
   facts?: string[];
@@ -55,7 +55,6 @@ const SKIP: Button = { does: "skip", label: "Skip This File" };
 const NEXT: Button = { does: "skip", label: "Next File", main: true };
 const DOWNLOAD: Button = { does: "download", label: "Save to Downloads" };
 const KEEP_OPEN = "Keep this page open until the download is done.";
-const ONLY_YOU = "Only you can open it.";
 /** The browser empties a file as soon as it's chosen to be replaced. Nobody can tell whether there was one. */
 const REPLACED = "If you were replacing a file, it’s already gone.";
 const RECOVERY_TOOL = { link: "recovery tool", href: "/recover.html", download: "filekey-offline-recovery.html" };
@@ -183,8 +182,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         icon: made === "decrypted" ? "unlocked" : "locked", x: "Start Over",
         title: made === "decrypted" ? "Decrypted" : made === "encrypted" ? "Encrypted with your passkey" : "Encrypted",
         name: { name },
-        // Whoever shares it should know that before, not after.
-        text: wrong.length ? wrong : made === "encrypted" && send ? [ONLY_YOU] : [],
+        text: wrong,
         part: placeOf(place),
         buttons: !send ? [save] : forThem ? [save, share] : [share, save],
         low: [...(failed === "save" ? [DOWNLOAD] : []), ...(goesOn(place) ? [SKIP] : [])],
