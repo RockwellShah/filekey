@@ -34,14 +34,14 @@ describe("sharing", () => {
   afterEach(() => void Object.defineProperty(globalThis, "navigator", real));
 
   /** It says that it can share any file, as all of them do. */
-  function browser(vendor: "Apple Computer, Inc." | "Google Inc." | "", more: { canShare?: unknown; share?: () => Promise<void> } = {}) {
+  function browser(vendor: "Apple Computer, Inc." | "Google Inc." | "", more: { canShare?: unknown; share?: () => Promise<void>; userAgent?: string } = {}) {
     const shared: File[] = [];
     const share = async ({ files }: { files: File[] }) => { shared.push(...files); await more.share?.(); };
-    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { vendor, canShare: () => true, ...more, share } });
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { vendor, userAgent: "", canShare: () => true, ...more, share } });
     return shared;
   }
   const of = (mb: number) => ({ size: mb * 1024 * 1024 }) as Blob;
-  const NAMES = ["a.pdf.filekey", "a.pdf", "Holiday.JPG", "a.docx", "jpg", "a.jpg.exe"];
+  const NAMES = ["a.pdf.filekey", "a.pdf", "Holiday.JPG", "a.docx", "jpg", "a.jpg.exe", "a..pdf", "a...b.pdf"];
   const allowed = () => NAMES.filter((name) => canSend(new Blob(["x"]), name));
 
   test("Safari shares any file, unless it's so big that a phone's memory may not do", () => {
@@ -54,6 +54,11 @@ describe("sharing", () => {
     browser("Google Inc.");
     expect(allowed()).toEqual(["a.pdf", "Holiday.JPG"]);
     expect([50, 51].map((mb) => canSend(of(mb), "a.pdf"))).toEqual([true, false]);
+  });
+
+  test("not on Windows, which says that it's shared as soon as the share sheet opens", () => {
+    browser("Google Inc.", { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36" });
+    expect(allowed()).toEqual([]);
   });
 
   test("not where the browser can't, says no, or doesn't get along with the question", () => {

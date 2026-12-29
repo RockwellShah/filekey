@@ -314,12 +314,14 @@ async function checkVersion(): Promise<void> {
 document.body.classList.toggle("guest", guest);
 draw();
 void checkVersion();
-setInterval(() => flow.tick(), 30_000);
+setInterval(() => flow.tick(), 5000);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   flow.tick();
   void checkVersion();
 });
 // The browser may keep a page that was left, or put one to sleep, and bring it back later as it was. The keys don't stay for that.
-for (const gone of ["pagehide", "freeze"]) window.addEventListener(gone, () => flow.forget(), { capture: true });
+// Nor does a recovery code, once the page was left. In a tab that only sleeps it does: they may be writing it down somewhere else.
+window.addEventListener("pagehide", () => flow.leave(), { capture: true });
+window.addEventListener("freeze", () => flow.forget(), { capture: true });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {}); // it works offline, and can be installed

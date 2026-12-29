@@ -35,8 +35,8 @@ export type Step =
   | { at: "ask"; why: Why; make: boolean; press: boolean; only?: NewPasskey; place?: Place }
   | { at: "shutout"; why: Why; only?: NewPasskey; place?: Place }
   | { at: "work"; doing: "reading" | "encrypting" | "decrypting" | "saving"; name: string; done: number; total: number; place?: Place }
-  /** `send`: it can also be shared, with another app or a device nearby. */
-  | { at: "ready"; made: Made; name: string; place?: Place; send: boolean }
+  /** `send`: it can also be shared, with another app or a device nearby. `failed`: that has just been tried, and didn't work. */
+  | { at: "ready"; made: Made; name: string; place?: Place; send: boolean; failed?: boolean }
   /** They want to start over, and what's ready hasn't been saved. */
   | { at: "sure"; made: Made; name: string; place?: Place }
   /** `original`: what was encrypted is still there, too. */
@@ -116,6 +116,8 @@ const AT_ONCE = 700;
 const PAUSE = 5 * 60_000;
 /** Nor does a recovery code stay on the page forever. It takes a while to write one down, though. */
 const CODE_STAYS = 15 * 60_000;
+/** The device's share sheet takes a moment to come. Until then, pressing the button once more is only impatience. */
+const IMPATIENCE = 3000;
 
 const publicSide = ({ staticPkRaw, namespace }: Identity): PublicSide => ({ staticPkRaw, namespace });
 /** Overwrites what can be overwritten. The key pair is the browser's own, which clears it once nobody has it any more. */
@@ -154,10 +156,11 @@ export class Flow {
   private codeSince = 0;
   /**
    * The passkey that the recovery code has to come from: the last one that a file here came out right with. As long as there's
-   * none, it's the one that the last link was made with. `code`: the one whose code was shown last. They're still known when
-   * their keys are gone.
+   * none, it's the one that the last link was made with. `code`: the one whose code was shown last. `made`: the one that was
+   * created here last, once it has been used. `due`: a new one that has had its first file, so its code is offered when the last
+   * file in line is done. They're still known when their keys are gone.
    */
-  private mine: { file?: PublicSide; link?: PublicSide; code?: PublicSide } = {};
+  private mine: { file?: PublicSide; link?: PublicSide; code?: PublicSide; made?: PublicSide; due?: PublicSide } = {};
   /** The file at hand hasn't opened with a passkey that was tried on it. */
   private tried = false;
   private jobs: Job[] = [];
@@ -176,8 +179,9 @@ export class Flow {
   private run = 0;
   /** Ends what's under way: closes the browser's window, stops the encryption, gives up saving. */
   private stop: (() => void) | null = null;
-  /** The run that's saving or sending. It doesn't count any more once another one has begun. */
+  /** The run that's saving, and the one that's sharing. They don't count any more once another one has begun. */
   private saving = -1;
+  private sharing = { run: -1, since: 0 };
   /** What the .zip bundles from this visit are called. */
   private readonly bundles = new Set<string>();
 
@@ -194,7 +198,7 @@ export class Flow {
     this.step = home;
   }
 
-  /** Something is under way. */
+  /** Something is under way. Sharing doesn't count: the device's share sheet can stay open for long, or never answer. */
   get busy(): boolean {
     return this.saving === this.run || this.step.at === "work" || (this.step.at === "ask" && !this.step.press);
   }
@@ -216,7 +220,7 @@ export class Flow {
 
   /** The page could be loaded again now, and nothing would be gone. */
   get idle(): boolean {
-    return ["start", "saved", "sent"].includes(this.step.at) && this.n + 1 >= this.jobs.length && !this.downloading;
+    return ["start", "saved", "sent"].includes(this.step.at) && this.n + 1 >= this.jobs.length && !this.busy && !this.downloading;
   }
 
   // ---- what the person does ----
@@ -262,11 +266,11 @@ export class Flow {
   }
 
   act(action: Action): void {
-    this.stir();
     const { step } = this;
-    if (action === "close") return this.close();
-    if (this.busy) return;
+    if (action !== "close" && this.busy) return;
+    this.stir();
     switch (action) {
+      case "close": return this.close();
       case "use": return void this.usePasskey(true, "only" in step ? step.only : undefined);
       case "other":
         // A new one may do as well, but it's no help with what an old one encrypted.
@@ -298,7 +302,12 @@ export class Flow {
       const { made, name, place } = step;
       return this.show({ at: "sure", made, name, place });
     }
-    if (step.at === "work" && step.doing === "saving") return this.stop?.(); // and then save() shows the result again
+    if (this.saving === this.run) {
+      if (step.at === "work") this.stop?.(); // and then save() shows the result again
+      // Otherwise the browser is asking where to save it once more. It empties a file as soon as that's chosen to be replaced,
+      // before the page gets to know, so giving up now could take away what was saved before.
+      return;
+    }
     this.begin();
     if (step.at === "work" && step.doing === "reading") return; // what was there before is back
     const under = this.before.pop();
@@ -318,13 +327,20 @@ export class Flow {
   /** The page calls this now and then, for what doesn't stay for long. A recovery code goes back to the button that shows it. */
   tick(): void {
     this.lapse();
-    if (this.step.at === "code" && this.o.now() - this.codeSince > CODE_STAYS) this.show({ at: "offer" });
+    if (this.step.at === "code" && this.o.now() - this.codeSince >= CODE_STAYS) this.show({ at: "offer" });
   }
 
-  /** Wipes the keys. The page calls this when it's left or frozen: no timer runs then, and it may come back later as it was. */
+  /** Wipes the keys. The page calls this when it's frozen: no timer runs then, and it may come back later as it was. */
   forget(): void {
     if (this.keys) wipe(this.keys);
     this.keys = null;
+  }
+
+  /** The page was left for another one, and the browser may bring it back as it was. A recovery code isn't there any more then. */
+  leave(): void {
+    this.forget();
+    this.codeSince = -Infinity;
+    this.tick();
   }
 
   /** As if the page had just been opened. It doesn't know any more which passkey was used here, either. */
@@ -457,9 +473,9 @@ export class Flow {
   }
 
   /** It's ready to be saved or shared. */
-  private showResult(): void {
+  private showResult(failed = false): void {
     const { made, name, blob } = this.result!;
-    this.show({ at: "ready", made, name, place: this.place, send: this.o.canSend(blob, name) });
+    this.show({ at: "ready", made, name, place: this.place, send: !failed && this.o.canSend(blob, name), failed });
   }
 
   private async reason(e: Error, job: Job, size: number): Promise<Trouble> {
@@ -471,11 +487,10 @@ export class Flow {
   }
 
   private async save(): Promise<void> {
-    const { result, step, run } = this;
+    const { result, step } = this;
     if (!result) return;
     const quit = new AbortController();
-    this.saving = run;
-    this.stop = () => quit.abort();
+    const run = this.saving = this.begin(() => quit.abort());
     const { how, name, emptied } = await this.o.saveFile(result.blob, result.name, (done, total) => {
       if (run === this.run) this.show({ at: "work", doing: "saving", name: result.name, done, total });
     }, quit.signal).catch((e): Saved => {
@@ -493,36 +508,42 @@ export class Flow {
     if (result.bundle) this.bundles.add(result.bundle);
     const { size } = result.blob;
     if (how !== "saved" && size >= BIG) this.downloads = Math.max(this.downloads, this.o.now() + downloadTime(size));
-    const goesOn = this.n + 1 < this.jobs.length;
-    // Straight on to the next file, unless this one isn't where it was meant to be.
-    if (goesOn && how !== "instead") return this.next();
     const { downloading: keepOpen, place } = this, { made, bundle, original } = result;
     const saved: Step = { at: "saved", made, name, how, many: !!bundle, original, keepOpen, place };
-    if (goesOn || step.at !== "ready" || how === "instead") return this.show(saved);
+    // If it isn't where it was meant to be, that comes first. And saving the last one again changes nothing.
+    if (how === "instead" || (step.at !== "ready" && this.n + 1 >= this.jobs.length)) return this.show(saved);
     this.end(saved, how);
   }
 
-  /** The last file is out of the page. A new passkey's recovery code comes before what's there to say about that. */
-  private end(own: Step & { made: Made; keepOpen: boolean }, how: How | "sent"): void {
-    if (own.made === "forThem" || !this.offersCode()) return this.show(own);
+  private async send(): Promise<void> {
+    const { result, sharing } = this;
+    if (!result || (sharing.run === this.run && this.o.now() - sharing.since < IMPATIENCE)) return;
+    const run = this.begin();
+    this.sharing = { run, since: this.o.now() };
+    const how = await this.o.sendFile(result.blob, result.name);
+    if (run !== this.run) return;
+    this.sharing.run = -1;
+    if (how === "cancelled") return;
+    if (how === "failed") return this.showResult(true); // it isn't saved without being asked: that leaves a copy behind
+    const { made, name, bundle, original } = result;
+    if (bundle) this.bundles.add(bundle);
+    this.end({ at: "sent", made, name, many: !!bundle, original, keepOpen: this.downloading }, "sent");
+  }
+
+  /** This one is out of the page. After the last one, a new passkey's recovery code comes first, and then what there's to say. */
+  private end(own: Step & { keepOpen: boolean }, how: How | "sent"): void {
+    const { mine } = this;
+    // It's offered once for each of them, after its first file. If it's known which one is new, no other one will do.
+    if (this.owesCode && (!mine.made || same(mine.made, mine.file))) mine.due = mine.file;
+    if (this.n + 1 < this.jobs.length) return this.next();
+    if (!mine.due) return this.show(own);
+    mine.file = mine.due; // also if another one was used after that
+    delete mine.due;
+    this.o.notes.set("recovery_acked", true);
+    if (same(mine.file, mine.code)) return this.show(own); // that's the one that was shown last
     this.before.push(own);
     this.goal = "code";
     this.show({ at: "offer", after: { how, keepOpen: own.keepOpen } });
-  }
-
-  private async send(): Promise<void> {
-    const { result, run } = this;
-    if (!result) return;
-    this.saving = run;
-    const how = await this.o.sendFile(result.blob, result.name);
-    if (run !== this.run) return;
-    this.saving = -1;
-    if (how === "failed") return void this.save(); // it can still be shared from there
-    if (how === "cancelled") return;
-    const { made, name, bundle, original } = result;
-    if (bundle) this.bundles.add(bundle);
-    if (this.n + 1 < this.jobs.length) return this.next();
-    this.end({ at: "sent", made, name, many: !!bundle, original, keepOpen: this.downloading }, "sent");
   }
 
   // ---- passkeys ----
@@ -537,10 +558,12 @@ export class Flow {
     this.stir();
     this.forget();
     this.keys = keys;
+    // If they had to be asked for again halfway, they're still for the same files, and not for any that have come since.
+    if (this.keysFor <= this.n) this.keysFor = this.jobs.length;
     // If a file didn't open, the next passkey may be one that's only tried on that file, and not the one that's meant to encrypt.
     // So what's to be encrypted after that asks for it again.
     const encrypts = this.jobs.findIndex(({ is }, n) => is === "encrypt" && n > this.n);
-    this.keysFor = this.tried && encrypts > 0 ? encrypts : this.jobs.length;
+    if (this.tried && encrypts > 0) this.keysFor = Math.min(this.keysFor, encrypts);
   }
 
   /** They're for another file that's still in line, too. */
@@ -556,7 +579,7 @@ export class Flow {
 
   /** The keys are gone once nothing has happened for a while. */
   private lapse(): void {
-    if (this.o.now() - this.stirred > PAUSE) this.forget();
+    if (this.o.now() - this.stirred >= PAUSE) this.forget();
   }
 
   private askWhich(): void {
@@ -578,6 +601,7 @@ export class Flow {
       notes.addName(name);
       notes.addCreated(this.o.now());
       notes.set("recovery_acked", false); // each one has a code of its own
+      delete this.mine.made; // which one that is only shows when it's used
     } catch (e) {
       if (e instanceof PasskeyWithoutPrf) notes.addName(name); // it's there all the same
       if (run !== this.run) return;
@@ -645,6 +669,7 @@ export class Flow {
       } else {
         const keys = await this.o.unlock(quit.signal, only);
         if (run !== this.run) return wipe(keys);
+        if (only) this.mine.made = publicSide(keys);
         if (goal === "files") this.take(keys);
         else {
           this.mine.link = publicSide(keys);
@@ -690,13 +715,6 @@ export class Flow {
     return notes.created().length > 0 && !notes.has("recovery_acked");
   }
 
-  /** That's done once for each of them: after its first file, unless its code is the one that was shown last. */
-  private offersCode(): boolean {
-    if (!this.owesCode) return false;
-    this.o.notes.set("recovery_acked", true);
-    return !same(this.mine.code, this.mine.file);
-  }
-
   // ---- the rest ----
 
   private show(step: Step): void {
@@ -731,6 +749,8 @@ export class Flow {
 
   private startOver(): void {
     this.forget();
+    this.keysFor = 0;
+    delete this.mine.due;
     this.jobs = [];
     this.n = 0;
     this.tried = false;

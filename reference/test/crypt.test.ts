@@ -156,6 +156,39 @@ describe("the key", () => {
     expect(copies.map(zeros)).toEqual([true]);
   });
 
+  test("goes at once when a small job is cancelled, however slow the disk is, and nothing comes of that job", async () => {
+    const theirs = await encrypt(parcelOf([loose("a.jpg")]), { self: mine }, quiet).result;
+    for (const what of ["a file", "a folder", "a locked file"]) {
+      const { keys, copies } = watched();
+      let answer!: () => void;
+      const disk = new Promise<void>((resolve) => (answer = resolve));
+      const file = new File([what === "a locked file" ? theirs : "jpg"], "a.jpg"), part = file.slice.bind(file);
+      file.slice = (...at) => {
+        const piece = part(...at), read = piece.arrayBuffer.bind(piece);
+        return Object.assign(piece, { arrayBuffer: () => disk.then(read) });
+      };
+      const seen: number[] = [], see = (done: number) => void seen.push(done);
+      const { result, cancel } = what === "a locked file" ? decrypt(file, keys, see)
+        : encrypt(parcelOf([{ path: "Photos/a.jpg", file, fromFolder: what === "a folder" }]), { self: keys }, see);
+      await new Promise((r) => setTimeout(r, 5));
+      expect(copies.map(zeros)).toEqual([false]);
+      cancel();
+      expect(copies.map(zeros)).toEqual([true]);
+      answer();
+      await expect(result).rejects.toThrow();
+      expect(seen).toEqual([]);
+    }
+    // This one has nothing to read, so nothing on the way would stop it.
+    const { result, cancel } = encrypt(parcelOf([loose("empty.txt", "")]), { self: watched().keys }, quiet);
+    cancel();
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    // And this one is cancelled when it has read everything.
+    let stop = () => {};
+    const read = encrypt(parcelOf([loose("a.txt")]), { self: watched().keys }, (done, total) => done === total && stop());
+    stop = read.cancel;
+    await expect(read.result).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   test("encrypts nothing any more once it has been wiped", async () => {
     const { keys } = watched();
     const locked = await encrypt(parcelOf([loose("a.txt")]), { self: keys }, quiet).result;

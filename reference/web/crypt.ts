@@ -90,7 +90,7 @@ export function encrypt(parcel: Parcel, to: { self: Identity } | { link: Decoded
     rpId: ("self" in to ? to.self : to.link).namespace.canonicalRpId,
     to: "self" in to ? { self: key! } : { link: to.link.recipientPkRaw },
   };
-  return parcel.size < BIG ? here(encryptBlob(job, onProgress), key) : inWorker<Blob>({ encrypt: job }, onProgress, key);
+  return parcel.size < BIG ? here((seen) => encryptBlob(job, seen), onProgress, key) : inWorker<Blob>({ encrypt: job }, onProgress, key);
 }
 
 export type Decrypted = { blob: Blob; metadata: Metadata };
@@ -98,29 +98,41 @@ export type Decrypted = { blob: Blob; metadata: Metadata };
 /** Decrypts it. The result is only there once every byte has proved to be right. */
 export function decrypt(file: Blob, identity: Identity, onProgress: Progress): Going<Decrypted> {
   const { namespace, keyPair, staticPkRaw } = identity, masterPrk = ownKey(identity), rpId = namespace.canonicalRpId;
-  if (file.size < BIG) return here(decryptBlob(file, new NamespaceSet([rpId]), async () => ({ ...identity, masterPrk }), onProgress), masterPrk);
+  if (file.size < BIG) return here((seen) => decryptBlob(file, new NamespaceSet([rpId]), async () => ({ ...identity, masterPrk }), seen), onProgress, masterPrk);
   return inWorker<Decrypted>({ decrypt: { file, rpId, keyPair, staticPk: staticPkRaw, masterPrk } }, onProgress, masterPrk);
 }
 
-// A small job can't be stopped, but it's over in a moment, and then nobody takes its result.
-const here = <T>(result: Promise<T>, key?: Uint8Array): Going<T> => ({ result: result.finally(() => key?.fill(0)), cancel: () => {} });
+/**
+ * A small job. When it's cancelled, its key goes at once, also if a slow disk still holds it up. It ends after the piece that it's
+ * reading, and whatever it made of the zeros that are left by then doesn't get out.
+ */
+function here<T>(work: (seen: Progress) => Promise<T>, onProgress: Progress, key?: Uint8Array): Going<T> {
+  const quit = new AbortController(), wipe = () => void key?.fill(0);
+  const result = work((done, total) => {
+    quit.signal.throwIfAborted();
+    onProgress(done, total);
+  }).then((made) => {
+    quit.signal.throwIfAborted();
+    return made;
+  });
+  return { result: result.finally(wipe), cancel: () => (quit.abort(), wipe()) };
+}
 
 function inWorker<T>(job: Job, onProgress: Progress, key?: Uint8Array<ArrayBuffer>): Going<T> {
   const worker = new Worker(new URL("./crypt-worker.js", import.meta.url), { type: "module" });
   const result = new Promise<T>((resolve, reject) => {
     worker.onmessage = ({ data }: MessageEvent) => {
-      if (data.kind === "progress") return onProgress(data.done, data.total);
-      worker.terminate();
-      if (data.kind === "done") resolve(data.result);
+      if (data.kind === "progress") onProgress(data.done, data.total);
+      else if (data.kind === "done") resolve(data.result);
       else reject(data.code ? new FileKeyError(data.message, data.code) : Object.assign(new Error(data.message), { name: data.name, file: data.file }));
     };
-    const lost = (e: Event) => {
-      worker.terminate();
-      reject(new Error((e as ErrorEvent).message || "the worker couldn't start, or its answer got lost"));
-    };
+    const lost = (e: Event) => reject(new Error((e as ErrorEvent).message || "the worker couldn't start, or its answer got lost"));
     worker.addEventListener("error", lost);
     worker.addEventListener("messageerror", lost);
     worker.postMessage(job, key ? [key.buffer] : []); // the key goes over to the worker, so there's no copy of it left here
+  }).finally(() => {
+    worker.terminate();
+    if (key?.length) key.fill(0); // it didn't go over
   });
   return { result, cancel: () => worker.terminate() };
 }

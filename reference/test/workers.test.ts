@@ -114,6 +114,22 @@ describe("a worker that breaks", () => {
       expect(ended).toBe(1);
     }
   });
+
+  test("or doesn't take the job is ended, and its key is wiped", async () => {
+    let ended = 0, key: Uint8Array = new Uint8Array();
+    globalThis.Worker = class extends EventTarget {
+      postMessage(job: any) {
+        key = job.encrypt.to.self;
+        expect(key).toEqual(mine.masterPrk!);
+        throw new Error("can't be handed over");
+      }
+      terminate() { ended++; }
+    } as unknown as typeof Worker;
+    const file = { size: BIG, name: "big.bin", type: "" } as File;
+    await expect(encrypt(parcelOf([{ path: "big.bin", file, fromFolder: false }]), { self: mine }, quiet).result).rejects.toThrow("handed over");
+    expect(ended).toBe(1);
+    expect(key).toEqual(new Uint8Array(32));
+  });
 });
 
 describe("the worker for tabs from before 1.14", () => {

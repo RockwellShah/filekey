@@ -33,6 +33,7 @@ const STEPS: Step[] = [
   ...PLACES.flatMap((place) => [
     ...(["reading", "encrypting", "decrypting", "saving"] as const).map((doing): Step => ({ at: "work", doing, name: NAME, done: 0, total: 0, place })),
     ...MADE.flatMap((made) => both.map((send): Step => ({ at: "ready", made, name: NAME, place, send }))),
+    ...MADE.map((made): Step => ({ at: "ready", made, name: NAME, place, send: false, failed: true })),
     { at: "sure", made: "encrypted", name: NAME, place } as Step,
     ...WHYS.flatMap((why) => TROUBLES.map((what): Step => ({
       at: "trouble", what, why, place, over: !("name" in why),
@@ -159,6 +160,11 @@ describe("what it says", () => {
     const text = (made: Made, send: boolean) => screenOf({ at: "ready", made, name: NAME, send }, here).text;
     expect(MADE.map((made) => text(made, true))).toEqual([["Only you can open it."], [], []]);
     expect(MADE.map((made) => text(made, false))).toEqual([[], [], []]);
+  });
+
+  test("if sharing doesn't work, it says what they can do instead", () => {
+    const text = (made: Made) => screenOf({ at: "ready", made, name: NAME, send: false, failed: true }, here).text;
+    expect(MADE.map(text)).toEqual(["Sharing", "Sending", "Sharing"].map((it) => [`${it} didn’t work.`, "You can save it instead."]));
   });
 
   test("once it's shared", () => {

@@ -180,13 +180,15 @@ const CHROME_SHARES = Object.entries({
   "video/mp4": "m4v mp4", "video/mpeg": "mpeg mpg", "video/webm": "webm",
 }).map(([type, endings]) => ({ type, endings: endings.split(" ") }));
 
-/** The file as the device's share sheet takes it. null: this browser can't share it. */
+/** The file as the device's share sheet takes it. null: this browser can't share it, or can't say how it went. */
 function toShare(blob: Blob, name: string): File | null {
+  if (/Windows/.test(navigator.userAgent)) return null; // it says that it's shared as soon as the share sheet opens
   const chrome = navigator.vendor === "Google Inc."; // they all have that
   const ending = /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase() ?? "";
   const type = chrome ? CHROME_SHARES.find(({ endings }) => endings.includes(ending))?.type : "application/octet-stream";
+  if (!type || (chrome && name.includes(".."))) return null; // it doesn't take a name with two dots in a row either
   // Chrome's own limit. Safari has none, but it takes the whole file into memory, and a phone hasn't got much of that.
-  if (!type || blob.size > (chrome ? 50 : 250) * MB) return null;
+  if (blob.size > (chrome ? 50 : 250) * MB) return null;
   const file = new File([blob], name, { type });
   return navigator.canShare({ files: [file] }) ? file : null;
 }

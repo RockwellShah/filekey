@@ -166,7 +166,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
     }
 
     case "ready": {
-      const { made, name, send, place } = step, forThem = made === "forThem";
+      const { made, name, send, failed, place } = step, forThem = made === "forThem";
       const save: Button = { does: "save", label: "Save", icon: "download", main: !(forThem && send) };
       const share: Button = { does: "send", label: forThem ? "Send…" : "Share", icon: "share", main: forThem };
       return {
@@ -174,7 +174,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         title: made === "decrypted" ? "Decrypted" : made === "encrypted" ? "Encrypted with your passkey" : "Encrypted",
         name: { name },
         // Whoever shares it should know that before, not after.
-        text: made === "encrypted" && send ? [ONLY_YOU] : [],
+        text: failed ? [`${forThem ? "Sending" : "Sharing"} didn’t work.`, "You can save it instead."] : made === "encrypted" && send ? [ONLY_YOU] : [],
         part: placeOf(place),
         buttons: !send ? [save] : forThem ? [save, share] : [share, save],
         low: goesOn(place) ? [SKIP] : [],
