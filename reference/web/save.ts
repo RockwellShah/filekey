@@ -7,8 +7,6 @@ export interface Saved {
    * whether it worked. "cancelled": they changed their mind. "failed": it couldn't be written in the place they chose.
    */
   how: "saved" | "handed" | "cancelled" | "failed";
-  /** What it's called there. In the browser's window, the person can give it another name. */
-  name: string;
   /**
    * It isn't there, but the place was chosen already. The browser empties a file as soon as it's to be replaced, so whatever was
    * there before is gone.
@@ -81,18 +79,18 @@ export async function saveFile(blob: Blob, name: string, onProgress: Progress, s
     place = await picker.call(window, { suggestedName: name });
   } catch (e) {
     const why = (e as Error).name;
-    if (why === "AbortError" || signal.aborted) return { how: "cancelled", name };
+    if (why === "AbortError" || signal.aborted) return { how: "cancelled" };
     console.error("FileKey: the browser's window for saving didn't work.", e);
     // These say that it didn't open. With anything else, the person did choose a place, and nothing can be written there. Then
     // whatever is there stays.
-    return ["SecurityError", "NotAllowedError", "TypeError"].includes(why) ? download(blob, name) : { how: "failed", name };
+    return ["SecurityError", "NotAllowedError", "TypeError"].includes(why) ? download(blob, name) : { how: "failed" };
   }
   try {
     await write(blob, place, onProgress, signal, left);
-    return { how: "saved", name: place.name };
+    return { how: "saved" };
   } catch (e) {
     if (!signal.aborted) console.error("FileKey: it couldn't be saved there.", e);
-    return { how: signal.aborted ? "cancelled" : "failed", name: place.name, emptied: true };
+    return { how: signal.aborted ? "cancelled" : "failed", emptied: true };
   }
 }
 
@@ -155,7 +153,7 @@ function download(blob: Blob, name: string): Saved {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), downloadTime(blob.size)); // it ends with the page in any case
-  return { how: "handed", name };
+  return { how: "handed" };
 }
 
 /** A phone or a tablet. */

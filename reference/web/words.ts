@@ -2,7 +2,7 @@
 // view.ts draws what's described here.
 import type { Action, Made, Place, Step, Why } from "./flow.js";
 
-export type Icon = "logo" | "locked" | "unlocked" | "key" | "shield" | "check" | "problem" | "inbox" | "plane" | "download" | "copy" | "share";
+export type Icon = "logo" | "locked" | "unlocked" | "key" | "shield" | "problem" | "inbox" | "plane" | "download" | "copy" | "share";
 
 export interface Button {
   does: Action;
@@ -63,11 +63,6 @@ const several = (place?: Place): place is Place => !!place && place.of > 1;
 const placeOf = (place?: Place) => (several(place) ? `${place.n} of ${place.of}` : undefined);
 /** There are more files behind this one. */
 const goesOn = (place?: Place) => !!place && place.n < place.of;
-/** What was encrypted is still there, too. `sure`: and what came out is where it should be. */
-const originalOf = ({ made, many, original }: { made: Made; many: boolean; original: boolean }, sure = true) =>
-  (made !== "encrypted" || !original ? [] : [
-    sure ? `Your original${many ? "s are" : " is"} still there, not encrypted.` : `Make sure it’s there before you delete your original${many ? "s" : ""}.`,
-  ]);
 
 function forWhat(why: Why): { text: string[] } | { name: { before: string; name: string } } {
   if (why.to === "code") return { text: ["to show your recovery code"] };
@@ -170,19 +165,19 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
     }
 
     case "ready": {
-      const { made, name, send, failed, emptied, place } = step, forThem = made === "forThem";
+      const { made, name, send, failed, emptied, keepOpen, place } = step, forThem = made === "forThem";
       const save: Button = { does: "save", label: "Save", icon: "download", main: !(forThem && send) };
       const share: Button = { does: "send", label: forThem ? "Send…" : "Share", icon: "share", main: forThem };
-      const wrong = [
-        ...(failed === "save" ? ["It couldn’t be saved there.", "Try another place."] : []),
-        ...(failed === "send" ? [`${forThem ? "Sending" : "Sharing"} didn’t work.`, "You can save it instead."] : []),
-        ...(emptied ? [REPLACED] : []),
-      ];
       return {
         icon: made === "decrypted" ? "unlocked" : "locked", x: "Start Over",
         title: made === "decrypted" ? "Decrypted" : made === "encrypted" ? "Encrypted with your passkey" : "Encrypted",
         name: { name },
-        text: wrong,
+        text: [
+          ...(failed === "save" ? ["It couldn’t be saved there.", "Try another place."] : []),
+          ...(failed === "send" ? [`${forThem ? "Sending" : "Sharing"} didn’t work.`, "You can save it instead."] : []),
+          ...(emptied ? [REPLACED] : []),
+          ...(keepOpen ? [KEEP_OPEN] : []),
+        ],
         part: placeOf(place),
         buttons: !send ? [save] : forThem ? [save, share] : [share, save],
         low: [...(failed === "save" ? [DOWNLOAD] : []), ...(goesOn(place) ? [SKIP] : [])],
@@ -200,29 +195,12 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
       };
 
     case "saved": {
-      const { made, name, how } = step, sure = how === "saved"; // of a download, the browser doesn't say how it went
-      const more = step.keepOpen ? [KEEP_OPEN] : [];
-      const then = { buttons: [DONE], low: [{ does: "again", label: "Save Again" }] } satisfies Partial<Screen>;
-      if (made === "forThem") {
-        return { icon: "plane", title: "Now send it to them", text: [sure ? "Any way you like." : "Look for it in your downloads.", "Only they can open it.", ...more], ...then };
-      }
+      const known = step.how === "saved"; // of a download, the browser doesn't say how it went
       return {
-        icon: sure ? "check" : "download",
-        title: sure ? "Saved" : "Check your downloads",
-        text: [...originalOf(step, sure), ...more],
-        name: made === "decrypted" || !sure ? { name } : undefined,
-        ...then,
-      };
-    }
-
-    case "sent": {
-      const { made, name } = step, forThem = made === "forThem";
-      return {
-        icon: "check",
-        title: "All set",
-        text: [...(forThem ? ["Only they can open it."] : originalOf(step)), ...(step.keepOpen ? [KEEP_OPEN] : [])],
-        name: made === "decrypted" ? { name } : undefined,
-        buttons: [DONE], low: [{ does: "send", label: forThem ? "Send Again…" : "Share Again" }],
+        icon: "plane",
+        title: "Now send it to them",
+        text: [known ? "Any way you like." : "Look for it in your downloads.", "Only they can open it.", ...(step.keepOpen ? [KEEP_OPEN] : [])],
+        buttons: [DONE], low: [{ does: "save", label: "Save Again" }],
       };
     }
 

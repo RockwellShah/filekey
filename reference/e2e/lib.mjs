@@ -113,9 +113,12 @@ export async function shareKey(page) {
 }
 
 async function giveBox(page, filePaths, input = "#files") {
-  if ((await page.locator("#box").getAttribute("data-at")) === "trouble") await page.keyboard.press("Escape"); // from the file before
+  if (["trouble", "ready"].includes(await page.locator("#box").getAttribute("data-at"))) await page.click('#box [data-does="close"]'); // the file before is still there
   await page.setInputFiles(input, filePaths);
 }
+
+/** Once it's saved, the box may stay as it is. But then nothing is lost any more by leaving the page. */
+const boxSaved = (page, timeout = 45000) => page.waitForFunction(() => window.onbeforeunload === null, null, { timeout });
 
 const captured = async (download) => ({ name: download.suggestedFilename(), bytes: readFileSync(await download.path()) });
 
@@ -128,7 +131,7 @@ export async function dropAndSave(page, filePaths, { timeout = 120000, folder = 
     await giveBox(page, folder ? filePaths : paths, folder ? "#folder" : "#files");
     if ((await boxAt(page, ["ready", "trouble"], timeout)) === "trouble") throw new Error("the box says: " + (await page.locator("#box .now:not(.drop)").innerText()));
     const [download] = await Promise.all([page.waitForEvent("download", { timeout }), page.click('#box [data-does="save"]')]);
-    await boxAt(page, ["saved", "offer"]);
+    await boxSaved(page);
     return captured(download);
   }
   const before = await page.locator(".std_download").count();
@@ -159,9 +162,9 @@ export async function firstVisit(browser, filePath) {
       };
     });
     await openApp(page, STAGING);
-    const save = async (then) => {
+    const save = async () => {
       await page.click('#box [data-does="save"]');
-      await boxAt(page, [then]);
+      await boxSaved(page);
       const { name, bytes } = await page.evaluate(() => window.whatWasSaved());
       return { name, bytes: Buffer.from(bytes) };
     };
@@ -169,16 +172,17 @@ export async function firstVisit(browser, filePath) {
     await boxAt(page, ["which"]);
     await page.click('#box [data-does="create"]');
     await boxAt(page, ["ready"]);
-    const encrypted = await save("offer");
+    const encrypted = await save();
+    await boxAt(page, ["offer"]);
     await page.click('#box [data-does="use"]');
     await boxAt(page, ["code"]);
     const words = await page.locator("#box ol li").allInnerTexts();
     const [download] = await Promise.all([page.waitForEvent("download"), page.click('#box a[href="/recover.html"]')]);
     const tool = await captured(download);
     await page.click('#box [data-does="close"]');
-    await page.setInputFiles("#files", { name: encrypted.name, mimeType: "", buffer: encrypted.bytes });
+    await giveBox(page, { name: encrypted.name, mimeType: "", buffer: encrypted.bytes });
     await boxAt(page, ["ready"]);
-    return { encrypted, words, tool, decrypted: await save("saved") };
+    return { encrypted, words, tool, decrypted: await save() };
   } finally {
     await context.close();
   }
