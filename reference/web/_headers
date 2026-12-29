@@ -53,6 +53,8 @@
   Cache-Control: no-cache
 /blog.js
   Cache-Control: no-cache
+/v113.js
+  Cache-Control: no-cache
 /favicon.ico
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 /apple-touch-icon.png

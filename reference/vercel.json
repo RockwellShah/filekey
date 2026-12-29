@@ -47,7 +47,7 @@
       ]
     },
     {
-      "source": "/(sw\\.js|home\\.js|blog\\.js)",
+      "source": "/(sw\\.js|home\\.js|blog\\.js|v113\\.js)",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache" }
       ]

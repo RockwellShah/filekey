@@ -45,11 +45,23 @@ test("the film starts without controls, and a tap on it brings them", () => {
   expect([video.controls, video.paused]).toEqual([true, false]);
 });
 
+test("a finger's tap doesn't stop it on an iPhone, which calls the click a mouse's", () => {
+  const { video, start, on } = film();
+  start();
+  on("pointerdown", { pointerType: "touch" });
+  on("click", { pointerType: "mouse" });
+  expect([video.controls, video.paused]).toEqual([true, false]);
+});
+
 test("the button and the homepage's pictures make way once the film has loaded", () => {
   const { watch, box } = film();
   watch.dispatchEvent(Object.assign(new Event("click"), { detail: 1 }));
   expect([...box.classes]).toEqual(["starting"]);
-  for (const page of ["index.html", "mac/index.html"]) expect(read(page)).toContain(".film-box.playing .film-play{display:none;}");
+  for (const page of ["index.html", "mac/index.html"]) {
+    expect(read(page)).toContain(".film-box.playing .film-play{display:none;}");
+    // Until then the button pulses, but not for people who don't want things to move.
+    expect(read(page).split("(prefers-reduced-motion:reduce)")[1]).toContain(".film-box.starting .film-play{animation:none;");
+  }
   expect(read("index.html")).toContain(".film-box.playing .film-still,");
 });
 
@@ -63,6 +75,7 @@ test("a mouse brings the controls by moving, and stops the film with a click", (
 
   const clicked = film();
   clicked.start();
+  clicked.on("pointerdown", { pointerType: "mouse" });
   clicked.on("click", { pointerType: "mouse" });
   expect([clicked.video.controls, clicked.video.paused]).toEqual([true, true]);
 });
