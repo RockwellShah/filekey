@@ -1967,39 +1967,6 @@ describe("from the menu", () => {
   });
 });
 
-describe("how it works", () => {
-  const read = () => {
-    const page = open({ known: true });
-    page.passkeys.push(mine);
-    page.flow.act("how");
-    expect(page.screen.title).toBe("How it works");
-    return page;
-  };
-
-  test("leads back to the start", async () => {
-    const page = read();
-    await page.press("Got It");
-    expect(page.at).toBe("start");
-  });
-
-  test("files can be dropped on it, and then it's done with", async () => {
-    const page = read();
-    await page.drop(...loose(file("a.txt")));
-    expect(page.at).toBe("ready");
-    await page.giveUp();
-    expect(page.at).toBe("start");
-  });
-
-  test("so is it with something from the menu", async () => {
-    const page = read();
-    page.flow.act("link");
-    await page.settle();
-    expect(page.at).toBe("link");
-    await page.press("Done");
-    expect(page.at).toBe("start");
-  });
-});
-
 describe("sharing a file of one's own", () => {
   const sharing = (more: Parameters<typeof open>[0] = {}) => {
     const shared: string[] = [];

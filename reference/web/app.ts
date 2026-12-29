@@ -112,7 +112,7 @@ const flow = new Flow(outside, link, draw, home);
 function draw(): void {
   shown = screenOf(flow.step, where);
   view.show(flow.step, shown);
-  $("about").hidden = flow.step.at !== "start";
+  $("about").hidden = $("more").hidden = flow.step.at !== "start";
   around();
 }
 
@@ -137,7 +137,11 @@ function press(action: Action): void {
   }
 }
 
-$("how").addEventListener("click", () => press("how"));
+$("learn").addEventListener("click", () => {
+  const more = $("more");
+  more.focus({ preventScroll: true }); // the keyboard and screen readers go on from there
+  more.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+});
 
 async function copy(text: string): Promise<void> {
   const { step } = flow;
@@ -322,6 +326,8 @@ async function checkVersion(): Promise<void> {
 // ---- here we go ----
 
 document.body.classList.toggle("guest", guest);
+document.body.classList.toggle("touch", touch);
+document.body.classList.toggle("no-folders", !where.folders);
 draw();
 void checkVersion();
 setInterval(() => flow.tick(), 5000);
