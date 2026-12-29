@@ -315,6 +315,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 	.notice:not([hidden]) + p{padding-top:0;}
 	/* The page with the link has everything where the first one has it, and its headline on one line. */
 	.box.at-link:has(.ways){--rest:546px;}
+	.box.at-ready:not(:has(.x)){--rest:580px;} /* the recovery file has more to say than the others */
 	.at-link h1{font-size:min(38px,7.9vw);line-height:1.24;}
 	.field{width:100%;}
 	.field+.ways{margin-top:4px;}
@@ -322,6 +323,7 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 @media (max-width:640px) and (max-height:539px) and (hover:none){.at-link .art{display:none;}}
 /* A file's name, a line about it and two buttons are a lot for a short phone. */
 @media (max-width:640px) and (max-height:575px) and (hover:none){.at-which .art,.at-ready .art{margin-bottom:6px;}}
+@media (max-width:640px) and (max-height:644px) and (hover:none){.at-ready:not(:has(.x)) .art{display:none;}}
 @media (max-width:640px) and (max-height:549px) and (hover:none){.at-which .art,.at-ready:has(.btn+.btn) .art{display:none;}}
 @media (prefers-reduced-motion:reduce){*:not(.slow){animation:none!important;transition:none!important;}}
 </style>

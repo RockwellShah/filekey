@@ -165,6 +165,13 @@ const isUnsaved = (result: Result | null) => !!result && !result.out;
 
 const isLocked = (job: Job): job is Locked => job.is === "decrypt";
 
+/**
+ * It's a recovery file, as far as anyone can tell before it's open: it's called like one. Or it's the same file as `by`, which is
+ * one, and they've chosen it once more.
+ */
+const isRecovery = (job: Job, by?: File): boolean =>
+  isLocked(job) && (looksLikeRecoveryFile(job.file.name) || (!!by && (["name", "size", "lastModified"] as const).every((what) => job.file[what] === by[what])));
+
 /** These come once the passkey that gets a backup key has been used, and they need its keys until there's a recovery file. */
 const needsMain = (step: Step) => (step.at === "name" ? !!step.backup : "why" in step && step.why.to === "backup");
 
@@ -313,10 +320,12 @@ export class Flow {
     const locked = jobs.filter(isLocked);
     if ([before, own].some(({ at }) => at === "bring" || at === "opened")) for (const job of locked) job.backup = true;
     if ("by" in own) for (const job of locked) job.by = own.by;
-    if (own.at === "opened" && this.keys) {
+    // The recovery file has done its part, also if it comes along once more. If it's the only one, though, they mean that one.
+    const files = own.at === "opened" && this.keys ? jobs.filter((job) => !isRecovery(job, own.by)) : [];
+    if (files.some(isLocked)) {
       // These keys are for what's locked. Which passkey encrypts is another question.
-      for (const job of jobs) job.pick = job.is === "encrypt" ? ++this.picks : this.keysFor;
-      this.jobs = jobs;
+      for (const job of files) job.pick = job.is === "encrypt" ? ++this.picks : this.keysFor;
+      this.jobs = files;
       return this.go();
     }
     /** The file at hand is still locked, and with a recovery file, the backup key may open it after all. */
@@ -484,8 +493,11 @@ export class Flow {
     return this.results[this.goal === "backup" ? "backup" : "files"];
   }
 
+  /** Which one of how many. While they're asked for the backup key, its recovery file doesn't count: it goes once it has opened the others. */
   private get place(): Place {
-    return { n: this.n + 1, of: this.jobs.length };
+    const { job, jobs, n } = this, asked = isLocked(job) && !this.tried && !this.keys && !this.results.files;
+    const helpers = asked ? this.others.filter((one) => isRecovery(one)) : [];
+    return { n: n + 1, of: jobs.length - helpers.length };
   }
 
   /** The same, if it's about a file, and not about something from the menu. */
@@ -529,7 +541,7 @@ export class Flow {
       else if (OLD_NAME.test(file.name)) jobs.push({ is: file.size < HEADER_LEN ? "unknownFile" : "oldFile", file, pick });
       else rest.push(item);
     }
-    const recovery = jobs.filter((job) => isLocked(job) && looksLikeRecoveryFile(job.file.name));
+    const recovery = jobs.filter((job) => isRecovery(job));
     if (recovery.length) for (const job of jobs) if (isLocked(job)) job.backup = true;
     const line = [...jobs.filter((job) => !recovery.includes(job)), ...recovery];
     if (rest.length) line.push({ is: "encrypt", parcel: parcelOf(rest), pick });
@@ -637,7 +649,7 @@ export class Flow {
     if (code && isLocked(job)) {
       if (code === "wrong_namespace") return "otherSite";
       if (code === "recovery_damaged") return "wrongPasskey";
-      const alone = job.backup && !job.by && ![job, ...this.others].some((one) => isLocked(one) && looksLikeRecoveryFile(one.file.name));
+      const alone = job.backup && !job.by && ![job, ...this.others].some((one) => isRecovery(one));
       return alone ? "noRecoveryFile" : "wrongPasskey";
     }
     if (e.name === "NotReadableError" || e.name === "NotFoundError") return "unreadable";
@@ -718,7 +730,7 @@ export class Flow {
     // So what's to be encrypted after that is on its own now, and asks for it again. That goes for a recovery file's keys, too.
     if (this.tried || by) for (const one of others) if (one.is === "encrypt") one.pick = ++this.picks;
     if (!by) return;
-    const locked = [job, ...others].filter(isLocked), done: Job[] = locked.filter(({ file }) => file === by || looksLikeRecoveryFile(file.name));
+    const locked = [job, ...others].filter(isLocked), done: Job[] = locked.filter((one) => isRecovery(one, by));
     for (const one of locked) Object.assign(one, { by, backup: true });
     this.jobs = this.jobs.filter((one) => !done.includes(one));
     if (this.job !== job) this.tried = false; // that was about the one that's gone now

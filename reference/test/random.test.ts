@@ -468,7 +468,9 @@ async function play(seed: number): Promise<string | null> {
 
     // files
     if (step.at !== "work" || step.doing !== "reading") {
-      for (const name of reading) left.add(name);
+      // Once a recovery file is open, it has done its part, also if it comes along again with files that are still locked.
+      const locked = reading.filter((name) => ["locked", "recovery"].includes(about(name).kind)), done = opened && !locked.every((name) => LOOKS.test(name));
+      for (const name of reading) if (!done || !locked.includes(name) || !LOOKS.test(name)) left.add(name);
       reading = [];
     }
     if (step.at === "trouble" && flow["goal"] === "files") {
@@ -486,7 +488,10 @@ async function play(seed: number): Promise<string | null> {
     const line = flow["jobs"].slice(flow["n"]).flatMap(namesOf);
     rule("no file gets lost", [...left].every((name) => line.includes(name)));
     if ("place" in step && step.place) {
-      rule("it says which one of how many", step.place.n === flow["n"] + 1 && step.place.of === flow["jobs"].length);
+      // Until a passkey has been tried on a file, a recovery file for it doesn't count.
+      const [job, ...rest] = flow["jobs"].slice(flow["n"]), asked = job!.is === "decrypt" && !flow["tried"] && !["work", "ready", "sure"].includes(step.at);
+      const helpers = asked ? rest.filter((one) => one.is === "decrypt" && one.pick === job!.pick && LOOKS.test(one.file.name)) : [];
+      rule("it says which one of how many", step.place.n === flow["n"] + 1 && step.place.of === flow["jobs"].length - helpers.length);
       if ("why" in step) rule("but only where it's about a file", "name" in step.why);
     }
 

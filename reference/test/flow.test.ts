@@ -2546,7 +2546,7 @@ describe("a backup key", () => {
         expect(page.screen).toMatchObject({ title: "Decrypt with your backup key", waits: true, buttons: [{ label: "Choose Files" }], x: "Cancel" });
         void page.flow.add(Promise.resolve(loose(...these)));
         await page.settle();
-        expect(page.screen).toMatchObject({ title: "Decrypt with your backup key", name: { name: "a.txt.filekey" }, part: "1 of 3" });
+        expect(page.screen).toMatchObject({ title: "Decrypt with your backup key", name: { name: "a.txt.filekey" }, part: "1 of 2" });
         await page.press("Cancel");
         page.passkeys.push(spare);
         await page.drop(...loose(...these));
@@ -2597,6 +2597,33 @@ describe("a backup key", () => {
         await page.drop(...loose(await locked("c.txt", mine)));
         expect(page.screen.title).toBe("Decrypt with your passkey");
       }
+    });
+
+    test("the recovery file may come along once more with the files, and it's still nothing but the files that come out", async () => {
+      for (const name of [RECOVERY_FILE, "Emergency.filekey"]) for (const late of [false, true]) {
+        const page = open(), saved = await recoveryFile(name);
+        const again = () => new File([saved], name, { lastModified: saved.lastModified }); // each time, the browser makes a new object for it
+        page.passkeys.push(spare, spare);
+        await page.drop(...loose(again()));
+        if (late) page.wait(6); // the backup key is asked for again then
+        await page.drop(...loose(again(), await locked("a.txt", mine), await locked("b.txt", mine)));
+        expect(page.screen).toMatchObject({ title: "Decrypted", name: { name: "a.txt" }, part: "1 of 2" });
+        expect(await saveAll(page)).toEqual(["a.txt", "b.txt"]);
+        expect(page.asked).toEqual(late ? ["use", "use"] : ["use"]);
+        expect(page.held).toEqual([]);
+      }
+    });
+
+    test("another recovery file is another job: it asks for the backup key that opens it", async () => {
+      const page = open();
+      page.passkeys.push(spare, another);
+      await page.drop(...loose(await recoveryFile()));
+      const theirs = new File([await makeRecoveryFile(spare, another)], "FileKey recovery code (2).txt.filekey");
+      await page.drop(...loose(theirs));
+      expect(page.screen.title).toBe("Your backup key works");
+      expect(page.asked).toEqual(["use", "use"]);
+      await page.press("Show My Code");
+      expect(page.flow.step).toMatchObject({ at: "code", code: "the code of another" }); // and not mine any more
     });
 
     test("after five minutes, or once the page was left, it's asked for again, and the recovery file isn't", async () => {
@@ -2656,9 +2683,11 @@ describe("a backup key", () => {
       const page = open();
       page.passkeys.push(refusal(), spare);
       await page.drop(...loose(await recoveryFile(), await locked("a.txt", mine)));
-      expect(page.screen).toMatchObject({ title: "Try your backup key again?", name: { name: "a.txt.filekey" }, low: [{ label: "Skip This File" }] });
+      // The recovery file isn't one to skip to, and doesn't count.
+      expect(page.screen).toMatchObject({ title: "Try your backup key again?", name: { name: "a.txt.filekey" }, low: [] });
+      expect(page.flow.step).toMatchObject({ at: "shutout", place: { n: 1, of: 1 } });
       await page.press("Try Again");
-      expect(page.screen).toMatchObject({ title: "Decrypted", name: { name: "a.txt" } });
+      expect(page.screen).toMatchObject({ title: "Decrypted", name: { name: "a.txt" }, low: [] });
     });
 
     test("a file that the backup key itself has encrypted opens with it, too", async () => {
@@ -2723,6 +2752,16 @@ describe("a backup key", () => {
       await page.drop(...loose(await marked("something else", { self: spare })));
       expect(page.screen).toMatchObject({ title: "It didn’t open", name: { name: RECOVERY_FILE } });
       expect(page.saved).toEqual([]);
+    });
+
+    test("next to a file that's broken, it's the next one", async () => {
+      const page = open();
+      page.passkeys.push(spare);
+      const broken = new File([(await locked("a.txt", mine)).slice(0, 5)], "a.txt.filekey");
+      await page.drop(...loose(await recoveryFile(), broken));
+      expect(page.screen).toMatchObject({ title: "This file can’t be opened", part: "1 of 2", buttons: [{ label: "Next File" }] });
+      await page.press("Next File");
+      expect(page.screen.title).toBe("Your backup key works");
     });
 
     test("one that somebody else has sent is a file like any other", async () => {
