@@ -109,8 +109,8 @@ export class View {
   show(step: Step, screen: Screen): void {
     this.next = { step, screen };
     const { shown } = this;
-    if (step.at === "work" && shown && !(shown.step.at === "work" && shown.step.doing === step.doing && shown.step.place?.n === step.place?.n)) {
-      // Something has begun. What's there stays for a moment, but can't be pressed any more.
+    if (step.at === "work" && shown && !shown.screen.code && !(shown.step.at === "work" && shown.step.doing === step.doing && shown.step.place?.n === step.place?.n)) {
+      // Something has begun. What's there stays for a moment, but can't be pressed any more. Only a recovery code goes at once.
       this.now.inert = true;
       this.patience ??= setTimeout(() => this.draw(), PATIENCE);
     } else if (step.at === "work" && this.bar) {

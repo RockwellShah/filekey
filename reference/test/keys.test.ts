@@ -19,7 +19,7 @@ beforeAll(() => {
     value: {
       get: async (options: typeof asked) => {
         asked = options;
-        return { getClientExtensionResults: () => ({ prf: answer ? { results: { first: answer.buffer } } : {} }) };
+        return { id: "what it's called", getClientExtensionResults: () => ({ prf: answer ? { results: { first: answer.buffer } } : {} }) };
       },
     },
   });
@@ -33,11 +33,12 @@ afterAll(() => {
 describe("unlock", () => {
   test("gives the same keys for the same passkey, on every address of the site", async () => {
     answer = passkey(1);
-    const { staticPkRaw, masterPrk, namespace } = await unlock(signal);
+    const { staticPkRaw, masterPrk, namespace, id } = await unlock(signal);
     const same = await deriveIdentityFromPrf(passkey(1), new Namespace("filekey.app"));
     expect(staticPkRaw).toEqual(same.staticPkRaw);
     expect(masterPrk).toEqual(same.masterPrk!);
     expect(namespace.canonicalRpId).toBe("filekey.app");
+    expect(id).toBe("what it's called");
     expect(asked!.publicKey).toMatchObject({ rpId: "filekey.app", userVerification: "required" });
     expect(asked!.publicKey.allowCredentials).toBeUndefined();
     expect(asked!.signal).toBe(signal);
@@ -45,9 +46,10 @@ describe("unlock", () => {
 
   test("asks for just the one that has been created, if that's the one it has to be", async () => {
     answer = passkey(1);
-    const only: PublicKeyCredentialDescriptor = { type: "public-key", id: new ArrayBuffer(16), transports: ["internal"] };
-    await unlock(signal, only);
-    expect(asked!.publicKey.allowCredentials).toEqual([only]);
+    const descriptor: PublicKeyCredentialDescriptor = { type: "public-key", id: new ArrayBuffer(16), transports: ["internal"] };
+    const { id } = await unlock(signal, { id: "the new one", descriptor });
+    expect(asked!.publicKey.allowCredentials).toEqual([descriptor]);
+    expect(id).toBe("the new one"); // whatever it's called now
   });
 
   test("wipes what the passkey gave", async () => {
@@ -79,12 +81,12 @@ describe("the recovery code", () => {
 
   test("isn't shown for another passkey than the one that has been used, also when its keys are gone", async () => {
     answer = passkey(1);
-    const { staticPkRaw, namespace } = await unlock(signal);
+    const { staticPkRaw, namespace, id } = await unlock(signal), used = { staticPkRaw, namespace, id };
     answer = passkey(1);
-    const got = (await recoveryCode(signal, { staticPkRaw, namespace }))!;
+    const got = (await recoveryCode(signal, used))!;
     expect(decodeRecoveryBip39(got.code)).toEqual(masterPrkFromPrfSecret(passkey(1)));
-    expect(got.of).toEqual({ staticPkRaw, namespace }); // and no keys
+    expect(got.of).toEqual(used); // and no keys
     answer = passkey(2);
-    expect(await recoveryCode(signal, { staticPkRaw, namespace })).toBeNull();
+    expect(await recoveryCode(signal, used)).toBeNull();
   });
 });

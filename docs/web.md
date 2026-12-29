@@ -13,13 +13,13 @@ FileKey runs in your browser at **[filekey.app/web](https://filekey.app/web/)**.
    The first time, FileKey creates one with you. It's kept in your password manager or security key (iCloud Keychain, Google Password Manager, 1Password, a YubiKey, etc.). FileKey asks for it every time. Files that you drop in together need it once, unless you leave them waiting for 5 minutes.
 
 3. **Save the encrypted file**<br>
-   It's called `name.filekey`. Your original stays where it is, not encrypted. Several files or a folder become one `.zip.filekey`. On an iPhone, an iPad, or in Safari on a Mac, you can also share it right away, with AirDrop for example, if it isn't bigger than 250 MB. Only you can open it.
+   It's called `name.filekey`. Your original stays where it is, not encrypted. Several files or a folder become one `.zip.filekey`. On an iPhone, an iPad, or in Safari on a Mac, you can also share it right away, with AirDrop for example, if it isn't bigger than 250 MB. It only opens with your passkey, or with its recovery code.
 
 4. **Drop it in again to decrypt it**<br>
    Your passkey opens it, and you save the file.
 
 5. **Save your recovery code**<br>
-   FileKey offers it after your first file, and it's always in the menu. If you lose your passkey, it's the only way back into your files: you use it in the [recovery tool](https://filekey.app/recover.html). Each passkey has a code of its own.
+   FileKey offers it after a new passkey's first file, and it's always in the menu. If you lose your passkey, it's the only way back into your files: you use it in the [recovery tool](https://filekey.app/recover.html). Each passkey has a code of its own.
 
 Everything happens on your device. Nothing is uploaded.
 
@@ -66,7 +66,7 @@ You can let anyone encrypt files for you. They don't need FileKey, an account or
 1. Choose **Get Files From Someone** in the menu, and send them the link.
 2. They open it and drop their files in. Their browser encrypts them for you.
 3. They send you the file it makes, `name.shared.filekey`, any way they like: email, messaging, file transfer.
-4. Drop that file into FileKey. Only your passkey opens it, so even they can't decrypt it again.
+4. Drop that file into FileKey. It only opens with your passkey or its recovery code, so even they can't decrypt it again.
 
 The link has your public key in it, which can only encrypt, so it isn't a secret. It stays the same for as long as you use the same passkey.
 

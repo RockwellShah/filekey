@@ -48,8 +48,9 @@ const recallAll = <T extends number | string>(key: string, is: (one: unknown) =>
     return [];
   }
 };
+const text = (one: unknown) => typeof one === "string";
 const created = () => recallAll("filekey.created", (at) => typeof at === "number");
-const names = () => recallAll("filekey.names", (name) => typeof name === "string");
+const names = () => recallAll("filekey.names", text);
 
 // ---- the link that opened this page, if it's one to send files with: /web/#to=<share key> ----
 
@@ -97,6 +98,8 @@ const outside: Outside = {
     addCreated: (at) => note("filekey.created", JSON.stringify([...created(), at])),
     names,
     addName: (name) => note("filekey.names", JSON.stringify([...names(), name])),
+    owed: () => recallAll("filekey.owed", text),
+    setOwed: (ids) => note("filekey.owed", JSON.stringify(ids)),
     has: (name) => recall(`filekey.${name}`) === "1",
     set: (name, to) => note(`filekey.${name}`, to ? "1" : "0"),
   },
@@ -113,8 +116,13 @@ const flow = new Flow(outside, link, draw, home);
 function draw(): void {
   shown = screenOf(flow.step, where);
   view.show(flow.step, shown);
-  document.querySelectorAll<HTMLButtonElement>("#menu [data-does]").forEach((item) => (item.disabled = !flow.free));
   $("about").hidden = flow.step.at !== "start";
+  around();
+}
+
+/** What's around the box depends on whether something is under way in it. */
+function around(): void {
+  document.querySelectorAll<HTMLButtonElement>("#menu [data-does]").forEach((item) => (item.disabled = !flow.free));
   // Then the browser asks before it leaves the page, in words of its own.
   const asks = () => flow.unsaved || tidying();
   window.onbeforeunload = asks() ? () => asks() || undefined : null;
@@ -127,7 +135,9 @@ function press(action: Action): void {
     case "folder": return folder.click();
     case "copy": return void copy(shown.code ?? shown.link?.url ?? "");
     case "sendLink": return void sendLink(shown.link!.url);
-    default: flow.act(action);
+    default:
+      flow.act(action);
+      around(); // the browser may be asking where to save it now, while the box still looks the same
   }
 }
 
@@ -301,7 +311,7 @@ async function checkVersion(): Promise<void> {
     if (latest === told) return;
     told = latest;
     const update = el("button", { type: "button" }, "Update");
-    update.addEventListener("click", () => location.reload());
+    update.addEventListener("click", () => flow.idle && location.reload());
     return void tell("A new version of FileKey is ready.", update);
   }
   const seen = recall(SEEN);

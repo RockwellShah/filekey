@@ -119,8 +119,9 @@ function here<T>(work: (seen: Progress) => Promise<T>, onProgress: Progress, key
 }
 
 function inWorker<T>(job: Job, onProgress: Progress, key?: Uint8Array<ArrayBuffer>): Going<T> {
-  const worker = new Worker(new URL("./crypt-worker.js", import.meta.url), { type: "module" });
+  let worker: Worker | undefined;
   const result = new Promise<T>((resolve, reject) => {
+    worker = new Worker(new URL("./crypt-worker.js", import.meta.url), { type: "module" });
     worker.onmessage = ({ data }: MessageEvent) => {
       if (data.kind === "progress") onProgress(data.done, data.total);
       else if (data.kind === "done") resolve(data.result);
@@ -131,8 +132,8 @@ function inWorker<T>(job: Job, onProgress: Progress, key?: Uint8Array<ArrayBuffe
     worker.addEventListener("messageerror", lost);
     worker.postMessage(job, key ? [key.buffer] : []); // the key goes over to the worker, so there's no copy of it left here
   }).finally(() => {
-    worker.terminate();
+    worker?.terminate();
     if (key?.length) key.fill(0); // it didn't go over
   });
-  return { result, cancel: () => worker.terminate() };
+  return { result, cancel: () => worker?.terminate() };
 }
