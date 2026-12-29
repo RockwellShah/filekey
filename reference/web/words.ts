@@ -188,8 +188,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         icon: "shield",
         title: "Your recovery code",
         text: ["If you lose your passkey, it’s the only way back into your files."],
-        note: { before: "Have one already? You use it in the ", ...RECOVERY_TOOL, after: "." },
-        buttons: [{ does: "use", label: "Show My Code", main: true }],
+        buttons: [{ does: "leave", label: "Use a Code", href: "/recovery/" }, { does: "use", label: "Show My Code", main: true }],
         low: [{ does: "close", label: "Done" }],
       };
 

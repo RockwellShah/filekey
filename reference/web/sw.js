@@ -16,7 +16,8 @@ const CACHE = "filekey-ref-v10";
 // /web/, so it must work offline.
 // /dist/crypt-worker.js is precached so large-file (>=64MB) encrypt/decrypt works offline on first run, not
 // only after a prior online large-file op network-cached it.
-const SHELL = ["/web/", "/blog.js", "/dist/app.js", "/dist/crypt-worker.js", "/recover.html", "/manifest.json", "/icon.svg", "/logo.svg", "/fonts/inter.woff2", "/", "/home.js"];
+// /recovery/ and /dist/recover.js decrypt with a recovery code, and /recover.html is the same as a file for keeping.
+const SHELL = ["/web/", "/blog.js", "/dist/app.js", "/dist/crypt-worker.js", "/recovery/", "/dist/recover.js", "/recover.html", "/manifest.json", "/icon.svg", "/logo.svg", "/fonts/inter.woff2", "/", "/home.js"];
 // These aren't needed to encrypt or decrypt: the raster icons (~9 KB), and the pages that the menu opens (~125 KB). Each is
 // precached if it can be, since a flaky fetch of one must never abort the whole shell upgrade (addAll is all-or-nothing).
 const SHELL_OPTIONAL = [

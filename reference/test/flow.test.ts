@@ -1607,7 +1607,7 @@ describe("from the menu", () => {
     await page.drop(...loose(file("a.txt")));
     await menu(page, "code");
     await page.press("Show My Code");
-    expect(page.screen).toMatchObject({ title: "Your recovery code", buttons: [{ label: "Show My Code" }] });
+    expect(page.screen).toMatchObject({ title: "Your recovery code", buttons: [{ label: "Use a Code" }, { label: "Show My Code" }] });
     await page.press("Done");
     expect(page.screen).toMatchObject({ title: "Encrypted with your passkey", name: { name: "a.txt.filekey" } });
     expect(page.flow.unsaved).toBe(true);
@@ -1676,7 +1676,7 @@ describe("from the menu", () => {
     const page = open();
     await menu(page, "code");
     expect(page.asked).toEqual([]);
-    expect(page.screen.note).toMatchObject({ before: "Have one already? You use it in the ", link: "recovery tool" });
+    expect(page.screen.buttons.map((b) => b.label)).toEqual(["Use a Code", "Show My Code"]);
     for (const answer of [refusal(), new Error("the browser is confused")]) {
       page.passkeys.push(answer);
       if (page.at === "start") await menu(page, "code");

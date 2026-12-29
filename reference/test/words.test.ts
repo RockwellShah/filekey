@@ -140,9 +140,10 @@ describe("what it says", () => {
   });
 
   test("whoever has lost the passkey hears where the recovery code goes", () => {
-    for (const step of [{ at: "offer" }, { at: "shutout", why: { to: "decrypt", name: NAME } }, { at: "code", code: "a b", several: false }] as Step[]) {
+    for (const step of [{ at: "shutout", why: { to: "decrypt", name: NAME } }, { at: "code", code: "a b", several: false }] as Step[]) {
       expect(screenOf(step, here).note).toMatchObject({ link: "recovery tool", href: "/recover.html" });
     }
+    expect(screenOf({ at: "offer" }, here).buttons).toEqual([{ does: "leave", label: "Use a Code", href: "/recovery/" }, { does: "use", label: "Show My Code", main: true }]);
   });
 
   test("next to Save there's a way to share it, which is the blue one for somebody else's file", () => {

@@ -147,8 +147,8 @@ export async function dropAndSave(page, filePaths, { timeout = 120000, folder = 
 
 /** A new visitor's first file, in the order that people do it: the file comes first, then the passkey, then the browser's window
  *  for saving. No other test here opens that window. It can't be operated from here, so a stand-in takes its place, which saves in
- *  the page's own private folder. After that, they get their recovery code from the menu. Returns what was saved, encrypted and
- *  decrypted again, the code's words, and the recovery tool, from the link next to them. */
+ *  the page's own private folder. After that, they get their recovery code from the menu, and try it with "Use a Code". Returns what
+ *  was saved, encrypted and decrypted again, the code's words, what they opened, and the recovery tool, from the link next to them. */
 export async function firstVisit(browser, filePath) {
   const { context, page } = await newSession(browser);
   try {
@@ -173,38 +173,49 @@ export async function firstVisit(browser, filePath) {
     await page.click('#box [data-does="create"]');
     await boxAt(page, ["ready"]);
     const encrypted = await save();
-    await page.click("#menuBtn");
-    await page.click('#menu [data-does="code"]');
-    await boxAt(page, ["offer"]);
+    const codeInMenu = async () => {
+      await page.click("#menuBtn");
+      await page.click('#menu [data-does="code"]');
+      await boxAt(page, ["offer"]);
+    };
+    await codeInMenu();
     await page.click('#box [data-does="use"]');
     await boxAt(page, ["code"]);
     const words = await page.locator("#box ol li").allInnerTexts();
     const [download] = await Promise.all([page.waitForEvent("download"), page.click('#box a[href="/recover.html"]')]);
     const tool = await captured(download);
     await page.click('#box [data-does="close"]');
+    await codeInMenu();
+    const [tab] = await Promise.all([context.waitForEvent("page"), page.click('#box a[href="/recovery/"]')]);
+    const recovered = await openWithCode(tab, words, encrypted);
+    await page.click('#box [data-does="close"]');
     await giveBox(page, { name: encrypted.name, mimeType: "", buffer: encrypted.bytes });
     await boxAt(page, ["ready"]);
-    return { encrypted, words, tool, decrypted: await save() };
+    return { encrypted, words, recovered, tool, decrypted: await save() };
   } finally {
     await context.close();
   }
 }
 
-/** Someone who has lost their passkey: the recovery tool, opened from the disk and without a connection, with the words that were
- *  shown and a file. */
-export async function recover(browser, toolPath, words, { name, bytes }) {
+/** Someone who has lost their passkey, in the recovery tool, with the words that were shown and a file. */
+async function openWithCode(page, words, { name, bytes }) {
+  await page.fill("#rec", words.join(" "));
+  await page.setInputFiles("#picker", { name, mimeType: "", buffer: bytes });
+  await page.click("#go");
+  await page.waitForSelector("#out .res, #msg:not([hidden])", { timeout: 60000 });
+  if (!(await page.locator("#out .ok").count())) throw new Error("the recovery tool says: " + (await page.locator("#out, #msg").allInnerTexts()).join(" ").trim());
+  const [download] = await Promise.all([page.waitForEvent("download"), page.click("#out .ok a")]);
+  return captured(download);
+}
+
+/** The same in the file for keeping, opened from the disk and without a connection. */
+export async function recover(browser, toolPath, words, encrypted) {
   const context = await browser.newContext({ acceptDownloads: true, offline: true });
   try {
     const page = await context.newPage();
     await page.goto(pathToFileURL(toolPath).href);
-    await page.fill("#rec", words.join(" "));
     await page.fill("#site", new URL(STAGING).hostname);
-    await page.setInputFiles("#picker", { name, mimeType: "", buffer: bytes });
-    await page.click("#go");
-    await page.waitForSelector("#out .res, #msg:not([hidden])", { timeout: 60000 });
-    if (!(await page.locator("#out .ok").count())) throw new Error("the recovery tool says: " + (await page.locator("#out, #msg").allInnerTexts()).join(" ").trim());
-    const [download] = await Promise.all([page.waitForEvent("download"), page.click("#out .ok a")]);
-    return await captured(download);
+    return await openWithCode(page, words, encrypted);
   } finally {
     await context.close();
   }
