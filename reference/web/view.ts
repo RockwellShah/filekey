@@ -4,6 +4,14 @@ import type { Button, Icon, Screen } from "./words.js";
 
 /** Work that's done sooner than this never shows. The box goes straight to the result. */
 const PATIENCE = 200;
+/**
+ * Saving often takes longer than that, also with a small file, because the browser checks it first. Nothing on the screen is to
+ * move when somebody saves, so how far it has got only shows with a big one.
+ */
+const WHILE_SAVING = 2000;
+
+type Shown = { step: Step; screen: Screen };
+const isSaving = (shown: Shown | null) => shown?.step.at === "work" && shown.step.doing === "saving";
 
 type Inside = Node | string | undefined | false;
 
@@ -85,11 +93,10 @@ function button({ does, label, icon: art, main, href }: Button, looks: string): 
 
 export class View {
   private readonly now = el("div", "now");
-  private shown: { step: Step; screen: Screen } | null = null;
-  private next: { step: Step; screen: Screen } | null = null;
-  private patience: ReturnType<typeof setTimeout> | undefined;
-  /** What had the focus before nothing could be pressed any more. */
-  private had: HTMLElement | null = null;
+  private shown: Shown | null = null;
+  private next: Shown | null = null;
+  /** Something has begun, and the box still shows what was there before it. */
+  private patience: { saving: boolean; timer: ReturnType<typeof setTimeout> } | null = null;
   private bar: { fill: HTMLElement; line: HTMLElement; part: HTMLElement } | null = null;
   private frame = 0;
   private said: ReturnType<typeof setTimeout> | undefined;
@@ -99,6 +106,7 @@ export class View {
     const outline = svg("dashes", undefined, ["rect", {}]);
     box.replaceChildren(outline, this.now, over);
     box.addEventListener("click", ({ target }) => {
+      if (this.patience) return;
       const clicked = target as Element;
       const pressed = clicked.closest<HTMLElement>("[data-does]");
       if (pressed) press(pressed.dataset.does as Action);
@@ -106,30 +114,35 @@ export class View {
     });
   }
 
+  /** The step that the box shows. */
+  get at(): Step["at"] | undefined {
+    return this.shown?.step.at;
+  }
+
   show(step: Step, screen: Screen): void {
     this.next = { step, screen };
     const { shown } = this;
     if (step.at === "work" && shown && !shown.screen.code && !(shown.step.at === "work" && shown.step.doing === step.doing && shown.step.place?.n === step.place?.n)) {
       // Something has begun. What's there stays for a moment, but can't be pressed any more. Only a recovery code goes at once.
-      if (!this.now.inert) this.had = this.now.querySelector<HTMLElement>(":focus");
-      this.now.inert = true;
-      this.patience ??= setTimeout(() => this.draw(), PATIENCE);
+      const saving = isSaving(this.next);
+      if (this.patience?.saving === saving) return;
+      clearTimeout(this.patience?.timer);
+      this.patience = { saving, timer: setTimeout(() => this.draw(), saving ? WHILE_SAVING : PATIENCE) };
+      this.now.setAttribute("aria-busy", "true");
     } else if (step.at === "work" && this.bar) {
       this.frame ||= requestAnimationFrame(() => this.move());
     } else if (step.at === "ready" && !step.failed && JSON.stringify(shown?.screen) === JSON.stringify(screen)) {
       // It was saved or shared, and the same screen stays. So it doesn't come in anew.
       this.shown = this.next;
-      if (!this.now.inert) return;
       this.still();
-      this.had?.focus({ preventScroll: true });
     } else this.draw();
   }
 
   /** What's in the box can be pressed again. */
   private still(): void {
-    clearTimeout(this.patience);
-    this.patience = undefined;
-    this.now.inert = false;
+    clearTimeout(this.patience?.timer);
+    this.patience = null;
+    this.now.removeAttribute("aria-busy");
   }
 
   /** Puts the reader of the page, or the keyboard, at the start of what the box says. */
@@ -161,7 +174,7 @@ export class View {
   private draw(): void {
     this.still();
     const { step, screen } = this.next!;
-    const first = !this.shown;
+    const before = this.shown;
     this.shown = this.next;
     const { icon: art, title, text, facts, name, bar, part, code, link, list, steps, note, buttons, low = [], x, waits } = screen;
 
@@ -196,9 +209,10 @@ export class View {
       ),
     );
     this.now.replaceChildren(say, act);
-    this.box.className = `box at-${step.at}${waits ? " waits" : ""}${first ? "" : " moving"}`;
+    const calm = !before || isSaving(before) || isSaving(this.shown);
+    this.box.className = `box at-${step.at}${waits ? " waits" : ""}${calm ? "" : " moving"}`;
     this.box.dataset.at = step.at;
-    if (first) return;
+    if (!before) return;
     scrollTo(0, 0); // a long step before this one may have been scrolled
     this.focus();
   }
