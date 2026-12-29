@@ -61,6 +61,8 @@ async function play(seed: number): Promise<string | null> {
   let unnoticed = false;
   const created = maybe(0.15) ? [1] : [], names: string[] = [];
   let used = created.length > 0 || maybe(0.5);
+  /** What the field for a new one's name says, and what it's called if that's nothing. */
+  let field = "", usual = "";
 
   /** What the browser, the disk or the encryption hasn't answered yet. `off`: it was told to stop. */
   interface Open { what: string; run: number; off: boolean; onProgress?: OnProgress; answer(): void }
@@ -169,14 +171,17 @@ async function play(seed: number): Promise<string | null> {
     touch,
     canPrf: () => soon("what the browser can do", canPrf || undefined),
     focused: () => soon("where the keyboard goes", lucky || maybe(0.85)),
-    createPasskey: (_, signal) => passkey("create", signal, (yes, not, thrownAway) => {
-      if (!lucky && maybe(0.3)) return not(no());
-      unnoticed ||= thrownAway;
-      const id = `N${passkeys.length - 1}`;
-      log.push(`  ${id}`);
-      passkeys.push(id);
-      yes({ id, descriptor: { type: "public-key", id: new ArrayBuffer(1) } });
-    }),
+    createPasskey: (name, signal) => {
+      rule("it's called what the field says", name === (field.trim() || usual));
+      return passkey("create", signal, (yes, not, thrownAway) => {
+        if (!lucky && maybe(0.3)) return not(no());
+        unnoticed ||= thrownAway;
+        const id = `N${passkeys.length - 1}`;
+        log.push(`  ${id}`);
+        passkeys.push(id);
+        yes({ id, descriptor: { type: "public-key", id: new ArrayBuffer(1) } });
+      });
+    },
     unlock: (signal, only) => {
       const link = flow["goal"] === "link", name = link ? "" : atHand()[0]!, { pick, kind, by } = about(name);
       rule("it's asked for once for what was dropped together", link || signal.aborted || pick !== ready || (kind === "plain" && apart.has(pick)));
@@ -317,6 +322,12 @@ async function play(seed: number): Promise<string | null> {
     if (late(it)) done = "too late";
     it.answer();
   };
+  const type = () => {
+    if (flow.step.at !== "name") return;
+    field = oneOf(["", " ", "Work", " Home "]);
+    log.push(`type "${field}"`);
+    flow.type(field);
+  };
   const goOn = (it?: Open) => {
     if (!it?.onProgress) return;
     log.push(`${it.what} goes on${late(it) ? ", too late" : ""}`);
@@ -343,6 +354,7 @@ async function play(seed: number): Promise<string | null> {
     [20, () => { const them = buttons(); if (them.length) { const { does, label } = oneOf(them); press(does, label); } }],
     [6, drop],
     [4, () => goOn(oneOf(open))],
+    [4, type],
     [3, () => { if (flow.free && !guest) { const what = oneOf(["code", "link"]); press(what, `menu: ${what}`); } }],
     [3, wait],
     [2, () => press("close", "Escape")],
@@ -398,13 +410,17 @@ async function play(seed: number): Promise<string | null> {
 
     // passkeys
     const working = open.some(({ what, off }) => what.startsWith("work") && !off);
-    const waits = ["which", "ask", "shutout"].includes(step.at) && flow["goal"] === "files"; // so there can't be any for it
+    const waits = ["which", "name", "ask", "shutout"].includes(step.at) && flow["goal"] === "files"; // so there can't be any for it
     rule("keys are only there as long as they're needed", held().every(({ name, thrownAway }) =>
       !thrownAway && !waits && ((working && about(atHand()[0]!).pick === about(name).pick) || forMore(name))));
     rule("and they're one passkey's at most", held().length <= 1);
     rule("a passkey window is only open while the page waits for it", step.at === "ask" || !windows().length);
     for (const { what } of windows()) rule("the page says whether it's to create one or to use it", step.at === "ask" && step.make === (what === "passkey: create"));
     if (step.at === "which" && step !== before && !unnoticed) rule("it knows whether they've had one before", step.known === (used || created.length > 0));
+    if (step.at === "name" && step !== before) {
+      rule("a new one isn't called what another one is, unless they say so", !names.includes(step.usual));
+      [field, usual] = [step.name, step.usual];
+    }
 
     // what came out
     if (result && !result.out) rule("what isn't saved stays, and the browser asks before the page goes", flow["result"] && flow.unsaved && (at.includes("ready") || at.includes("work")));
@@ -443,7 +459,7 @@ async function play(seed: number): Promise<string | null> {
     rule("there's a way to the end", presses < 100);
     await step(() => {
       if (open[0]) return answer(open[0]);
-      const { at } = flow.step, on = (at === "ready" && !result!.out) || at === "sure" || (canPrf && ["which", "ask", "shutout"].includes(at));
+      const { at } = flow.step, on = (at === "ready" && !result!.out) || at === "sure" || (canPrf && ["which", "name", "ask", "shutout"].includes(at));
       const button = buttons().find(({ does, main }) => (!on ? does === "skip" : at === "ready" ? does === "save" : main));
       press(button?.does ?? "close", button?.label ?? "Escape");
     });

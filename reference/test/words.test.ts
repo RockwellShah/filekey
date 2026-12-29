@@ -18,6 +18,7 @@ const MADE: Made[] = ["encrypted", "forThem", "decrypted"];
 const STEPS: Step[] = [
   { at: "start" }, { at: "how" }, { at: "works" }, { at: "offer" },
   ...PLACES.flatMap((place) => both.flatMap((known) => [WHYS[0]!, WHYS[3]!].map((why): Step => ({ at: "which", why, known, place })))),
+  ...["FileKey", ""].map((name): Step => ({ at: "name", name, usual: "FileKey", from: { at: "start" } })),
   ...both.map((several): Step => ({ at: "code", code: "abandon ".repeat(23) + "art", several })),
   ...both.map((send): Step => ({ at: "link", link: "https://filekey.app/web/#to=abc", send })),
   ...WHYS.flatMap((why) => [
@@ -125,6 +126,12 @@ describe("what it says", () => {
       expect(blue(false)).toEqual(["Use Existing Passkey", "[Create New Passkey]"]);
       expect(blue(true)).toEqual(["Create New Passkey", "[Use Existing Passkey]"]);
     }
+  });
+
+  test("the name of a new one can be typed right away, but on a phone the keyboard waits for a tap", () => {
+    const called = (touch: boolean) => screenOf({ at: "name", name: "", usual: "FileKey", from: { at: "start" } }, { ...here, touch }).called;
+    expect(called(false)).toEqual({ name: "", usual: "FileKey", ready: true });
+    expect(called(true)).toEqual({ name: "", usual: "FileKey", ready: false });
   });
 
   test("a new passkey is never offered for what needs an old one", () => {

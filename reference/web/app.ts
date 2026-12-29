@@ -106,7 +106,7 @@ const files = $<HTMLInputElement>("files"), folder = $<HTMLInputElement>("folder
 const where = { guest, touch, folders: "webkitdirectory" in folder };
 let shown: Screen;
 
-const view = new View($("box"), press);
+const view = new View($("box"), press, (name) => flow.type(name));
 const flow = new Flow(outside, link, draw, home);
 
 function draw(): void {
@@ -227,7 +227,7 @@ for (const part of [menuButton, menu]) {
 }
 
 window.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
+  if (e.key !== "Escape" || e.isComposing) return;
   if (menuOpen()) {
     openMenu(false);
     menuButton.focus();
