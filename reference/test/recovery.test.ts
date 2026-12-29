@@ -44,6 +44,6 @@ test("the page has every field that the tool looks for, and asks for nothing els
   const sought = [...read("recover.ts").matchAll(/byId<\w+>\("(\w+)"\)/g)].map((found) => found[1]!);
   const page = read("build-pages.ts").match(/<h1>Decrypt with your recovery code<\/h1>[^`]*/)![0];
   const fields = [...page.matchAll(/ id="(\w+)"/g)].map((found) => found[1]!);
-  expect(sought).toHaveLength(7);
+  expect(sought).toHaveLength(8);
   expect(fields.sort()).toEqual(sought.sort());
 });

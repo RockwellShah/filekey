@@ -33,7 +33,10 @@ body{margin:0;font-family:-apple-system,system-ui,"Segoe UI",Roboto,sans-serif;c
 .step label{display:block;font-weight:600;font-size:14px;margin-bottom:7px}
 .hint{color:#888;font-size:13px;margin:7px 0 0}
 textarea,input[type=text]{width:100%;border:1px solid #0000001f;border-radius:10px;padding:12px 14px;font-size:15px;font-family:inherit;color:#0d0d0d;outline:none;background:#fff}
-textarea{min-height:84px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;line-height:1.6}
+textarea{display:block;min-height:84px;padding-right:50px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;line-height:1.6}
+.field{position:relative}
+#eye{position:absolute;top:3px;right:3px;width:44px;height:44px;padding:10px;border:none;border-radius:8px;background:none;color:#777;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#eye:hover{color:#0d0d0d}
 textarea:focus,input[type=text]:focus{border-color:#1377f9aa}
 #drop{border:1.5px dashed #c8c8ce;border-radius:12px;padding:26px;text-align:center;color:#666;cursor:pointer;background:#fbfbfd;font-size:14px}
 #drop:hover{border-color:#9aa}
@@ -62,7 +65,7 @@ const MARKUP = `
 
   <div class="step">
     <label for="rec">1 &middot; Your recovery code</label>
-    <textarea id="rec" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" placeholder="Insert your 24 recovery words"></textarea>
+    <div class="field"><textarea id="rec" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" placeholder="Insert your 24 recovery words"></textarea><button id="eye" type="button"></button></div>
   </div>
 
   <div class="step">
@@ -96,6 +99,7 @@ if (!document.getElementById("rec")) {
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const recEl = byId<HTMLTextAreaElement>("rec");
+const eyeEl = byId<HTMLButtonElement>("eye");
 const siteEl = document.getElementById("site") as HTMLInputElement | null; // the page doesn't ask: it's the site that it's on
 const dropEl = byId<HTMLElement>("drop");
 const pickerEl = byId<HTMLInputElement>("picker");
@@ -128,6 +132,23 @@ function setMsg(t: string) {
   if (t) msgEl.scrollIntoView({ block: "nearest" });
 }
 
+// The eye in the field is open while the code can be read there. A tap crosses it out, and then there are dots.
+const EYE = "M2.75 12C4.95 8.05 8.05 5.75 12 5.75s7.05 2.3 9.25 6.25c-2.2 3.95-5.3 6.25-9.25 6.25S4.95 15.95 2.75 12ZM12 9.1a2.9 2.9 0 1 0 0 5.8 2.9 2.9 0 0 0 0-5.8Z";
+const EYE_CROSSED_OUT = "M16.87 16.87c-1.44.9-3.07 1.38-4.87 1.38-3.95 0-7.05-2.3-9.25-6.25 1.2-2.15 2.66-3.81 4.38-4.87M9.48 6.09c.8-.23 1.64-.34 2.52-.34 3.95 0 7.05 2.3 9.25 6.25-.73 1.31-1.56 2.44-2.49 3.37M14.05 14.05a2.9 2.9 0 0 1-4.1-4.1M4 4l16 16";
+let hidden = false;
+function drawEye() {
+  // The dots are so close together that they don't need more lines than the words, and the field stays as high as it is: nothing moves.
+  Object.assign(recEl.style, hidden
+    ? { webkitTextSecurity: "disc", letterSpacing: "-.1em", minHeight: `${recEl.getBoundingClientRect().height}px` }
+    : { webkitTextSecurity: "", letterSpacing: "", minHeight: "" });
+  eyeEl.setAttribute("aria-label", hidden ? "Show the code" : "Hide the code");
+  eyeEl.innerHTML = `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${hidden ? EYE_CROSSED_OUT : EYE}"/></svg>`;
+}
+if ("webkitTextSecurity" in recEl.style) drawEye(); // Firefox has it too, since 2023
+else eyeEl.remove();
+eyeEl.addEventListener("click", () => { hidden = !hidden; drawEye(); });
+eyeEl.addEventListener("mousedown", (ev) => ev.preventDefault()); // whoever is typing can go on
+
 dropEl.addEventListener("click", () => pickerEl.click());
 pickerEl.addEventListener("change", () => { addFiles(pickerEl.files); pickerEl.value = ""; });
 // Files can be dropped anywhere: next to the box, the browser would open them, and what was typed here would be gone.
@@ -140,7 +161,10 @@ for (const e of ["dragenter", "dragover", "dragleave", "drop"]) document.addEven
 });
 goEl.addEventListener("click", () => void run());
 // Whoever goes back to this page later doesn't find the code there.
-addEventListener("pagehide", () => { recEl.value = ""; });
+addEventListener("pagehide", () => {
+  recEl.value = "";
+  setMsg(""); // it can have some of the words
+});
 
 // Canonicalize a pasted site to a bare lowercase host (handles https://host/path, ports, trailing dot).
 function canonSite(s: string): string {
@@ -223,16 +247,24 @@ async function run() {
     goEl.textContent = `Decrypting… ${fmtSize(done)} of ${fmtSize(total)}`;
   };
   for (const f of chosen) {
+    let copy: Uint8Array | undefined; // each identity has one of masterPrk
     try {
       // Streamed, so files bigger than memory open: read in slices, plaintext kept as Blob parts. Still
       // all-or-nothing: decryptBlob returns only after the whole file authenticated, and throws (offering
       // nothing) on a wrong key, tampering, or truncation.
-      const res = await decryptBlob(f, nsSet, (ns: Namespace) => deriveIdentity(masterPrk, ns), progress);
+      const res = await decryptBlob(f, nsSet, async (ns: Namespace) => {
+        const identity = await deriveIdentity(masterPrk, ns);
+        copy = identity.masterPrk;
+        return identity;
+      }, progress);
       addOk(f.name, res.metadata, res.blob);
     } catch (e) {
       addErr(f.name, e);
+    } finally {
+      copy?.fill(0);
     }
   }
+  masterPrk.fill(0);
   goEl.disabled = false;
   goEl.textContent = "Decrypt";
   outEl.scrollIntoView({ block: "nearest" });

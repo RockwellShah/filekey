@@ -19,7 +19,7 @@ export function problemWith(code: string): string {
   if (unknown.length) return `Check the spelling: ${unknown.slice(0, 3).map((word) => `“${word}”`).join(", ")} can't be in a recovery code.`;
   if (words.length !== 24) return `A recovery code has 24 words, and this has ${words.length}.`;
   try {
-    decodeRecoveryBip39(code);
+    decodeRecoveryBip39(code).fill(0); // the key isn't needed for this
     return "";
   } catch {
     return "One of the words is wrong, or they aren't in the right order.";
