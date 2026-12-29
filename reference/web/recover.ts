@@ -1,5 +1,5 @@
 // FileKey — Recovery Tool: the entry for the single self-contained recover.html, which people keep, and for the same
-// tool as a page of the site, /recovery/, which the app's "Use a Code" opens.
+// tool as a page of the site, /recovery/, which "Decrypt with Recovery Code…" in the app's menu opens.
 //
 // Break-glass utility: decrypt your .filekey files using your RECOVERY CODE alone —
 // no passkey, no account, no server — even if filekey.app no longer exists. It reuses

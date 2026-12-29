@@ -10,7 +10,8 @@ import { decodeShareKey, encodeShareKey, NamespaceSet, type DecodedShareKey } fr
 import { collectFromDrop, collectFromInput, type BundleItem } from "./bundle.js";
 import { decrypt, encrypt, kindOf } from "./crypt.js";
 import { Flow, type Action, type Outside, type Step } from "./flow.js";
-import { recoveryCode, unlock } from "./keys.js";
+import { codeOf, recoveryCode, unlock } from "./keys.js";
+import { keysIn, makeRecoveryFile } from "./recovery-file.js";
 import { canSend, onTouch, saveFile, sendFile, tidying, tooBigFor } from "./save.js";
 import versions from "./version.json";
 import { el, icon, View } from "./view.js";
@@ -50,6 +51,7 @@ const recallAll = <T extends number | string>(key: string, is: (one: unknown) =>
 };
 const created = () => recallAll("filekey.created", (at) => typeof at === "number");
 const names = () => recallAll("filekey.names", (name) => typeof name === "string");
+const backups = () => recallAll("filekey.backups", (id) => typeof id === "string");
 
 // ---- the link that opened this page, if it's one to send files with: /web/#to=<share key> ----
 
@@ -87,7 +89,7 @@ const outside: Outside = {
     return document.hasFocus();
   },
   createPasskey: enrollPasskey,
-  unlock, recoveryCode, kindOf, encrypt, decrypt, saveFile, canSend, sendFile, tooBigFor,
+  unlock, recoveryCode, codeOf, makeRecoveryFile, keysIn, kindOf, encrypt, decrypt, saveFile, canSend, sendFile, tooBigFor,
   linkOf: ({ staticPkRaw, namespace }) => `${location.origin}/web/#to=${encodeShareKey(staticPkRaw, namespace)}`,
   canSendLink: canShare,
   oldSite: RP_ID.includes(".") ? `v1.${RP_ID}` : "v1.filekey.app",
@@ -96,6 +98,8 @@ const outside: Outside = {
     addCreated: (at) => note("filekey.created", JSON.stringify([...created(), at])),
     names,
     addName: (name) => note("filekey.names", JSON.stringify([...names(), name])),
+    backups,
+    addBackup: (id) => note("filekey.backups", JSON.stringify([...backups(), id])),
     used: () => recall("filekey.used") === "1",
     setUsed: () => note("filekey.used", "1"),
   },
@@ -212,17 +216,31 @@ window.addEventListener("drop", (e) => {
 
 const menu = $("menu"), menuButton = $("menuBtn"), cover = $("cover");
 const menuOpen = () => !cover.hidden;
+/** The menu's own lines, or the ones that "Recovery" has. */
+function showLevel(id: string): void {
+  menu.querySelectorAll<HTMLElement>(".level").forEach((level) => (level.hidden = level.id !== id));
+}
 function openMenu(open: boolean): void {
   menuButton.setAttribute("aria-expanded", String(open));
   cover.hidden = !open;
+  menu.classList.remove("slides");
+  if (open) showLevel("mainMenu"); // and not when it closes: it's still there for a moment then
 }
 menuButton.addEventListener("click", () => openMenu(!menuOpen()));
 cover.addEventListener("click", () => openMenu(false));
 menu.addEventListener("click", (e) => {
   const item = (e.target as Element).closest<HTMLElement>("a, button");
   if (!item) return;
+  const { does, opens } = item.dataset;
+  if (opens) {
+    menu.classList.add("slides");
+    showLevel(opens);
+    // The keyboard comes along: to the line that leads back, or to the one that has just been left. With a click, that doesn't show.
+    menu.querySelector<HTMLElement>(".level:not([hidden]) [data-opens]")!.focus({ focusVisible: !e.detail } as FocusOptions);
+    return;
+  }
   openMenu(false);
-  if (item.dataset.does) press(item.dataset.does as Action);
+  if (does) press(does as Action);
 });
 for (const part of [menuButton, menu]) {
   part.addEventListener("focusout", ({ relatedTarget: next }) => {

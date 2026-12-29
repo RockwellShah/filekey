@@ -19,7 +19,10 @@ FileKey runs in your browser at **[filekey.app/web](https://filekey.app/web/)**.
    Your passkey opens it, and you save the file.
 
 5. **Save your recovery code**<br>
-   Choose **Recovery Code** in the menu. If you lose your passkey, it's the only way back into your files: choose **Recovery Code** again, and then **Use a Code**. Each passkey has a code of its own.
+   In the menu, choose **Recovery > Show Recovery Code**. If you lose your passkey, the code gets you back into your files: choose **Recovery > Decrypt with Recovery Code**. Each passkey has a code of its own.
+
+6. **Or set up a backup key**<br>
+   That's a second passkey, and a file that goes with it. Choose **Recovery > Set Up a Backup Key**. Save the backup key somewhere other than your main passkey, like another password manager or a security key, and keep a copy of the file somewhere you can always reach. To get back in, choose **Recovery > Decrypt with Backup Key**. It opens everything that was encrypted with the passkey you made it for.
 
 Everything happens on your device. Nothing is uploaded.
 

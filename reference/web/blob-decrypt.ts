@@ -30,7 +30,7 @@ export async function decryptBlob(
   namespaces: NamespaceSet,
   resolveIdentity: (namespace: Namespace) => Promise<Identity>,
   onProgress?: (done: number, total: number) => void,
-): Promise<{ blob: Blob; metadata: Metadata }> {
+): Promise<{ blob: Blob; metadata: Metadata; suiteId: number }> {
   const res = await decryptStream({ file: blobSource(file), namespaces, resolveIdentity });
   const total = res.metadata.originalSize;
   const parts: Blob[] = [];
@@ -42,7 +42,7 @@ export async function decryptBlob(
   }
   const blob = new Blob(parts, { type: res.metadata.mimeType || "application/octet-stream" });
   await ensureReadable(blob);
-  return { blob, metadata: res.metadata };
+  return { blob, metadata: res.metadata, suiteId: res.suiteId };
 }
 
 /**

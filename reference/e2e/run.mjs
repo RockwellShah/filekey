@@ -5,7 +5,7 @@
 // emits 0x01 reads as a rollback and fails loudly. For a future staged migration where
 // staging is deliberately ahead of prod, run with EXPECT_PROD_SUITE=0x01 to re-enable
 // the old-prod differential assertions (fail-closed reject of the newer suite).
-import { launch, newSession, gotoAndAuth, shareKey, boxLink, firstVisit, recover, dropAndSave, dropExpectFail, sendThroughLink, sha, suiteByte, isFKEY, STAGING, PROD } from "./lib.mjs";
+import { launch, newSession, gotoAndAuth, shareKey, boxLink, firstVisit, backupKey, recover, dropAndSave, dropExpectFail, sendThroughLink, sha, suiteByte, isFKEY, STAGING, PROD } from "./lib.mjs";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -292,6 +292,16 @@ async function zipRoundtrip(page, paths, expected, options) {
       record("a new visitor: file, passkey, the browser's save window, recovery code", true, false, "failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
+    console.log("== A backup key, once the passkey is lost (staging) ==");
+    try {
+      const { encrypted, recoveryFile, opened } = await backupKey(browser, small.p);
+      const same = opened.name === small.name && sha(opened.bytes) === small.hash;
+      const ok = same && recoveryFile.name === "FileKey recovery code.txt.filekey" && [encrypted, recoveryFile].every(({ bytes }) => suiteByte(bytes) === 0x02);
+      record("a backup key: set it up, lose the passkey, open a file with it", true, ok, `${recoveryFile.name} ${recoveryFile.bytes.length} bytes, match=${same}`);
+    } catch (e) {
+      record("a backup key: set it up, lose the passkey, open a file with it", true, false, "failed: " + String((e && e.message) || e).slice(0, 120));
+    }
+
     console.log("== STAGING self-encryption (suite 0x02), Alice ==");
     const A = await newSession(browser);
     A.page.on("worker", () => workers++);
@@ -397,6 +407,7 @@ async function zipRoundtrip(page, paths, expected, options) {
     "Homepage video: range requests, index up front, poster",
     "scripts revalidate on every load (Cache-Control: no-cache)",
     "a new visitor: file, passkey, the browser's save window, recovery code",
+    "a backup key: set it up, lose the passkey, open a file with it",
     "staging self round-trip: small",
     "staging self round-trip: empty file",
     "staging self round-trip: unicode/long filename",
