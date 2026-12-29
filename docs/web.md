@@ -19,7 +19,7 @@ FileKey runs in your browser at **[filekey.app/web](https://filekey.app/web/)**.
    Your passkey opens it, and you save the file.
 
 5. **Save your recovery code**<br>
-   FileKey offers it after a new passkey's first file, and it's always in the menu. If you lose your passkey, it's the only way back into your files: you use it in the [recovery tool](https://filekey.app/recover.html). Each passkey has a code of its own.
+   Choose **Recovery Code** in the menu. If you lose your passkey, it's the only way back into your files: you use it in the [recovery tool](https://filekey.app/recover.html). Each passkey has a code of its own.
 
 Everything happens on your device. Nothing is uploaded.
 

@@ -26,8 +26,7 @@ export type Trouble =
   | "noPasskeys" | "notSecure" | "badLink";
 
 export type Step =
-  /** `keepOpen`: the browser may still be busy with a big download from this page. */
-  | { at: "start"; keepOpen?: boolean }
+  | { at: "start" }
   /** With a new passkey, or with one that they have? `known`: one has been created or used here before. */
   | { at: "which"; why: Why; known: boolean; place?: Place }
   /**
@@ -39,32 +38,25 @@ export type Step =
   | { at: "work"; doing: "reading" | "encrypting" | "decrypting" | "saving"; name: string; done: number; total: number; place?: Place }
   /**
    * It stays there once it has been saved or shared. `send`: it can also be shared, with another app or a device nearby. `failed`:
-   * what has just been tried, and didn't work. `emptied`: it isn't in the place that was chosen for it, and whatever was there
-   * before is gone.
+   * that has just been tried, and didn't work.
    */
-  | { at: "ready"; made: Made; name: string; place?: Place; send: boolean; failed?: "save" | "send"; emptied?: boolean; keepOpen?: boolean }
+  | { at: "ready"; made: Made; name: string; place?: Place; send: boolean; failed?: boolean }
   /** They want to start over, and what's ready hasn't been saved. */
-  | { at: "sure"; made: Made; name: string; place?: Place; emptied?: boolean }
-  /** Somebody's link opened this page, and what was encrypted for them has been saved. */
-  | { at: "saved"; how: How; keepOpen: boolean }
-  /**
-   * What the recovery code is for. `after`: it comes up by itself, once a new passkey's first file has been saved or shared like
-   * this. `more`: there are more files in line.
-   */
-  | { at: "offer"; after?: { how: How | "sent"; keepOpen: boolean; more: boolean } }
-  /** `several`: there may be more than one passkey, and each has its own code. */
+  | { at: "sure"; made: Made; name: string; place?: Place }
+  /** What the recovery code is for, with a button that shows it. */
+  | { at: "offer" }
+  /** `several`: there's more than one passkey, and each has its own code. */
   | { at: "code"; code: string; several: boolean }
   | { at: "link"; link: string; send: boolean }
   /** How it works, and the list of what it works on. */
   | { at: "how" } | { at: "works" }
   /** `over`: closing it brings back what's under it. `file`: which one it is, where it isn't the one in line. */
-  | { at: "trouble"; what: Trouble; why: Why; over?: boolean; place?: Place; keepOpen?: boolean; file?: string; site?: string };
-type How = Exclude<Saved["how"], "cancelled" | "failed">;
+  | { at: "trouble"; what: Trouble; why: Why; over?: boolean; place?: Place; file?: string; site?: string };
 
 /** What a button does. The page takes care of the first ones itself. */
 export type Action =
   | "files" | "folder" | "copy" | "sendLink" | "leave"
-  | "use" | "other" | "create" | "save" | "download" | "send" | "retry" | "skip" | "code" | "link" | "how" | "works" | "close" | "restart";
+  | "use" | "other" | "create" | "save" | "send" | "retry" | "skip" | "code" | "link" | "how" | "works" | "close" | "restart";
 
 /** Everything outside this file. */
 export interface Outside {
@@ -80,14 +72,13 @@ export interface Outside {
   createPasskey(name: string, signal: AbortSignal): Promise<NewPasskey>;
   /** `only`: no other passkey than this one will do. */
   unlock(signal: AbortSignal, only?: NewPasskey): Promise<Keys>;
-  /** `of`: which passkey it belongs to. null: it's another one than `mine`. */
-  recoveryCode(signal: AbortSignal, mine: PublicSide | null): Promise<{ code: string; of: PublicSide } | null>;
+  /** null: it's another passkey than `mine`. */
+  recoveryCode(signal: AbortSignal, mine: PublicSide | null): Promise<string | null>;
   linkOf(passkey: PublicSide): string;
   kindOf(file: Blob): Promise<"ours" | "unknown" | "other">;
   encrypt(parcel: Parcel, to: { self: Identity } | { link: DecodedShareKey }, onProgress: Progress): Going<Blob>;
   decrypt(file: Blob, identity: Identity, onProgress: Progress): Going<Decrypted>;
-  /** `toDownloads`: it doesn't ask where to. */
-  saveFile(blob: Blob, name: string, onProgress: Progress, signal: AbortSignal, toDownloads: boolean): Promise<Saved>;
+  saveFile(blob: Blob, name: string, onProgress: Progress, signal: AbortSignal): Promise<Saved>;
   canSend(blob: Blob, name: string): boolean;
   sendFile(blob: Blob, name: string): Promise<"sent" | "cancelled" | "failed">;
   canSendLink(): boolean;
@@ -106,12 +97,9 @@ export interface Notes {
   /** What they're called, also the ones that turned out not to encrypt. */
   names(): string[];
   addName(name: string): void;
-  /** The new ones whose recovery code hasn't been offered yet. Before 1.14, only "recovery_acked" said that there's one. */
-  owed(): string[];
-  setOwed(ids: string[]): void;
-  /** "used": a passkey has worked here before. "recovery_acked": there's no recovery code left to offer. */
-  has(note: "used" | "recovery_acked"): boolean;
-  set(note: "used" | "recovery_acked", to: boolean): void;
+  /** A passkey has worked here before. */
+  used(): boolean;
+  setUsed(): void;
 }
 
 /** `pick`: files that were dropped or chosen together have the same number. The passkey is asked for once for all of them. */
@@ -183,7 +171,7 @@ export class Flow {
   private jobs: Job[] = [];
   private n = 0;
   private result: Result | null = null;
-  /** Until when the browser may be busy with a big download. */
+  /** Until when the browser may be busy with a big download. It doesn't say when it's done, so this is a guess. */
   private downloads = 0;
   /** What the passkey is wanted for: the files, or something from the menu. */
   private goal: "files" | "code" | "link" = "files";
@@ -230,14 +218,9 @@ export class Flow {
     return this.saving === this.run || this.step.at === "work" || (!!this.result && !this.result.out);
   }
 
-  /** The browser may still need this page for a big download. It doesn't say when it's done, so this is a guess. */
-  private get downloading(): boolean {
-    return this.o.now() < this.downloads;
-  }
-
   /** The page could be loaded again now, and nothing would be gone. */
   get idle(): boolean {
-    return ["start", "ready", "saved"].includes(this.step.at) && !this.busy && !this.unsaved && !this.downloading;
+    return ["start", "ready"].includes(this.step.at) && !this.busy && !this.unsaved && this.o.now() >= this.downloads;
   }
 
   // ---- what the person does ----
@@ -274,7 +257,7 @@ export class Flow {
     this.goal = "files";
     if (!jobs) {
       this.before.push(own);
-      return this.show({ at: "trouble", what: "unreadable", why: { to: "encrypt", name: "" }, over: true, keepOpen: this.downloading });
+      return this.show({ at: "trouble", what: "unreadable", why: { to: "encrypt", name: "" }, over: true });
     }
     if ((own.at === "ready" && !this.result!.out) || waiting(own) || this.more) {
       this.jobs.push(...jobs);
@@ -296,9 +279,9 @@ export class Flow {
         // A new one may do as well, but it's no help with what an old one encrypted.
         return ["encrypt", "link"].includes(this.why.to) ? this.askWhich() : void this.usePasskey(true);
       case "create": return void this.createPasskey();
-      case "save": case "download":
+      case "save":
         if (step.at === "sure") this.resume(this.before.pop()!); // whatever comes of it, that question is done with
-        return void this.save(action === "download");
+        return void this.save();
       case "send": return void this.send();
       case "retry": return this.go();
       case "skip":
@@ -315,7 +298,7 @@ export class Flow {
   /** The X, Done, Not Now, and Escape. */
   close(): void {
     const { step } = this;
-    if (this.isHome(step)) return;
+    if (step === this.home) return;
     if (step.at === "ready") {
       const result = this.result!;
       if (this.saving === this.run) { // by now, a place may have been chosen, on a disk that doesn't answer
@@ -326,18 +309,13 @@ export class Flow {
       if (result.out) return this.restart();
       this.before.push(step);
       const { made, name, place } = step;
-      return this.show({ at: "sure", made, name, place, emptied: result.emptied });
+      return this.show({ at: "sure", made, name, place });
     }
-    if (this.saving === this.run) {
-      if (step.at === "work") this.stop?.(); // and then save() shows the result again
-      // Otherwise the browser is asking where to save it once more. It empties a file as soon as that's chosen to be replaced,
-      // before the page gets to know, so giving up now could take away what was saved before.
-      return;
-    }
+    if (this.saving === this.run) return this.stop?.(); // and then save() shows the result again
     this.begin();
     if (step.at === "work" && step.doing === "reading") return; // what was there before is back
     const under = this.before.pop();
-    if (!under || this.isHome(under)) return this.restart();
+    if (!under || under === this.home) return this.restart();
     if (step.at !== "works") this.goal = "files"; // something from the menu is done with
     if (this.goal === "files") this.resume(under);
     else this.show(under);
@@ -347,7 +325,7 @@ export class Flow {
   restart(): void {
     this.begin();
     this.startOver();
-    this.show(this.home.at === "start" && this.downloading ? { at: "start", keepOpen: true } : this.home);
+    this.show(this.home);
   }
 
   /** The page calls this now and then, for what doesn't stay for long. A recovery code goes back to the button that shows it. */
@@ -377,10 +355,6 @@ export class Flow {
   reset(): void {
     this.mine = {};
     this.restart();
-  }
-
-  private isHome(step: Step): boolean {
-    return step === this.home || step.at === "start";
   }
 
   // ---- files ----
@@ -504,11 +478,10 @@ export class Flow {
     this.show(this.ready());
   }
 
-  /** It's ready to be saved or shared, also once more. */
-  private ready(failed?: "save" | "send"): Step {
-    const { made, name, blob, emptied } = this.result!;
-    const send = failed !== "send" && this.o.canSend(blob, name);
-    return { at: "ready", made, name, place: this.place, send, failed, emptied, keepOpen: this.downloading };
+  /** It's ready to be saved or shared, also once more. `failed`: sharing it didn't work. */
+  private ready(failed = false): Step {
+    const { made, name, blob } = this.result!;
+    return { at: "ready", made, name, place: this.place, send: !failed && this.o.canSend(blob, name), failed };
   }
 
   private async reason(e: Error, job: Job, size: number): Promise<Trouble> {
@@ -519,28 +492,25 @@ export class Flow {
     return (await this.o.tooBigFor(size * 2)) ? "noSpace" : "failed";
   }
 
-  private async save(toDownloads: boolean): Promise<void> {
+  private async save(): Promise<void> {
     const { result, step } = this;
     if (!result || this.o.now() - (result.handed ?? -Infinity) < TWICE) return;
     const quit = new AbortController();
     const run = this.saving = this.begin(() => quit.abort());
     const { how, emptied } = await this.o.saveFile(result.blob, result.name, (done, total) => {
       if (run === this.run) this.show({ at: "work", doing: "saving", name: result.name, done, total });
-    }, quit.signal, toDownloads).catch((e): Saved => {
+    }, quit.signal).catch((e): Saved => {
       console.error("FileKey: saving didn't work.", e);
-      return { how: "failed" };
+      return { how: "cancelled", emptied: true };
     });
-    if (run !== this.run) return; // close() has said what there is to say
+    if (run !== this.run) return; // close() has seen to it
     this.saving = -1;
     this.stop = null;
-    // It couldn't be written there, or it was given up halfway. (Closing the browser's window before that is neither.) It isn't
-    // downloaded without being asked: that leaves a copy where they didn't want one. And if it was saved before, that may have
-    // been in the same place.
-    if (how === "failed" || emptied) {
-      result.emptied ||= emptied;
-      result.out = false;
+    // It couldn't be written there, or it was given up halfway. (Closing the browser's window before that is neither.) If it was
+    // saved before, that may have been in the same place.
+    if (emptied) {
+      [result.emptied, result.out] = [true, false];
       this.forget();
-      return this.show(this.ready(how === "failed" ? "save" : undefined));
     }
     if (how === "cancelled") return this.show(step);
     if (how === "saved") result.emptied = false;
@@ -549,7 +519,7 @@ export class Flow {
       result.handed = this.o.now();
       if (size >= BIG) this.downloads = Math.max(this.downloads, result.handed + downloadTime(size));
     }
-    this.done(result, how);
+    this.done(result);
   }
 
   private async send(): Promise<void> {
@@ -560,25 +530,15 @@ export class Flow {
     const how = await this.o.sendFile(result.blob, result.name);
     if (run !== this.run) return;
     this.sharing.run = -1;
-    if (how === "failed") return this.show(this.ready("send"));
-    if (how === "sent") this.done(result, how);
+    if (how === "failed") return this.show(this.ready(true));
+    if (how === "sent") this.done(result);
   }
 
-  /**
-   * It's out, as far as the browser says. If there's another file in line, that's next. Otherwise it stays, and can be saved or
-   * shared again. If a new passkey has made it, its recovery code is offered now, before anything else: once for each of them, and
-   * not as long as the keys are still needed.
-   */
-  private done(result: Result, how: How | "sent"): void {
+  /** It's out, as far as the browser says. If there's another file in line, that's next. Otherwise it stays, and can go out again. */
+  private done(result: Result): void {
     if (result.bundle) this.bundles.add(result.bundle);
     result.out = !result.emptied;
-    if (result.made === "forThem" && how !== "sent" && result.out && !this.more) return this.show({ at: "saved", how, keepOpen: this.downloading });
-    const ready = this.ready(), { file } = this.mine;
-    if (!result.out || !file || this.keysNeeded || !this.owes(file)) return this.resume(ready);
-    this.settle(file);
-    this.before.push(ready);
-    this.goal = "code";
-    this.show({ at: "offer", after: { how, keepOpen: this.downloading, more: this.more } });
+    this.resume(this.ready());
   }
 
   /** There's another file in line behind this one. */
@@ -590,7 +550,7 @@ export class Flow {
 
   /** There's a passkey, as far as this browser remembers. */
   private get known(): boolean {
-    return this.o.notes.has("used") || this.o.notes.created().length > 0;
+    return this.o.notes.used() || this.o.notes.created().length > 0;
   }
 
   /** These are the keys for this file, and for the ones that were dropped or chosen with it. */
@@ -643,8 +603,6 @@ export class Flow {
       made = await this.o.createPasskey(name, quit.signal);
       notes.addName(name);
       notes.addCreated(this.o.now());
-      notes.setOwed([...notes.owed(), made.id]); // each one has a code of its own
-      notes.set("recovery_acked", false);
       quit.signal.throwIfAborted(); // it's there, but nobody waits for it any more
     } catch (e) {
       if (e instanceof PasskeyWithoutPrf) notes.addName(name); // it's there all the same
@@ -701,13 +659,9 @@ export class Flow {
       if (run !== this.run) return;
       asked = this.o.now();
       if (goal === "code") {
-        const got = await this.o.recoveryCode(quit.signal, this.mine.file ?? this.mine.link ?? null);
+        code = (await this.o.recoveryCode(quit.signal, this.mine.file ?? this.mine.link ?? null)) ?? "";
         quit.signal.throwIfAborted(); // nobody waits for the answer any more
-        if (got) {
-          code = got.code;
-          this.settle(got.of);
-          this.codeSince = this.o.now();
-        }
+        this.codeSince = this.o.now();
       } else {
         const keys = await this.o.unlock(quit.signal, only);
         if (quit.signal.aborted) wipe(keys);
@@ -719,7 +673,7 @@ export class Flow {
           link = this.o.linkOf(this.mine.link);
         }
       }
-      this.o.notes.set("used", true);
+      this.o.notes.setUsed();
     } catch (e) {
       if (run !== this.run) return;
       this.stop = null;
@@ -735,7 +689,7 @@ export class Flow {
     this.stop = null;
     if (goal === "files") this.go();
     else if (goal === "link") this.show({ at: "link", link, send: this.o.canSendLink() });
-    else if (code) this.show({ at: "code", code, several: this.o.notes.created().length > 1 || this.owing });
+    else if (code) this.show({ at: "code", code, several: this.o.notes.created().length > 1 });
     else this.trouble("otherPasskey");
   }
 
@@ -751,25 +705,6 @@ export class Flow {
     else this.askWhich();
   }
 
-  /** A passkey was created in this browser, and its recovery code hasn't been offered yet. */
-  private get owing(): boolean {
-    const { notes } = this.o;
-    return notes.created().length > 0 && !notes.has("recovery_acked");
-  }
-
-  /** It's this one. If it isn't known which one is new, it may be any. */
-  private owes({ id }: PublicSide): boolean {
-    const owed = this.o.notes.owed();
-    return this.owing && (!owed.length || owed.includes(id));
-  }
-
-  /** Its recovery code is offered or shown now. */
-  private settle({ id }: PublicSide): void {
-    const { notes } = this.o, owed = notes.owed().filter((other) => other !== id);
-    notes.setOwed(owed);
-    if (!owed.length) notes.set("recovery_acked", true);
-  }
-
   // ---- the rest ----
 
   private show(step: Step): void {
@@ -782,7 +717,7 @@ export class Flow {
   private trouble(what: Trouble, more: { file?: string } = {}): void {
     this.show({
       at: "trouble", what, why: this.why, over: this.before.length > 0,
-      place: this.placeOfFile, keepOpen: this.downloading,
+      place: this.placeOfFile,
       site: what === "oldFile" ? this.o.oldSite : undefined, ...more,
     });
   }

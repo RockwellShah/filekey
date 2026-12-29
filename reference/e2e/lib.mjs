@@ -146,9 +146,9 @@ export async function dropAndSave(page, filePaths, { timeout = 120000, folder = 
 }
 
 /** A new visitor's first file, in the order that people do it: the file comes first, then the passkey, then the browser's window
- *  for saving, and the recovery code at the end. No other test here opens that window. It can't be operated from here, so a
- *  stand-in takes its place, which saves in the page's own private folder. Returns what was saved, encrypted and decrypted again,
- *  the recovery code's words, and the recovery tool, from the link next to them. */
+ *  for saving. No other test here opens that window. It can't be operated from here, so a stand-in takes its place, which saves in
+ *  the page's own private folder. After that, they get their recovery code from the menu. Returns what was saved, encrypted and
+ *  decrypted again, the code's words, and the recovery tool, from the link next to them. */
 export async function firstVisit(browser, filePath) {
   const { context, page } = await newSession(browser);
   try {
@@ -173,6 +173,8 @@ export async function firstVisit(browser, filePath) {
     await page.click('#box [data-does="create"]');
     await boxAt(page, ["ready"]);
     const encrypted = await save();
+    await page.click("#menuBtn");
+    await page.click('#menu [data-does="code"]');
     await boxAt(page, ["offer"]);
     await page.click('#box [data-does="use"]');
     await boxAt(page, ["code"]);

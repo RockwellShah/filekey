@@ -88,20 +88,16 @@ describe("sharing", () => {
 describe("saveFile", () => {
   const page = globalThis as unknown as Record<string, unknown>;
   const before = { window: page.window, document: page.document };
-  let clicked: { download: string }[] = [], left: string[] = [];
+  let clicked: { download: string }[] = [];
   page.document = { createElement: () => ({ href: "", download: "", click() { clicked.push(this as never); } }) };
-  afterEach(() => { [clicked, left] = [[], []]; });
+  afterEach(() => { clicked = []; });
   afterAll(() => void Object.assign(page, before));
 
   const MB = 1024 * 1024;
   const blob = new Blob([new Uint8Array(70 * MB)]);
   const on = new AbortController().signal;
-  const save = (what: Blob | string, onProgress: (done: number) => void = () => {}, signal = on, toDownloads = false) =>
-    saveFile(typeof what === "string" ? new Blob([what]) : what, "a.bin", onProgress, signal, toDownloads, says(left));
-  const says = (list: string[]) => (name: string) => {
-    list.push(name);
-    return () => void list.splice(list.indexOf(name), 1);
-  };
+  const save = (what: Blob | string, onProgress: (done: number) => void = () => {}, signal = on) =>
+    saveFile(typeof what === "string" ? new Blob([what]) : what, "a.bin", onProgress, signal);
   const moment = (ms = 10) => new Promise((done) => setTimeout(done, ms));
   const error = (name: string) => Object.assign(new Error(name), { name });
 
@@ -122,7 +118,6 @@ describe("saveFile", () => {
         await fail(fails.pick);
         disk.there = true;
         return {
-          name: "chosen.bin",
           isSameEntry: async () => false,
           getFile: async () => ({ size: size() }),
           remove: fails.remove === "missing" ? undefined : async () => { await fail(fails.remove); disk.there = false; },
@@ -141,7 +136,7 @@ describe("saveFile", () => {
     return disk;
   }
 
-  test("writes it where the person said, piece by piece, and knows what they've called it", async () => {
+  test("writes it where the person said, piece by piece", async () => {
     const disk = place();
     const seen: number[] = [];
     expect(await save(blob, (done) => seen.push(done / MB))).toEqual({ how: "saved" });
@@ -174,34 +169,44 @@ describe("saveFile", () => {
       expect(disk).toEqual({ pieces: [what === blob ? 32 * MB : 3], closed: false, aborted: true, there: false });
       expect(tidying()).toBe(false);
     }
-    expect([clicked, left]).toEqual([[], []]);
+    expect(clicked).toHaveLength(0);
   });
 
-  test("without a window for it, or if they want that, the browser downloads it", async () => {
-    for (const pick of ["SecurityError", "NotAllowedError", "TypeError"]) {
+  test("without a window for it, the browser downloads it", async () => {
+    // With the last one, a place was chosen, but nothing can be written there. Chrome finds out before it says which one it was,
+    // so whatever is there stays.
+    for (const pick of ["SecurityError", "NotAllowedError", "TypeError", "NoModificationAllowedError"]) {
       place({ pick });
       expect(await save(blob)).toEqual({ how: "handed" });
     }
-    const disk = place();
-    expect(await save(blob, undefined, on, true)).toEqual({ how: "handed" });
-    expect(disk.there).toBe(false); // it didn't ask
     page.window = {};
     expect(await save(blob)).toEqual({ how: "handed" });
-    expect(clicked.map((a) => a.download)).toEqual(["a.bin", "a.bin", "a.bin", "a.bin", "a.bin"]);
+    expect(clicked.map((a) => a.download)).toEqual(Array(5).fill("a.bin"));
   });
 
-  test("if it can't be written there, it doesn't go anywhere else, and no empty file stays behind", async () => {
+  test("so it does if it can't be written where they wanted it, and no empty file stays there", async () => {
     // A failure with the same name as a change of mind is still a failure: Chrome's check for harmful files ends like that.
-    for (const fails of [{ open: "NoModificationAllowedError" }, { write: "NoModificationAllowedError" }, { write: "AbortError" }, { close: "AbortError" }]) {
+    for (const fails of [{ open: "NoModificationAllowedError" }, { write: "NoModificationAllowedError" }, { write: "AbortError", abort: "soon" }, { close: "AbortError" }]) {
       const disk = place(fails);
-      expect(await save(blob)).toEqual({ how: "failed", emptied: true });
-      await moment();
-      expect(disk).toMatchObject({ closed: false, there: false });
+      expect(await save(blob)).toEqual({ how: "handed", emptied: true });
+      expect(disk).toMatchObject({ closed: false, there: false }); // by now, already: the download may go to the same folder
     }
-    // Chrome makes the file before it says what was chosen. Where that isn't allowed, it's the window that fails, and what's there stays.
-    place({ pick: "NoModificationAllowedError" });
-    expect(await save(blob)).toEqual({ how: "failed" });
-    expect([clicked, left]).toEqual([[], []]);
+    expect(clicked.map((a) => a.download)).toEqual(Array(4).fill("a.bin"));
+  });
+
+  test("tidying up first doesn't hold that up for long, and Cancel works meanwhile", async () => {
+    const quit = new AbortController(), begun = performance.now();
+    const [given, up] = [on, quit.signal].map((signal) => {
+      place({ write: "NotFoundError", abort: "never" });
+      return save("abc", undefined, signal);
+    });
+    await moment();
+    quit.abort();
+    expect(await Promise.race([up, moment(500)])).toEqual({ how: "cancelled", emptied: true });
+    expect(clicked).toHaveLength(0);
+    expect(await given).toEqual({ how: "handed", emptied: true });
+    expect(performance.now() - begun).toBeWithin(1500, 4000);
+    expect(clicked).toHaveLength(1);
   });
 
   test("Cancel works while the disk doesn't answer", async () => {
@@ -294,7 +299,7 @@ describe("saveFile", () => {
     return save(text, onProgress, quit.signal);
   };
 
-  test("cancelled while the browser is finishing it, it stays, the page says so, and what's saved there next comes after that", async () => {
+  test("cancelled while the browser is finishing it, it stays, and what's saved there next comes after that", async () => {
     // Finishing a big file takes Chrome seconds, and can't be stopped.
     const disk = lockedPlace("close"), elsewhere = lockedPlace("close");
     const quit = new AbortController();
@@ -302,7 +307,6 @@ describe("saveFile", () => {
     await moment();
     quit.abort();
     expect(await Promise.race([first, moment(500)])).toEqual({ how: "cancelled", emptied: true }); // without waiting for it
-    expect(left).toEqual(["a.bin"]);
     // Anywhere else, the next one doesn't have to wait.
     const other = saveIn(elsewhere, "other"), second = saveIn(disk, "two");
     await moment();
@@ -314,7 +318,7 @@ describe("saveFile", () => {
     await disk.go();
     expect([(await other).how, (await second).how]).toEqual(["saved", "saved"]);
     expect([disk.file, elsewhere.file]).toEqual(["two", "other"]);
-    expect([clicked, left]).toEqual([[], ["a.bin"]]);
+    expect(clicked).toHaveLength(0);
   });
 
   test("so does that when it was cancelled earlier, and deleting the empty file takes long", async () => {
@@ -332,8 +336,7 @@ describe("saveFile", () => {
   test("a place that another tab is saving in is left to it", async () => {
     const disk = lockedPlace("close");
     disk.locked = true;
-    expect(await saveIn(disk, "mine")).toMatchObject({ how: "failed" });
-    await moment();
+    expect(await saveIn(disk, "mine")).toMatchObject({ how: "handed" });
     expect(disk.happened).toEqual([]);
   });
 
@@ -351,40 +354,34 @@ describe("saveFile", () => {
     }
   });
 
-  test("cancelled so late that it may be there, the page gets to know what it's called, until it turns out that it isn't", async () => {
+  test("cancelled, it's only deleted if it's empty, however long that takes", async () => {
+    // What the disk does then, and whether anything is there in the end: all of it, or just the empty one.
     const cases = ([
-      // When it was cancelled, what's wrong with the disk, whether that's said at once and in the end, and whether it's there then.
-      ["finishing", { close: "soon" }, true, true, true],
-      ["finishing", { close: "never" }, true, true, true],
-      ["finishing", { close: "soon, and fails" }, true, false, false],
-      ["finishing", { close: "soon, and fails", remove: "NotFoundError" }, true, false, true],
-      ["finishing", { close: "soon, and fails", remove: "NoModificationAllowedError" }, true, true, true],
-      ["writing", { write: "soon" }, false, false, false],
-      ["writing", { write: "soon", remove: "NoModificationAllowedError" }, false, false, true], // that's just an empty one
-      ["writing", { write: "soon", remove: "missing" }, false, false, true],
-    ] as const).map(([when, fails, now, end, there]) => {
-      const disk = place(fails), said: string[] = [], quit = new AbortController();
-      const saved = saveFile(new Blob(["abc"]), "a.bin", () => {}, quit.signal, false, says(said));
+      [{ close: "soon" }, "all"],
+      [{ close: "soon, and fails" }, null],
+      [{ write: "soon" }, null],
+      [{ write: "soon", abort: "soon" }, null],
+      [{ write: "soon", remove: "NoModificationAllowedError" }, "empty"],
+      [{ write: "soon", remove: "missing" }, "empty"],
+    ] as const).map(([fails, left]) => {
+      const disk = place(fails), quit = new AbortController();
       setTimeout(() => quit.abort(), 15);
-      return { fails, disk, saved, said, when, now, end, there };
+      return { fails, left, disk, saved: save("abc", undefined, quit.signal) };
     });
-    for (const { saved, said, fails, now } of cases) {
-      expect((await saved).how).toBe("cancelled");
-      expect([fails, said]).toEqual([fails, now ? ["chosen.bin"] : []]);
-    }
-    await moment(100);
-    for (const { said, fails, end, disk, there } of cases) expect([fails, said, disk.there]).toEqual([fails, end ? ["chosen.bin"] : [], there]);
-    for (const { disk, when, fails } of cases) expect(disk.closed).toBe(when === "finishing" && "close" in fails && fails.close === "soon");
+    for (const { saved } of cases) expect(await saved).toEqual({ how: "cancelled", emptied: true });
+    await moment(150);
+    for (const { fails, left, disk } of cases) expect([fails, disk.there && (disk.closed ? "all" : "empty")]).toEqual([fails, left ?? false]);
   });
 
-  test("a slow disk doesn't hold anything up, and if something else is in that place by then, it stays", async () => {
+  test("if something else is in that place by then, it stays", async () => {
     const [alone, taken] = [0, 1].map(() => {
-      const disk = place({ write: "NotFoundError", abort: "soon" });
-      return { disk, saved: save("abc") };
+      const quit = new AbortController(), disk = place({ write: "soon", abort: "soon" });
+      setTimeout(() => quit.abort(), 15);
+      return { disk, saved: save("abc", undefined, quit.signal) };
     });
-    for (const { saved, disk } of [alone!, taken!]) expect([(await saved).how, disk.aborted]).toEqual(["failed", false]);
+    for (const { saved } of [alone!, taken!]) expect((await saved).how).toBe("cancelled");
     Object.assign(taken!.disk, { pieces: [3], closed: true });
-    await moment(100);
+    await moment(150);
     expect([alone!.disk.there, taken!.disk.there]).toEqual([false, true]);
   });
 
