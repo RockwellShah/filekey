@@ -10,6 +10,8 @@ export interface BundleItem {
   file: File;
   /** True if this came from inside a dropped/picked folder (vs a loose top-level file). */
   fromFolder: boolean;
+  /** Set if it can't be read, or not all of it, for a folder. `file` then only has its name. */
+  unreadable?: boolean;
 }
 
 /** Collect items from a file <input> (honors webkitdirectory's relative paths). */
@@ -22,33 +24,43 @@ export function collectFromInput(files: FileList): BundleItem[] {
 
 /** Collect items from a drop, recursing into folders via the (desktop) entry API. */
 export async function collectFromDrop(dt: DataTransfer): Promise<BundleItem[]> {
-  const roots: FileSystemEntry[] = [];
-  for (const item of Array.from(dt.items)) {
-    if (item.kind !== "file") continue;
-    const entry = item.webkitGetAsEntry?.();
-    if (entry) roots.push(entry);
+  // The browser empties the list as soon as this waits for anything, so everything is taken out of it first. What has no
+  // entry (something dragged out of another app, say, or a browser without that API) is a loose file.
+  const dropped = Array.from(dt.items).filter((item) => item.kind === "file").map((item) => item.webkitGetAsEntry?.() ?? item.getAsFile());
+  const out: BundleItem[] = [], names = new Set<string>();
+  for (const one of dropped) {
+    if (!one) continue;
+    // Two of the same name can come from different places, and mustn't be mixed up in the archive.
+    const folder = !(one instanceof File) && one.isDirectory;
+    const name = dedupePath(folder ? `${one.name}/` : one.name, names);
+    names.add(bare(name));
+    if (one instanceof File) {
+      out.push({ path: name, file: one, fromFolder: false });
+      continue;
+    }
+    const found: BundleItem[] = [];
+    try {
+      await walk(one, name, found, false);
+      for (const item of found) out.push(item);
+    } catch (e) {
+      // A folder goes in as a whole or not at all, or nobody would notice what's missing. The others still can.
+      console.error("FileKey: this couldn't be read.", e);
+      out.push({ path: one.name, file: new File([], one.name), fromFolder: false, unreadable: true });
+    }
   }
-  if (!roots.length) {
-    // No entry API available — fall back to the flat file list (loose files only).
-    return Array.from(dt.files).map((file) => ({ path: file.name, file, fromFolder: false }));
-  }
-  const out: BundleItem[] = [];
-  for (const e of roots) await walk(e, "", out);
   return out;
 }
 
-async function walk(entry: FileSystemEntry, prefix: string, out: BundleItem[]): Promise<void> {
+/** `path`: what the entry is called in the archive, with a "/" at the end if it's a folder. */
+async function walk(entry: FileSystemEntry, path: string, out: BundleItem[], fromFolder: boolean): Promise<void> {
   if (entry.isFile) {
     const file = await new Promise<File>((res, rej) => (entry as FileSystemFileEntry).file(res, rej));
-    out.push({ path: prefix + entry.name, file, fromFolder: prefix !== "" });
+    out.push({ path, file, fromFolder });
   } else if (entry.isDirectory) {
     const children = await readAll((entry as FileSystemDirectoryEntry).createReader());
-    if (children.length === 0) {
-      // Preserve an empty directory: a zero-byte entry whose path ends in "/" becomes a real dir in the zip.
-      out.push({ path: prefix + entry.name + "/", file: new File([], entry.name), fromFolder: true });
-    } else {
-      for (const c of children) await walk(c, prefix + entry.name + "/", out);
-    }
+    // Preserve an empty directory: a zero-byte entry whose path ends in "/" becomes a real dir in the zip.
+    if (!children.length) out.push({ path, file: new File([], entry.name), fromFolder: true });
+    for (const child of children) await walk(child, path + child.name + (child.isDirectory ? "/" : ""), out, true);
   }
 }
 
@@ -74,14 +86,23 @@ export function bundleName(items: BundleItem[]): string {
   return "filekey-bundle";
 }
 
-// Dedupe a path against already-used names: "a.txt" -> "a (2).txt".
+/**
+ * A name as it counts here, without the "/" at the end of a folder, because a file and a folder can't have the same one either.
+ * At the top, where things from different places come together, "Photos" and "photos" are the same: on a Mac and on Windows,
+ * unpacking them would lose one. So are "Straße" and "STRASSE" on a Mac, which is why it goes to small letters and then to
+ * capitals, with the accents apart. What's inside a folder was on one disk, and keeps its names.
+ */
+function bare(p: string): string {
+  const name = p.replace(/\/$/, "");
+  return name.includes("/") ? name : name.normalize("NFD").toLowerCase().toUpperCase();
+}
+
+// Dedupe a path against already-used names (without the "/"): "a.txt" -> "a (2).txt", and a folder "a/" -> "a (2)/".
 function dedupePath(p: string, seen: Set<string>): string {
-  if (!seen.has(p)) return p;
-  const dot = p.lastIndexOf(".");
-  const stem = dot > 0 ? p.slice(0, dot) : p;
-  const ext = dot > 0 ? p.slice(dot) : "";
+  if (!seen.has(bare(p))) return p;
+  const [, stem = p, ext = ""] = /^(.*[^/])(\.[^./]*|\/)$/s.exec(p) ?? [];
   let n = 2;
-  while (seen.has(`${stem} (${n})${ext}`)) n++;
+  while (seen.has(bare(`${stem} (${n})${ext}`))) n++;
   return `${stem} (${n})${ext}`;
 }
 
@@ -90,7 +111,7 @@ function archivePaths(items: BundleItem[]): string[] {
   const seen = new Set<string>();
   return items.map((it) => {
     const p = dedupePath(it.path, seen);
-    seen.add(p);
+    seen.add(bare(p));
     return p;
   });
 }
@@ -324,7 +345,10 @@ export async function zipBundleToBlob(
     const total = it.file.size; // 0 for an empty file or a preserved empty directory
     for (let off = 0; off < total; off += ZIP_READ_CHUNK) {
       if (isCancelled?.()) return new Blob([]);
-      const chunk = new Uint8Array(await it.file.slice(off, Math.min(off + ZIP_READ_CHUNK, total)).arrayBuffer());
+      const chunk = new Uint8Array(await it.file.slice(off, Math.min(off + ZIP_READ_CHUNK, total)).arrayBuffer().catch((e) => {
+        // It says which one, since a folder may have hundreds.
+        throw Object.assign(new Error((e as Error).message), { name: (e as Error).name, file: it.path });
+      }));
       crc = crc32(chunk, crc);
       size += chunk.length;
       parts.push(new Blob([chunk as unknown as BlobPart]));

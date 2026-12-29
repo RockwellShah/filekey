@@ -1,7 +1,7 @@
 {
   "name": "FileKey",
   "short_name": "FileKey",
-  "description": "Encrypt and share files using passkeys. No accounts, no tracking, and nothing leaves your device. Free and open source.",
+  "description": "Encrypt files with your passkey. No account, no password, and nothing leaves your device. Free and open source.",
   "id": "/",
   "start_url": "/web/",
   "scope": "/web/",

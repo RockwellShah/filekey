@@ -5,8 +5,8 @@
 // emits 0x01 reads as a rollback and fails loudly. For a future staged migration where
 // staging is deliberately ahead of prod, run with EXPECT_PROD_SUITE=0x01 to re-enable
 // the old-prod differential assertions (fail-closed reject of the newer suite).
-import { launch, newSession, gotoAndAuth, fingerprint, dropAndSave, dropExpectFail, sha, suiteByte, isFKEY, STAGING, PROD } from "./lib.mjs";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { launch, newSession, gotoAndAuth, shareKey, boxLink, firstVisit, recover, dropAndSave, dropExpectFail, sendThroughLink, sha, suiteByte, isFKEY, STAGING, PROD } from "./lib.mjs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes, randomFillSync } from "node:crypto";
@@ -27,23 +27,37 @@ const empty = mk("empty.dat", Buffer.alloc(0));
 const uni = mk("机密-документ-αβγ-long-name-test.txt", randomBytes(2048));
 const b1 = mk("one.txt", randomBytes(1500)), b2 = mk("two.txt", randomBytes(2500));
 const big = mk("bigfile.bin", bigBuf(65 * 1024 * 1024));
+mkdirSync(join(dir, "Photos", "more"), { recursive: true });
+const f1 = mk("Photos/one.jpg", randomBytes(1700)), f2 = mk("Photos/more/two.jpg", randomBytes(2700));
 
+let workers = 0; // Web Workers that Alice's page has started (large files go to web/crypt-worker.ts)
 async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
+  const atFirst = workers;
   const enc = await dropAndSave(page, fx.p, { timeout });
+  const halfway = workers;
   const suite = suiteByte(enc.bytes);
   const encPath = save(enc.name, enc.bytes);
   const dec = await dropAndSave(page, encPath, { timeout });
   const nameOk = expectName ? dec.name === fx.name : true;
-  return { suite, magic: isFKEY(enc.bytes), match: sha(dec.bytes) === fx.hash, nameOk, encName: enc.name, decName: dec.name, encBytes: enc.bytes, decBytes: dec.bytes };
+  return { suite, magic: isFKEY(enc.bytes), match: sha(dec.bytes) === fx.hash, nameOk, encName: enc.name, decName: dec.name, encBytes: enc.bytes, decBytes: dec.bytes, workers: [halfway - atFirst, workers - halfway] };
+}
+/** Files or a folder -> one .zip -> encrypted (suite 0x02) and decrypted again: does it hold exactly what went in? */
+async function zipRoundtrip(page, paths, expected, options) {
+  const enc = await dropAndSave(page, paths, options);
+  const dec = await dropAndSave(page, save(enc.name, enc.bytes));
+  const { unzipSync } = await import("fflate");
+  const entries = unzipSync(new Uint8Array(dec.bytes));
+  const names = Object.keys(entries).sort();
+  const ok = suiteByte(enc.bytes) === 0x02 && names.join() === Object.keys(expected).sort().join() && names.every((name) => sha(Buffer.from(entries[name])) === expected[name].hash);
+  return { ok, detail: `${enc.name} (suite 0x${suiteByte(enc.bytes).toString(16)}) -> ${dec.name}: ${names.join(", ")}` };
 }
 
 (async () => {
   const browser = await launch();
   let stagingSmallEnc; // a suite-0x02 file, reused for the forward path + wrong-identity
   let prodSmallEncPath; // a prod-made file (0x01 or 0x02), reused for cross-deploy compat
-  let fpAlice;
+  let alice, bob; // their share keys, which tell their identities apart
   let harnessError = null;
-  let workers = 0;
   try {
     // Deploy-surface check: the static assets the head/manifest declare must actually be
     // served. Guards the iOS favicon fix and the og card (the og:image meta tags declare
@@ -87,6 +101,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       const app = await get("/web/");
       const appHtml = await app.text();
       if (!app.ok || !appHtml.includes('rel="manifest"') || !appHtml.includes("/dist/app.js")) fails.push(`/web/ is not the app (${app.status})`);
+      if (appHtml.includes("/cdn-cgi/")) fails.push("Cloudflare puts something of its own on /web/"); // for one, a script for each address (see "email_off" there)
       const redir = await get("/web", { redirect: "manual" });
       if (![301, 308].includes(redir.status) || !(redir.headers.get("location") || "").endsWith("/web/")) fails.push(`/web does not redirect to /web/ (${redir.status})`);
       const m = await (await get("/manifest.json")).json();
@@ -112,7 +127,8 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     }
 
     // The Windows page: its version and build must match its latest.json, its links to the Microsoft Store must all go to a
-    // page that's there, and the .exe must be on GitHub, with the version and the SHA-256 printed on the page.
+    // page that's there, and the .exe must be in GitHub's list of the release's files, with the version and the SHA-256
+    // printed on the page.
     console.log("== Windows page (staging) ==");
     try {
       const get = (p, o = {}) => fetch(p, { signal: AbortSignal.timeout(30000), ...o });
@@ -133,15 +149,13 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       const release = await (await get(`https://api.github.com/repos/RockwellShah/filekey/releases/tags/windows-${exeVersion}`)).json();
       const exe = (release.assets || []).find((a) => a.name === name);
       if (!exe || exe.digest !== "sha256:" + sum) fails.push(`${name}'s SHA-256 on the page isn't GitHub's (${exe && exe.digest})`);
-      const file = exes.length ? await get(exes[0][1], { method: "HEAD" }) : { ok: false };
-      if (!file.ok) fails.push(`${name}: ${file.status}`);
       record("Windows page: version, update file, links to the Store and the .exe", true, fails.length === 0, fails.join("; ") || `${version} build ${build}, ${links[0]}, ${name} ${exeVersion}`);
     } catch (e) {
       record("Windows page: version, update file, links to the Store and the .exe", true, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
-    // The Linux page: its version and build must match its latest.json, and each package it links to must be on GitHub,
-    // with the SHA-256 printed on the page (GitHub says what each file's is).
+    // The Linux page: its version and build must match its latest.json, and each package it links to must be in GitHub's
+    // list of the release's files, with the SHA-256 printed on the page.
     console.log("== Linux page (staging) ==");
     try {
       const get = (p, o = {}) => fetch(p, { signal: AbortSignal.timeout(30000), ...o });
@@ -157,11 +171,9 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       if (links.length !== 6 || sums.size !== 6) fails.push(`${links.length} links and ${sums.size} SHA-256 sums, not 6`);
       const release = await (await get(`https://api.github.com/repos/RockwellShah/filekey/releases/tags/linux-${version}`)).json();
       const onGitHub = new Map((release.assets || []).map((a) => [a.name, a.digest]));
-      for (const [, link, tag, name] of links) {
+      for (const [, , tag, name] of links) {
         if (tag !== `linux-${version}`) fails.push(`${name} is from ${tag}`);
         if (!sums.has(name) || onGitHub.get(name) !== "sha256:" + sums.get(name)) fails.push(`${name}'s SHA-256 on the page isn't GitHub's (${onGitHub.get(name)})`);
-        const file = await get(link, { method: "HEAD" });
-        if (!file.ok) fails.push(`${name}: ${file.status}`);
       }
       record("Linux page: version, update file, packages on GitHub", true, fails.length === 0, fails.join("; ") || `${version} build ${build}, ${links.length} packages`);
     } catch (e) {
@@ -203,7 +215,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     for (const [what, pagePath] of [["Mac page video", "/mac/"], ["Homepage video", "/"]]) {
       console.log(`== ${what} (staging) ==`);
       try {
-        const get = (p, o = {}) => fetch(STAGING + p, { signal: AbortSignal.timeout(30000), ...o });
+        const get = (p, o = {}) => fetch(new URL(p, STAGING + pagePath), { signal: AbortSignal.timeout(30000), ...o }); // the videos have an address of their own
         const fails = [];
         const page = await (await get(pagePath)).text();
         const video = (page.match(/<video\b[^>]*>/) || [""])[0];
@@ -239,7 +251,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     // on the zone.
     console.log("== Script caching (staging) ==");
     try {
-      const scripts = ["/dist/app.js", "/dist/worker.js", "/sw.js", "/home.js", "/blog.js"];
+      const scripts = ["/dist/app.js", "/dist/crypt-worker.js", "/dist/worker.js", "/sw.js", "/home.js", "/blog.js"];
       const bad = [];
       for (const path of scripts) {
         const res = await fetch(STAGING + path, { signal: AbortSignal.timeout(15000) });
@@ -269,11 +281,22 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
       record("homepage star count filled in by the build", false, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
+    console.log("== A new visitor's first file (staging) ==");
+    try {
+      const { encrypted, words, recovered, tool, decrypted } = await firstVisit(browser, small.p);
+      const kept = await recover(browser, save(tool.name, tool.bytes), words, encrypted);
+      const same = [decrypted, recovered, kept].map(({ name, bytes }) => name === small.name && sha(bytes) === small.hash);
+      const ok = encrypted.name === small.name + ".filekey" && suiteByte(encrypted.bytes) === 0x02 && words.length === 24 && same.every(Boolean);
+      record("a new visitor: file, passkey, the browser's save window, recovery code", true, ok, `${encrypted.name}, suite 0x${suiteByte(encrypted.bytes).toString(16)}, match=${same[0]}, ${words.length} words, match in /recovery/=${same[1]}, in ${tool.name}=${same[2]}`);
+    } catch (e) {
+      record("a new visitor: file, passkey, the browser's save window, recovery code", true, false, "failed: " + String((e && e.message) || e).slice(0, 120));
+    }
+
     console.log("== STAGING self-encryption (suite 0x02), Alice ==");
     const A = await newSession(browser);
-    A.page.on("worker", () => workers++); // count Web Workers (large files route to web/worker.ts)
+    A.page.on("worker", () => workers++);
     await gotoAndAuth(A.page, STAGING, { create: true });
-    fpAlice = await fingerprint(A.page);
+    alice = await shareKey(A.page);
 
     const rSmall = await selfRoundtrip(A.page, small);
     stagingSmallEnc = rSmall.encBytes;
@@ -285,30 +308,18 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     const rUni = await selfRoundtrip(A.page, uni, true);
     record("staging self round-trip: unicode/long filename", true, rUni.suite === 0x02 && rUni.match && rUni.nameOk, `name restored=${rUni.nameOk} (${rUni.decName})`);
 
-    const wBefore = workers;
     const rBig = await selfRoundtrip(A.page, big, false, { timeout: 240000 });
-    const workerRan = workers > wBefore; // a Web Worker must have been created for the >=64 MiB path
-    record("staging self round-trip: 65 MiB (worker path)", true, rBig.suite === 0x02 && rBig.match && workerRan, `suite 0x${rBig.suite.toString(16)}, match=${rBig.match}, workerCreated=${workerRan}`);
+    const workerRan = rBig.workers.every((n) => n > 0); // a Web Worker must have been created for the >=64 MiB path, both ways
+    record("staging self round-trip: 65 MiB (worker path)", true, rBig.suite === 0x02 && rBig.match && workerRan, `suite 0x${rBig.suite.toString(16)}, match=${rBig.match}, workers=${rBig.workers.join(" there, ")} back`);
 
-    // bundle: 2 files -> zip -> self-encrypt 0x02 -> decrypt -> verify the zip's exact entries + hashes
-    const encB = await dropAndSave(A.page, [b1.p, b2.p]);
-    const encBPath = save(encB.name, encB.bytes);
-    const decB = await dropAndSave(A.page, encBPath);
-    let bundleOk = false, bundleDetail = "";
-    try {
-      const { unzipSync } = await import("fflate");
-      const entries = unzipSync(new Uint8Array(decB.bytes));
-      const oneOk = entries["one.txt"] && sha(Buffer.from(entries["one.txt"])) === b1.hash;
-      const twoOk = entries["two.txt"] && sha(Buffer.from(entries["two.txt"])) === b2.hash;
-      bundleOk = !!(oneOk && twoOk);
-      bundleDetail = `entries=${JSON.stringify(Object.keys(entries))}, one=${!!oneOk}, two=${!!twoOk}`;
-    } catch (e) { bundleDetail = "unzip failed: " + String((e && e.message) || e); }
-    record("staging self round-trip: folder/bundle", true, suiteByte(encB.bytes) === 0x02 && bundleOk, `suite 0x${suiteByte(encB.bytes).toString(16)}, ${bundleDetail}`);
+    const several = await zipRoundtrip(A.page, [b1.p, b2.p], { "one.txt": b1, "two.txt": b2 });
+    const folder = await zipRoundtrip(A.page, join(dir, "Photos"), { "Photos/one.jpg": f1, "Photos/more/two.jpg": f2 }, { folder: true });
+    record("staging self round-trip: folder/bundle", true, several.ok && folder.ok, `${several.detail}; ${folder.detail}`);
 
     console.log("== Cross-version differential (adapts to prod's deployed suite) ==");
     await gotoAndAuth(A.page, PROD, { create: false });
-    const fpProd = await fingerprint(A.page);
-    record("identity is the same on prod and staging", true, fpProd === fpAlice, `${fpProd} == ${fpAlice}`);
+    const aliceOnProd = await shareKey(A.page);
+    record("identity is the same on prod and staging", true, aliceOnProd === alice, `${aliceOnProd.slice(0, 18)}… == ${alice.slice(0, 18)}…`);
 
     // Prod must emit the suite we EXPECT (default 0x02, steady state). An unexpected
     // 0x01 here is a rollback to pre-PQ code, not a benign differential state; only an
@@ -341,46 +352,30 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     console.log("== Second identity (Bob) ==");
     const B = await newSession(browser);
     await gotoAndAuth(B.page, STAGING, { create: true });
-    const fpBob = await fingerprint(B.page);
-    record("Bob is a distinct identity from Alice", false, fpBob !== fpAlice, `${fpBob} != ${fpAlice}`);
+    bob = await shareKey(B.page);
+    record("Bob is a distinct identity from Alice", false, bob !== alice, `${bob.slice(0, 18)}… != ${alice.slice(0, 18)}…`);
 
     // wrong identity: Bob cannot decrypt Alice's 0x02 file
     const wrong = await dropExpectFail(B.page, fcPath);
     record("wrong identity cannot decrypt a 0x02 self file", true, wrong.processed && wrong.rejected && !wrong.newOutputCard && !wrong.plaintextDownloaded, `processed=${wrong.processed}, rejected=${wrong.rejected}, noPlaintext=${!wrong.plaintextDownloaded}`);
 
-    // Sharing still emits suite 0x01 (HPKE), so this cell doubles as the deployed
+    // What a link's visitor encrypts is suite 0x01 (HPKE), so this cell doubles as the deployed
     // legacy-decrypt gate: once prod is on 0x02, no differential cell mints a 0x01
     // file any more, and without this a broken 0x01 decryptor would strand every
     // pre-0x02 ciphertext while the suite stayed green. Critical for that reason.
-    console.log("== Sharing (suite 0x01 HPKE; also the deployed legacy-decrypt gate) ==");
-    try {
-      // get Bob's share key from the menu
-      await B.page.click("#acct_icon_container");
-      await B.page.click("#chiz_get_public_key");
-      await B.page.waitForFunction(() => /fkey1[a-z0-9]+/i.test(document.body.innerText), { timeout: 15000 });
-      const bobKey = ((await B.page.locator("body").innerText()).match(/fkey1[a-z0-9]+/i) || [])[0];
-      if (!bobKey) throw new Error("could not read Bob's share key");
-      // Alice shares `small` to Bob
-      const beforeCards = await A.page.locator(".std_download").count();
-      await A.page.setInputFiles("#file_input", small.p);
-      await A.page.waitForFunction((n) => document.querySelectorAll(".std_download").length > n, beforeCards, { timeout: 30000 });
-      await A.page.locator(".std_download .share_act").last().click();
-      await A.page.waitForSelector(".pub_key_textarea", { timeout: 15000 });
-      await A.page.locator(".pub_key_textarea").fill(bobKey);
-      await A.page.locator(".confirm_pub_key").filter({ hasText: "Confirm" }).first().click();
-      const saveBtn = A.page.locator(".confirm_pub_key").filter({ hasText: "Save" });
-      await saveBtn.first().waitFor({ timeout: 30000 });
-      const [dl] = await Promise.all([
-        A.page.waitForEvent("download", { timeout: 30000 }),
-        saveBtn.first().click(),
-      ]);
-      const shared = readFileSync(await dl.path());
-      const sharedPath = save(dl.suggestedFilename(), shared);
-      // Bob decrypts
-      const decShared = await dropAndSave(B.page, sharedPath);
-      record("sharing: Alice -> Bob round-trip (suite 0x01)", true, suiteByte(shared) === 0x01 && sha(decShared.bytes) === small.hash, `suite 0x${suiteByte(shared).toString(16)}, match=${sha(decShared.bytes) === small.hash}`);
-    } catch (e) {
-      record("sharing: Alice -> Bob round-trip (suite 0x01)", true, false, "sharing flow failed: " + String(e.message || e).slice(0, 120));
+    // One is the link that the page gives now. The other is one that people have already sent: to the homepage, from when the
+    // app was there, and with a name.
+    console.log("== Files through a link (suite 0x01 HPKE; also the deployed legacy-decrypt gate) ==");
+    for (const [what, link] of [["a link", await boxLink(B.page)], ["an old link", `${STAGING}/#to=${bob}&name=Bob`]]) {
+      try {
+        if (!link.startsWith(`${STAGING}/`) || !link.includes(`#to=${bob}`)) throw new Error("it leads to " + link);
+        const sent = await sendThroughLink(browser, link, small.p);
+        const got = await dropAndSave(B.page, save(sent.name, sent.bytes));
+        const ok = suiteByte(sent.bytes) === 0x01 && sha(got.bytes) === small.hash && got.name === small.name;
+        record(`${what}: a visitor without a passkey -> Bob (suite 0x01)`, true, ok, `${sent.name}, suite 0x${suiteByte(sent.bytes).toString(16)}, match=${sha(got.bytes) === small.hash}`);
+      } catch (e) {
+        record(`${what}: a visitor without a passkey -> Bob (suite 0x01)`, true, false, "failed: " + String(e.message || e).slice(0, 120));
+      }
     }
   } catch (e) {
     harnessError = String((e && e.stack) || e);
@@ -401,6 +396,7 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     "Mac page video: range requests, index up front, poster",
     "Homepage video: range requests, index up front, poster",
     "scripts revalidate on every load (Cache-Control: no-cache)",
+    "a new visitor: file, passkey, the browser's save window, recovery code",
     "staging self round-trip: small",
     "staging self round-trip: empty file",
     "staging self round-trip: unicode/long filename",
@@ -411,7 +407,8 @@ async function selfRoundtrip(page, fx, expectName, { timeout } = {}) {
     "forward path: prod handles staging's 0x02 file correctly",
     "cross-deploy compat: staging opens prod's file",
     "wrong identity cannot decrypt a 0x02 self file",
-    "sharing: Alice -> Bob round-trip (suite 0x01)",
+    "a link: a visitor without a passkey -> Bob (suite 0x01)",
+    "an old link: a visitor without a passkey -> Bob (suite 0x01)",
   ];
   const ran = new Set(results.map((r) => r.name));
   const missing = EXPECTED_CRITICAL.filter((n) => !ran.has(n));

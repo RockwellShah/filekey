@@ -1,10 +1,11 @@
-// Builds the site's Terms, Privacy and License pages from the Markdown in reference/pages/ into
-// web/<path>/index.html, plus web/sitemap.xml, and checks that web/version.json has release notes.
+// Builds the site's Terms, Privacy and License pages from the Markdown in reference/pages/, and its Changelog from
+// web/version.json, into web/<path>/index.html, plus web/sitemap.xml, and checks that web/version.json has release notes.
 // Zero runtime JS on the pages except /blog.js (the site's theme switch). Hand-rolled Markdown
 // (no deps): we write every page, so the supported subset is enough.
 // Run: bun run web/build-pages.ts  (also invoked by build:web)
 // The guide to encrypting files with a passkey (pages/passkey-encryption.md) is one of those pages too, for people who
 // look that up. It has a button under its title.
+// And the page that the app's "Use a Code" opens, /recovery/: the recovery tool (recover.ts) in the site's look.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -122,14 +123,16 @@ const FOOTER = fromHome('<footer class="ft">', "</footer>", "footer");
 // What the pages add to the homepage's styles: the title on the left, held in view, and the text on the right,
 // laid out like the homepage's FAQ, with its text styles.
 const PAGE_CSS = `
-/* ---- Terms, Privacy, License (web/build-pages.ts) ---- */
+/* ---- Terms, Privacy, License, Changelog (web/build-pages.ts) ---- */
 .legal{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(32px,7vw,104px);align-items:start;padding-top:clamp(56px,10vh,112px);}
 .legal-side{position:sticky;top:104px;}
 .legal-side .btn{margin-top:26px;}
 .legal h1{margin:0;font-size:clamp(1.8rem,1.25rem + 2.1vw,2.85rem);line-height:1.08;letter-spacing:-.035em;font-weight:600;text-wrap:balance;}
 .md-body{max-width:40em;font-size:15.5px;line-height:1.6;color:var(--text);}
 .md-body p{margin:0 0 18px;text-wrap:pretty;}
+.md-body>:first-child{margin-top:0;}
 .md-body h2{margin:36px 0 10px;font-size:19px;font-weight:600;line-height:1.3;letter-spacing:-.01em;color:var(--ink);}
+.md-body h2 small{margin-left:10px;font-size:14px;font-weight:400;letter-spacing:0;color:var(--muted);}
 .md-body h3{margin:28px 0 8px;font-size:16.5px;font-weight:600;line-height:1.35;color:var(--ink);}
 .md-body ul,.md-body ol{margin:0 0 18px;padding-left:22px;}
 .md-body li{margin-bottom:8px;}
@@ -152,7 +155,7 @@ const PAGE_CSS = `
 }
 `;
 
-function layout(o: { title: string; description: string; canonical: string; path: string; main: string }): string {
+function layout(o: { title: string; description: string; canonical: string; path: string; main: string; cls?: string; css?: string; script?: string }): string {
   return '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
     "<title>" + esc(o.title) + "</title>\n" +
     '<meta name="description" content="' + esc(o.description) + '">\n' +
@@ -173,17 +176,17 @@ function layout(o: { title: string; description: string; canonical: string; path
     '<meta name="twitter:description" content="' + esc(o.description) + '">\n' +
     '<meta name="twitter:image" content="' + SITE + '/og.png">\n' +
     '<link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>\n' +
-    '<script src="/blog.js"></script>\n' +
-    "<style>" + HOME_CSS + PAGE_CSS + "</style>\n" +
-    "</head>\n<body>\n" + HEADER + '\n\n<main id="main" class="legal wrap">\n' + o.main + "\n</main>\n\n" +
+    '<script src="/blog.js"></script>\n' + (o.script ? '<script type="module" src="' + o.script + '"></script>\n' : "") +
+    "<style>" + HOME_CSS + PAGE_CSS + (o.css ?? "") + "</style>\n" +
+    "</head>\n<body>\n" + HEADER + '\n\n<main id="main" class="legal wrap' + (o.cls ? " " + o.cls : "") + '">\n' + o.main + "\n</main>\n\n" +
     FOOTER.replace('<a href="' + o.path + '/">', '<a href="' + o.path + '/" aria-current="page">') + "\n</body>\n</html>\n";
 }
 
 function write(path: string, html: string) { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, html); }
 
 // ---- Release notes check ----
-// version.json is the single source for release notes: the app reads it at runtime to say what's new
-// after an update. The build FAILS if the current version has no notes, so a release can never ship
+// version.json is the single source for release notes: the Changelog page below is made from it, and the app reads its
+// current version to say that there's a new one. The build FAILS if the current version has no notes, so a release can never ship
 // without them.
 let versionManifest: { current?: string; releases?: Record<string, { date?: string; notes?: string[] }> };
 try {
@@ -207,11 +210,96 @@ for (const f of readdirSync(pagesSrc).filter((f) => f.endsWith(".md")).sort()) {
   const safePath = "/" + meta.path.replace(/^\/+/, "").split("/").map(slugify).filter(Boolean).join("/");
   pages.push({ title: meta.title || "", description: meta.description || "", path: safePath, html: mdToHtml(body), button: meta.button });
 }
+// The web app's release notes, newest first. The app links to them after an update.
+const releases = Object.entries(versionManifest.releases ?? {})
+  .map(([version, { date = "", notes = [] }]) => ({ version, date, notes: notes.filter(Boolean) }))
+  .sort((a, b) => b.date.localeCompare(a.date));
+const when = (date: string) => new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+pages.push({
+  title: "Changelog",
+  description: "What's new in the FileKey web app, version by version.",
+  path: "/changelog",
+  html: releases.map(({ version, date, notes }) =>
+    "<h2>" + esc(version) + (date ? " <small>" + when(date) + "</small>" : "") + '</h2>\n<ul class="md-ul">' + notes.map((n) => "<li>" + esc(n) + "</li>").join("") + "</ul>").join("\n"),
+});
 for (const pg of pages) {
   const button = pg.button ? inline(pg.button).replace("<a ", '<a class="btn btn-primary" ') + "\n" : ""; // [Label](/address/)
   const main = '<div class="legal-side">\n<h1>' + esc(pg.title) + "</h1>\n" + button + '</div>\n<div class="md-body">\n' + pg.html + "\n</div>";
   write(join(webDir, pg.path.replace(/^\//, ""), "index.html"), layout({ title: pg.title + " \u00b7 FileKey", description: pg.description, canonical: SITE + pg.path + "/", path: pg.path, main }));
 }
+
+// ---- For whoever has a recovery code, and no passkey ----
+// The fields are the ones that recover.ts makes for the file that people keep (/recover.html), in the site's look.
+write(join(webDir, "recovery", "index.html"), layout({
+  title: "Decrypt with your recovery code \u00b7 FileKey",
+  description: "Open your FileKey files with your 24-word recovery code, without your passkey. Everything happens on your device.",
+  canonical: SITE + "/recovery/",
+  path: "/recovery",
+  script: "/dist/recover.js",
+  css: `
+/* ---- /recovery/ ---- */
+.legal.rec{display:block;max-width:640px;padding-top:clamp(36px,9vh,96px);font-size:16px;line-height:1.55;color:var(--text);}
+.rec h1,.rec h1+p{text-align:center;}
+.rec h1{color:var(--ink);}
+.rec h1+p{margin:14px 0 0;}
+.rec label{display:block;margin:26px 0 8px;font-size:15px;line-height:1.4;font-weight:600;color:var(--ink);}
+.rec textarea,.rec #drop{display:block;width:100%;margin:0;border-radius:16px;font:inherit;color:var(--ink);background:transparent;}
+.rec textarea{min-height:108px;padding:14px 54px 14px 16px;border:1px solid var(--border-strong);resize:vertical;field-sizing:content;}
+.rec textarea::placeholder{color:var(--muted);opacity:1;}
+.rec .field{position:relative;}
+.rec #eye{position:absolute;top:5px;right:5px;}
+.rec #eye,.rec #files_list button{width:44px;height:44px;padding:0;border:0;border-radius:12px;background:none;color:var(--muted);cursor:pointer;-webkit-tap-highlight-color:transparent;}
+.rec #eye svg,.rec #files_list svg{display:block;margin:auto;}
+@media (hover:hover){.rec #eye:hover,.rec #files_list button:hover{color:var(--ink);}}
+.rec #drop{min-height:80px;padding:16px;border:2px dashed var(--ant);color:var(--link);font-weight:500;cursor:pointer;}
+.rec #drop.over{background:var(--lift);}
+@media (hover:hover){.rec #drop:hover{background:var(--lift);}}
+.rec .by-touch{display:none;}
+@media (pointer:coarse){.rec .by-touch{display:inline;}.rec .by-mouse{display:none;}}
+.rec #files_list{margin:10px 0 0;padding:0;list-style:none;}
+.rec #files_list li{display:flex;align-items:center;gap:10px;}
+.rec #files_list span{flex:1;min-width:0;padding:3px 0;overflow-wrap:anywhere;}
+.rec #files_list button{flex:none;height:32px;margin-right:5px;}
+@media (pointer:coarse){.rec #files_list button{height:44px;}}
+.rec #go{width:100%;justify-content:center;margin-top:22px;padding:18px 20px;border-radius:14px;font-size:16px;font-variant-numeric:tabular-nums;}
+.rec #go:disabled{opacity:.6;cursor:default;transform:none;box-shadow:none;}
+.rec #msg{margin:14px 0 0;text-align:center;overflow-wrap:anywhere;}
+.rec #out{display:grid;gap:10px;margin-top:22px;}
+.rec #msg,.rec #out{scroll-margin-bottom:24px;}
+.rec .res{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:14px;background:var(--surface);}
+.rec .res .name{flex:1;min-width:0;overflow-wrap:anywhere;}
+.rec .res b{font-weight:600;color:var(--ink);}
+.rec .res a{margin:-12px;padding:12px;font-weight:600;}
+.rec #msg,.rec .res.err{color:var(--bad);}
+:root{--bad:#c4202f;}
+@media (prefers-color-scheme:dark){:root:not([data-theme]){--bad:#ff99a4;}}
+:root[data-theme="dark"]{--bad:#ff99a4;}
+`,
+  cls: "rec",
+  main: `<h1>Decrypt with your recovery code</h1>
+<p>No passkey needed. Everything happens on this device.</p>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<label for="rec">Your recovery code</label>
+<div class="field"><textarea id="rec" rows="3" placeholder="Your 24 words" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea><button id="eye" type="button"></button></div>
+<label for="drop">Your .filekey files</label>
+<button id="drop" type="button"><span class="by-mouse">Drop files here, or click to choose</span><span class="by-touch">Choose Files</span></button>
+<input id="picker" type="file" multiple hidden>
+<ul id="files_list"></ul>
+<button class="btn btn-primary" id="go" type="button">Decrypt</button>
+<p id="msg" role="alert" hidden></p>
+<div id="out" aria-live="polite"></div>`,
+}));
+
+// ---- For an address that has no page ----
+// Vercel takes this file by itself, Cloudflare because wrangler.jsonc says so.
+write(join(webDir, "404.html"), layout({
+  title: "Page not found \u00b7 FileKey",
+  description: "This address has no page.",
+  canonical: SITE + "/",
+  path: "/404",
+  main: '<h1>Page not found</h1>\n<div class="md-body">\n' +
+    mdToHtml("The page may have moved, or there's a typo in the address. Go to the [homepage](/), or [use FileKey in your browser](/web/).") + "\n</div>",
+}));
 
 // ---- sitemap.xml ----
 const locs = [SITE + "/", SITE + "/web/", SITE + "/mac/", SITE + "/windows/", SITE + "/linux/", ...pages.map((pg) => SITE + pg.path + "/")];

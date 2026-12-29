@@ -202,7 +202,7 @@ It lives at `reference/web/.well-known/apple-app-site-association` (no extension
 }
 ```
 
-A header rule in `reference/vercel.json` serves it as JSON. Without one, Vercel can't tell the type from a file with no extension.
+A header rule in `reference/vercel.json` serves it as JSON. Without one, Vercel can't tell the type from a file with no extension. `reference/web/_headers` has the same rule for Cloudflare.
 
 ```json
 {

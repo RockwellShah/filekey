@@ -10,29 +10,42 @@
 // when nothing changed). vercel.json also sends Cache-Control: no-cache for those scripts. Navigations keep
 // their own mode (HTML is served max-age=0, and a reload already revalidates), as do requests that set one
 // (version.json is fetched no-store).
-const CACHE = "filekey-ref-v9";
-// The app lives at /web/; / is the homepage. The homepage and /home.js are precached too: a copy installed
-// before the app moved still starts at /, and home.js sends that launch on to /web/, so it must work offline.
-// /dist/worker.js is precached so large-file (>=64MB) encrypt/decrypt works offline on first run, not
+const CACHE = "filekey-ref-v10";
+// The app lives at /web/, with /blog.js for its light and dark switch; / is the homepage. The homepage and /home.js
+// are precached too: a copy installed before the app moved still starts at /, and home.js sends that launch on to
+// /web/, so it must work offline.
+// /dist/crypt-worker.js is precached so large-file (>=64MB) encrypt/decrypt works offline on first run, not
 // only after a prior online large-file op network-cached it.
-const SHELL = ["/web/", "/dist/app.js", "/dist/worker.js", "/recover.html", "/manifest.json", "/icon.svg", "/logo.svg", "/fonts/inter.woff2", "/", "/home.js"];
-// The raster icons (~9 KB) are cosmetic offline, so they precache best-effort: a flaky
-// icon fetch must never abort the whole shell upgrade (addAll is all-or-nothing).
-const SHELL_OPTIONAL = ["/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon.ico", "/blog.js"];
+// /recovery/ and /dist/recover.js decrypt with a recovery code, and /recover.html is the same as a file for keeping.
+const SHELL = ["/web/", "/blog.js", "/dist/app.js", "/dist/crypt-worker.js", "/recovery/", "/dist/recover.js", "/recover.html", "/manifest.json", "/icon.svg", "/logo.svg", "/fonts/inter.woff2", "/", "/home.js"];
+// These aren't needed to encrypt or decrypt: the raster icons (~9 KB), and the pages that the menu opens (~125 KB). Each is
+// precached if it can be, since a flaky fetch of one must never abort the whole shell upgrade (addAll is all-or-nothing).
+const SHELL_OPTIONAL = [
+  "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon.ico",
+  "/changelog/", "/terms/", "/privacy/", "/license/",
+];
 
-const revalidate = (urls) => urls.map((u) => new Request(u, { cache: "no-cache" }));
+const revalidate = (url) => new Request(url, { cache: "no-cache" });
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((c) => c.addAll(revalidate(SHELL)).then(() => c.addAll(revalidate(SHELL_OPTIONAL)).catch(() => {})))
+      .then((c) => c.addAll(SHELL.map(revalidate)).then(() => Promise.all(SHELL_OPTIONAL.map((url) => c.add(revalidate(url)).catch(() => {})))))
       .then(() => self.skipWaiting()),
   );
 });
 
+// Tabs that have been open since before 1.14 still ask for /dist/worker.js, also offline. The copy that's about to go has it.
+async function keepOldWorker() {
+  const worker = await caches.match("/dist/worker.js");
+  if (worker) await (await caches.open(CACHE)).put("/dist/worker.js", worker);
+}
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys()
+    keepOldWorker()
+      .catch(() => {})
+      .then(() => caches.keys())
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
@@ -49,27 +62,32 @@ self.addEventListener("fetch", (event) => {
   // copy made below (new Request(req, {...}) on a no-cors request) would drop, so it would arrive whole every time.
   if (/\.(dmg|mp4)$/.test(url.pathname)) return;
   const fresh = req.mode !== "navigate" && req.cache === "default" ? new Request(req, { cache: "no-cache" }) : req;
+  // A page is the same whatever its address has after a "?", so there's one copy of it. With several, an old one could stay
+  // behind and meet the new scripts when there's no connection.
+  const key = req.mode === "navigate" ? url.pathname : req;
   event.respondWith(
     fetch(fresh)
       .then((resp) => {
-        // Only cache a complete, successful response. Caching a 404/500 would poison the offline shell
+        if (resp.status >= 500) throw resp; // a server that's down is as good as no connection
+        // Only cache a complete, successful response. Caching a 404 would poison the offline shell
         // with an error page; status===200 also skips 206 partials (range requests for the font/media).
-        if (resp.ok && resp.status === 200) {
+        // version.json asks for no-store: offline, a copy could promise an update that can't be had.
+        if (resp.ok && resp.status === 200 && req.cache !== "no-store") {
           const copy = resp.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
+          caches.open(CACHE).then((c) => c.put(key, copy));
         }
         return resp;
       })
-      .catch(() =>
-        caches.match(req).then((cached) => {
+      .catch((failed) =>
+        caches.match(key).then((cached) => {
           if (cached) return cached;
-          // Offline and uncached (say, the address had a query string): the app's address gets the app,
+          // Offline and uncached: the app's address gets the app, whatever comes after it, and
           // the homepage's gets the homepage. The policy and Mac pages are their own documents, so
-          // don't pass another page off as them; a missed sub-resource gets a real 504, not the wrong page.
+          // don't pass another page off as them; a missed sub-resource gets a real error, not the wrong page.
           const path = url.pathname;
           if (req.mode === "navigate" && /^\/web(\/|$)/.test(path)) return caches.match("/web/");
           if (req.mode === "navigate" && (path === "/" || path === "/index.html")) return caches.match("/");
-          return new Response("offline", { status: 504, statusText: "Offline" });
+          return failed instanceof Response ? failed : new Response("offline", { status: 504, statusText: "Offline" });
         }),
       ),
   );

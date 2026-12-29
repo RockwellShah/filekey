@@ -17,11 +17,25 @@ node run.mjs           # full suite; prints a pass/fail matrix, exit 0 if all cr
 Standalone de-risk scripts (subsets, faster to iterate on):
 `derisk-identity.mjs`, `derisk-roundtrip.mjs`, `derisk-large.mjs`, `derisk-share.mjs`.
 
+The app is one box since 1.14; before that it was a chat. `lib.mjs` knows both, since staging can be ahead of prod.
+
+To try builds before they're deployed, serve them and say where they are. The passkeys then belong to `localhost`, which
+both share, so a build of `main` stands in for prod and the files still go both ways:
+
+```
+bun run build:web && PORT=8787 bun run serve      # in reference/ of the checkout to test
+bun run build:web && PORT=8788 bun run serve      # in reference/ of a checkout of main
+FILEKEY_E2E_STAGING=http://localhost:8787 FILEKEY_E2E_PROD=http://localhost:8788 node run.mjs      # in reference/e2e
+```
+
+The cells about headers, GitHub and the Microsoft Store need the real sites and fail there. On Linux, a UTF-8 locale is
+needed too (`LANG=C.UTF-8`), or Chromium can't take the file with a foreign name.
+
 Cross-engine crypto portability (Chromium + WebKit/Safari + Firefox), no WebAuthn needed:
 
 ```
-npx playwright install webkit firefox            # one-time: the non-Chromium engines
-bun build e2e/cross-engine-entry.js --target browser --format iife --outfile e2e/cross-engine-bundle.js
+npx playwright install webkit firefox            # in reference/e2e, one-time: the non-Chromium engines
+bun build cross-engine-entry.js --target browser --format iife --outfile cross-engine-bundle.js
 node cross-engine.mjs                             # runs suite-0x02 encrypt/decrypt + identity on all 3
 ```
 
@@ -32,9 +46,8 @@ Chrome feature; this script covers the crypto on the other engines instead.
 
 ## Browser
 
-Uses a local Playwright "Google Chrome for Testing" (Chromium) build via `executablePath`.
-Override with `FILEKEY_E2E_CHROME=/path/to/chromium`. If you don't have one cached, run
-`npx playwright install chromium` and point the env var at it.
+Uses the "Google Chrome for Testing" (Chromium) build that belongs to the installed Playwright. If it isn't in Playwright's
+cache yet, `npx playwright install chromium` gets it. `FILEKEY_E2E_CHROME=/path/to/chromium` takes another one instead.
 
 ## What it covers (`run.mjs`)
 
@@ -55,8 +68,12 @@ Override with `FILEKEY_E2E_CHROME=/path/to/chromium`. If you don't have one cach
 - Homepage star count (not critical): Vercel's build fills it in (`web/build-stars.ts`), so
   staging showing the fallback number committed in `web/index.html` while GitHub's count
   differs means that step didn't run.
-- Staging self round-trips (suite 0x02): small, empty, unicode/long filename, 65 MiB (worker path), folder bundle.
-- Same passkey == same identity on both sites (shared RP-ID `filekey.app`).
+- A new visitor's first file on staging: the file first, then the passkey, the browser's window for saving (a stand-in for it),
+  and the recovery code, which then opens the file in the recovery tool, as a page of the site and as the file for keeping.
+- Staging self round-trips (suite 0x02): small, empty, unicode/long filename, 65 MiB (worker path, both ways), several files,
+  a folder.
+- Same passkey == same identity on both sites (shared RP-ID `filekey.app`), going by the share key in the link that
+  each of them gives.
 - Prod emits the EXPECTED suite (default 0x02; a prod that emits 0x01 reads as a
   rollback and fails loudly). For the next staged suite rollout, run with
   `EXPECT_PROD_SUITE=0x01` to re-enable the old-prod differential assertions.
@@ -64,14 +81,16 @@ Override with `FILEKEY_E2E_CHROME=/path/to/chromium`. If you don't have one cach
   mode, rejects it fail-closed with no plaintext).
 - **Cross-deploy compat**: staging opens a prod-made file.
 - Wrong identity cannot decrypt a 0x02 self file.
-- Sharing: Alice → Bob round-trip (suite 0x01 HPKE). Critical on purpose: once prod is
-  on 0x02 this is the standing deployed-app proof that legacy 0x01 files still decrypt.
+- Files from someone else: a visitor without a passkey encrypts a file through the link that Bob's page gives, and Bob opens it
+  (suite 0x01 HPKE). Once more with a link as they were sent in 2026: to the homepage, and with a name. Critical on purpose: once
+  prod is on 0x02 this is the standing deployed-app proof that legacy 0x01 files still decrypt.
 
 Companion scripts: `gen-icons.mjs` and `gen-og.mjs` regenerate the raster icons and the
 og share card (both self-check their output); `prod-verify.mjs` polls prod post-deploy
 for version liveness, assets, and a crypto smoke round-trip. It expects the version in
 `web/version.json` (override with `EXPECT_VERSION`), and `EXPECT_COPY` / `FORBID_COPY`
-add an optional copy gate for wording deploys.
+add an optional copy gate for wording deploys. `compare.mjs` is for the move from Vercel to Cloudflare: it
+compares two addresses of the site file by file, and needs no browser.
 
 ## How the virtual passkey works
 

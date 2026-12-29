@@ -1,0 +1,80 @@
+# What Cloudflare sends along with each file. Vercel reads the same rules from ../vercel.json, and as long as that's
+# there, test/hosting.test.ts checks that the two agree.
+
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src https://media.filekey.app; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; upgrade-insecure-requests
+  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY
+  Permissions-Policy: publickey-credentials-get=(self), publickey-credentials-create=(self), accelerometer=(), camera=(), microphone=(), geolocation=(), gyroscope=(), magnetometer=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+
+# The recovery tool is for keeping. Cloudflare has it at both addresses, and as a page of the site it stays empty: the rules
+# above block its script.
+/recover.html
+  Content-Disposition: attachment; filename="filekey-recovery.html"
+/recover
+  Content-Disposition: attachment; filename="filekey-recovery.html"
+
+# v113.filekey.app, and nobody else, may open this page in a frame (v113.js). Where there's a frame-ancestors, browsers leave
+# X-Frame-Options aside.
+/web/v113/
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src https://media.filekey.app; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors https://v113.filekey.app; form-action 'none'; upgrade-insecure-requests
+
+# The Mac app's passkeys need this one: the file has no ending that would tell its type.
+/.well-known/apple-app-site-association
+  Content-Type: application/json
+
+# Vercel sends these two types by itself, Cloudflare doesn't. It never says which text encoding a file has. The pages do.
+/mac/FileKey.dmg
+  Content-Type: application/x-apple-diskimage
+/source.txt
+  Content-Type: text/plain; charset=utf-8
+
+# Browsers keep images and fonts for four hours. As long as Vercel has the site, that comes from filekey.app's settings at
+# Cloudflare, which don't count for a site that Cloudflare hosts itself.
+/fonts/*
+  Cache-Control: public, max-age=14400, must-revalidate
+/*.svg
+  Cache-Control: public, max-age=14400, must-revalidate
+/*.webp
+  Cache-Control: public, max-age=14400, must-revalidate
+/*.jpg
+  Cache-Control: public, max-age=14400, must-revalidate
+/*.png
+  Cache-Control: public, max-age=14400, must-revalidate
+# The videos are at media.filekey.app. These two are for pages that were open before they moved there.
+/*.mp4
+  Cache-Control: public, max-age=14400, must-revalidate
+
+# The scripts and the icons. "!" drops what the rule for every .png says. Otherwise both would be sent.
+/dist/*
+  Cache-Control: no-cache
+/sw.js
+  Cache-Control: no-cache
+/home.js
+  Cache-Control: no-cache
+/blog.js
+  Cache-Control: no-cache
+/v113.js
+  Cache-Control: no-cache
+/favicon.ico
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/apple-touch-icon.png
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/icon-192.png
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/icon-512.png
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+# Search engines get filekey.app only, not go.filekey.app or another address in front of it, and not Cloudflare's own ones.
+https://:name.filekey.app/*
+  X-Robots-Tag: noindex, nofollow
+https://:worker.:account.workers.dev/*
+  X-Robots-Tag: noindex, nofollow

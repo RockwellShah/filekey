@@ -51,15 +51,20 @@ export function deploymentRpId(): string {
   return parts.length > 2 ? parts.slice(-2).join(".") : host;
 }
 
-/** A passkey was saved, but it can't do PRF. */
+/** This passkey can't do PRF, so it can't encrypt files. One that was being created has been saved all the same. */
 export class PasskeyWithoutPrf extends Error {}
+
+/** A passkey that has just been created. `id` is what the browser calls it, and `descriptor` is how it wants to hear that. */
+export interface NewPasskey { id: string; descriptor: PublicKeyCredentialDescriptor }
 
 /**
  * Enroll a new passkey with the PRF extension enabled (§4.1). Throws PasskeyWithoutPrf if it was saved but can't do PRF.
- * Returns nothing persistent — the credential is discoverable.
+ * Returns which one it is, for the sign-in right after this. Nothing persistent — the credential is discoverable. `signal`
+ * closes the browser's window.
  */
-export async function enrollPasskey(displayName: string): Promise<void> {
+export async function enrollPasskey(displayName: string, signal?: AbortSignal): Promise<NewPasskey> {
   const cred = (await navigator.credentials.create({
+    signal,
     publicKey: {
       rp: { id: deploymentRpId(), name: "FileKey" },
       user: { id: bs(randomBytes(16)), name: displayName || "FileKey", displayName: displayName || "FileKey" },
@@ -89,24 +94,31 @@ export async function enrollPasskey(displayName: string): Promise<void> {
 
   if (!cred) throw new Error("passkey creation returned null");
   const ext = cred.getClientExtensionResults() as { prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } } };
-  // Some give the PRF secret right away. It isn't used (the sign-in after this gives it), so scrub it (best-effort).
+  // Some give the PRF secret right away. It isn't used, so scrub it (best-effort). Files are encrypted with what the
+  // sign-in after this gives: that's the secret that has to come back every time, so it's also the one to start with.
   const first = ext.prf?.results?.first;
   if (first) new Uint8Array(first).fill(0);
   // One that gave it can do PRF, even if it doesn't say so.
   if (!ext.prf?.enabled && !first) {
     throw new PasskeyWithoutPrf("this authenticator/browser does not support the PRF extension");
   }
+  const transports = (cred.response as AuthenticatorAttestationResponse).getTransports?.() as AuthenticatorTransport[] | undefined;
+  return { id: cred.id, descriptor: { type: "public-key", id: cred.rawId, transports } };
 }
 
 /**
- * Perform a PRF assertion and return the 32-byte prf_secret (§4.1).
- * Uses a discoverable-credential get() with no allowCredentials.
+ * Perform a PRF assertion and return the 32-byte prf_secret (§4.1), and what the browser calls the passkey that it's from.
+ * Throws PasskeyWithoutPrf if the passkey gives none.
+ * Uses a discoverable-credential get() with no allowCredentials, unless it has to be the one that has `only` just been created.
+ * `signal` closes the browser's window.
  */
-export async function getPrfSecret(): Promise<Uint8Array> {
+export async function getPrfSecret(signal?: AbortSignal, only?: NewPasskey): Promise<{ secret: Uint8Array; id: string }> {
   const assertion = (await navigator.credentials.get({
+    signal,
     publicKey: {
       rpId: deploymentRpId(),
       challenge: bs(randomBytes(32)),
+      allowCredentials: only && [only.descriptor],
       userVerification: "required", // MUST match enrollment: PRF returns a different secret without UV (see enrollPasskey)
       timeout: 60_000,
       extensions: {
@@ -118,10 +130,11 @@ export async function getPrfSecret(): Promise<Uint8Array> {
   if (!assertion) throw new Error("assertion returned null");
   const ext = assertion.getClientExtensionResults() as { prf?: { results?: { first?: ArrayBuffer } } };
   const first = ext.prf?.results?.first;
-  if (!first) {
-    throw new Error("no PRF output returned (authenticator may not support PRF, or no passkey enrolled here)");
+  if (!first) throw new PasskeyWithoutPrf("no PRF output returned");
+  const secret = new Uint8Array(first);
+  if (secret.length !== 32) {
+    secret.fill(0);
+    throw new Error(`PRF output is ${secret.length} bytes, expected 32`);
   }
-  const out = new Uint8Array(first);
-  if (out.length !== 32) throw new Error(`PRF output is ${out.length} bytes, expected 32`);
-  return out;
+  return { secret, id: assertion.id };
 }

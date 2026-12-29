@@ -1,4 +1,4 @@
-import { describe, test, expect } from "bun:test";
+import { describe, test, expect, spyOn } from "bun:test";
 import { unzipSync } from "fflate";
 import {
   Namespace,
@@ -12,6 +12,7 @@ import {
   type Metadata,
 } from "../src/index.js";
 import {
+  collectFromDrop,
   zipBundleToBlob,
   crc32,
   zipLocalHeader,
@@ -36,6 +37,95 @@ function items(): BundleItem[] {
   ];
 }
 const entriesOf = (u: Uint8Array) => Object.keys(unzipSync(u)).sort();
+
+describe("what was dropped", () => {
+  // Enough of the browser's side of it: its list is empty as soon as anything else gets a turn. `unreadable` is what the person
+  // may not look into, or what's gone by now.
+  type Entry = { name: string };
+  const entry = (name: string, inside?: Entry[], unreadable = false): Entry => ({
+    name, isFile: !inside, isDirectory: !!inside,
+    file: (done: (f: File) => void, failed: (e: Error) => void) => (unreadable ? failed(new DOMException("gone", "NotFoundError")) : done(new File([name], name))),
+    createReader: () => {
+      const batches = [inside!, []];
+      return { readEntries: (done: (batch: Entry[]) => void, failed: (e: Error) => void) => (unreadable ? failed(new DOMException("no", "NotReadableError")) : done(batches.shift()!)) };
+    },
+  }) as Entry;
+  type Item = { kind: string; webkitGetAsEntry?: () => unknown; getAsFile: () => File | null };
+  function drop(items: Item[]): DataTransfer {
+    let gone = false;
+    queueMicrotask(() => (gone = true));
+    const now = <T>(get: () => T) => () => (gone ? null : get());
+    return {
+      get items() {
+        return items.map((i) => ({ ...i, webkitGetAsEntry: i.webkitGetAsEntry && now(i.webkitGetAsEntry), getAsFile: now(i.getAsFile) }));
+      },
+    } as unknown as DataTransfer;
+  }
+  const paths = async (items: Item[]) => (await collectFromDrop(drop(items))).map((i) => [i.path, i.fromFolder]);
+  const none = () => null;
+
+  test("files, folders and what's in them, and folders with nothing in them", async () => {
+    const photos = entry("Photos", [entry("a.jpg"), entry("more", [entry("b.jpg")]), entry("empty", [])]);
+    expect(await paths([{ kind: "file", webkitGetAsEntry: () => entry("x.txt"), getAsFile: none }, { kind: "file", webkitGetAsEntry: () => photos, getAsFile: none }])).toEqual([
+      ["x.txt", false], ["Photos/a.jpg", true], ["Photos/more/b.jpg", true], ["Photos/empty/", true],
+    ]);
+  });
+
+  test("something that isn't on the disk comes along too, next to something that is", async () => {
+    const picture: Item = { kind: "file", webkitGetAsEntry: none, getAsFile: () => new File(["png"], "image.png") };
+    const onDisk: Item = { kind: "file", webkitGetAsEntry: () => entry("x.txt"), getAsFile: none };
+    expect(await paths([onDisk, picture])).toEqual([["x.txt", false], ["image.png", false]]);
+    expect(await paths([{ kind: "file", getAsFile: () => new File([], "old browser.txt") }])).toEqual([["old browser.txt", false]]);
+  });
+
+  test("a folder that can't be read, or not all of it, is named, and the rest comes along", async () => {
+    const quiet = spyOn(console, "error").mockImplementation(() => {});
+    const onDisk = (e: Entry): Item => ({ kind: "file", webkitGetAsEntry: () => e, getAsFile: none });
+    const photos = entry("Photos", [entry("a.jpg"), entry("private", [], true)]);
+    const music = entry("Music", [entry("b.mp3"), entry("gone.mp3", undefined, true)]);
+    const found = await collectFromDrop(drop([photos, entry("x.txt"), music, entry("Papers", [entry("c.pdf")]), entry("gone.txt", undefined, true)].map(onDisk)));
+    expect(found.map((i) => [i.path, i.fromFolder, !!i.unreadable])).toEqual([
+      ["Photos", false, true], ["x.txt", false, false], ["Music", false, true], ["Papers/c.pdf", true, false], ["gone.txt", false, true],
+    ]);
+    expect(quiet).toHaveBeenCalledTimes(3);
+    quiet.mockRestore();
+  });
+
+  test("two folders of the same name aren't mixed up", async () => {
+    const onDisk = (e: Entry): Item => ({ kind: "file", webkitGetAsEntry: () => e, getAsFile: none });
+    expect(await paths([entry("Photos", [entry("a.jpg")]), entry("Photos", [entry("a.jpg"), entry("more", [])]), entry("Photos", [])].map(onDisk))).toEqual([
+      ["Photos/a.jpg", true], ["Photos (2)/a.jpg", true], ["Photos (2)/more/", true], ["Photos (3)/", true],
+    ]);
+  });
+
+  test("nor are two that a Mac or Windows takes for the same", async () => {
+    const onDisk = (e: Entry): Item => ({ kind: "file", webkitGetAsEntry: () => e, getAsFile: none });
+    const [one, two] = ["r\u00e9sum\u00e9.txt", "Re\u0301sume\u0301.txt"], greek = ["\u1fb4", "\u1fb3\u0301"]; // two ways to write an é, and an ᾴ
+    expect(await paths([entry("Photos", [entry("a.jpg")]), entry("photos", [entry("a.jpg")]), entry(one), entry(two), entry("Straße"), entry("STRASSE"), ...greek.map((name) => entry(name))].map(onDisk))).toEqual([
+      ["Photos/a.jpg", true], ["photos (2)/a.jpg", true], [one, false], [two.replace(".", " (2)."), false], ["Straße", false], ["STRASSE (2)", false], [greek[0]!, false], [`${greek[1]} (2)`, false],
+    ]);
+    // Files can be chosen from different places too, in a list of search results say. What's inside a folder keeps its names.
+    const chosen = (path: string, fromFolder: boolean): BundleItem => ({ path, file: new File([path], path.split("/").pop()!), fromFolder });
+    const zip = async (...items: BundleItem[]) => entriesOf(new Uint8Array(await (await zipBundleToBlob(items)).arrayBuffer()));
+    expect(await zip(chosen("a.txt", false), chosen("A.txt", false))).toEqual(["A (2).txt", "a.txt"]);
+    expect(await zip(chosen("src/readme", true), chosen("src/README", true))).toEqual(["src/README", "src/readme"]);
+  });
+
+  test("nor is a file that has the name of a folder, or of another file", async () => {
+    const onDisk = (e: Entry): Item => ({ kind: "file", webkitGetAsEntry: () => e, getAsFile: none });
+    const pasted: Item = { kind: "file", webkitGetAsEntry: none, getAsFile: () => new File([], "a.txt") };
+    const all = [entry("Photos", [entry("a.jpg")]), entry("Photos", [entry("a.jpg")]), entry("Photos (2)"), entry("a.txt"), entry("Photos")].map(onDisk);
+    const expected = ["Photos/a.jpg", "Photos (2)/a.jpg", "Photos (2) (2)", "a.txt", "Photos (3)", "a (2).txt"];
+    const found = await collectFromDrop(drop([...all, pasted]));
+    expect(found.map((i) => i.path)).toEqual(expected);
+    // Those are their names in the archive, too, and no tool that unpacks it finds a file where a folder has to be.
+    expect(entriesOf(new Uint8Array(await (await zipBundleToBlob(found)).arrayBuffer()))).toEqual([...expected].sort());
+  });
+
+  test("text and links aren't files", async () => {
+    expect(await paths([{ kind: "string", webkitGetAsEntry: none, getAsFile: none }])).toEqual([]);
+  });
+});
 
 async function collectGen(gen: AsyncGenerator<Uint8Array>): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
@@ -234,6 +324,24 @@ describe("zip writer (web/bundle.ts)", () => {
     const out = await zipBundleToBlob([big, fileItem("F/after.txt", new Uint8Array(3))], () => { reads++; cancelled = true; }, () => cancelled);
     expect(out.size).toBe(0);
     expect(reads).toBe(1); // stopped after the first 4 MB slice
+  });
+
+  test("two of the same name both stay, in the same folder and with the same ending", async () => {
+    const one = new Uint8Array(1);
+    const twice = ["v1.2/notes", "v1.2/a.tar.gz", "F/.env", "v1.2/empty/"].flatMap((path) => [path, path, path]);
+    const zip = await zipBytes(twice.map((path) => (path.endsWith("/") ? { path, file: new File([], "empty"), fromFolder: true } : fileItem(path, one))));
+    expect(readZip(zip).entries.map((e) => e.name)).toEqual([
+      "v1.2/notes", "v1.2/notes (2)", "v1.2/notes (3)",
+      "v1.2/a.tar.gz", "v1.2/a.tar (2).gz", "v1.2/a.tar (3).gz",
+      "F/.env", "F/.env (2)", "F/.env (3)",
+      "v1.2/empty/", "v1.2/empty (2)/", "v1.2/empty (3)/",
+    ]);
+  });
+
+  test("a file that can't be read is named", async () => {
+    const gone = { size: 3, name: "b.txt", slice: () => ({ arrayBuffer: () => Promise.reject(new DOMException("gone", "NotFoundError")) }) };
+    const err = await zipBundleToBlob([fileItem("F/a.txt", new Uint8Array(1)), { path: "F/b.txt", file: gone as unknown as File, fromFolder: true }]).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "NotFoundError", file: "F/b.txt" });
   });
 
   test("a name too long for a zip's 16-bit length is refused", async () => {

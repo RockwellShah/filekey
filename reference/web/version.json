@@ -1,6 +1,16 @@
 {
-  "current": "1.13.2",
+  "current": "1.14",
   "releases": {
+    "1.14": {
+      "date": "2026-12-28",
+      "notes": [
+        "FileKey on the web is much simpler now: one box for your files, and your passkey encrypts or decrypts them.",
+        "FileKey now asks for your passkey every time, like the desktop apps do. Files you choose together need it just once.",
+        "To get files from someone, send them your link. It's in the menu, and they don't need FileKey or an account.",
+        "Share keys and contacts are gone. Files that others have encrypted for you still open, and links you've already sent keep working.",
+        "If you still need the version before this one, it's at v113.filekey.app, with your passkey and your contacts."
+      ]
+    },
     "1.13.2": {
       "date": "2026-12-23",
       "notes": [

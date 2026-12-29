@@ -1,0 +1,21 @@
+# Cloudflare's redirects. Vercel reads the same ones from ../vercel.json (see _headers).
+/web /web/ 308
+/feed.xml https://filekey.substack.com/feed 307
+/blog https://filekey.substack.com 307
+
+# Four old posts: the guide has replaced them.
+/blog/passkey-to-encryption-key /passkey-encryption/ 308
+/blog/passkey-to-encryption-key/ /passkey-encryption/ 308
+/blog/what-happens-if-you-lose-your-passkey /passkey-encryption/ 308
+/blog/what-happens-if-you-lose-your-passkey/ /passkey-encryption/ 308
+/blog/what-is-a-filekey-file /passkey-encryption/ 308
+/blog/what-is-a-filekey-file/ /passkey-encryption/ 308
+/blog/encrypt-a-file-on-iphone /passkey-encryption/ 308
+/blog/encrypt-a-file-on-iphone/ /passkey-encryption/ 308
+
+# These two pages keep their address. Without these lines, Cloudflare sends visitors on to /recover and /selftest.
+/recover.html /recover 200
+/selftest.html /selftest 200
+
+# Cloudflare wants addresses with a * last.
+/blog/* https://filekey.substack.com 307

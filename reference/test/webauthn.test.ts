@@ -6,6 +6,8 @@ import { enrollPasskey, PasskeyWithoutPrf } from "../web/webauthn.js";
 describe("enrollPasskey", () => {
   let asked: PublicKeyCredentialCreationOptions;
   let prf: { enabled?: boolean; results?: { first: ArrayBuffer } } | undefined;
+  const id = new ArrayBuffer(16);
+  let response: { getTransports?: () => string[] } = {};
   const page = globalThis as unknown as { location?: unknown };
   const place = page.location;
   const credentials = Object.getOwnPropertyDescriptor(navigator, "credentials");
@@ -17,7 +19,7 @@ describe("enrollPasskey", () => {
       value: {
         create: async ({ publicKey }: { publicKey: PublicKeyCredentialCreationOptions }) => {
           asked = publicKey;
-          return { getClientExtensionResults: () => ({ prf }) };
+          return { id: "the new one", rawId: id, response, getClientExtensionResults: () => ({ prf }) };
         },
       },
     });
@@ -35,6 +37,13 @@ describe("enrollPasskey", () => {
     expect([...new Uint8Array(extensions!.prf!.eval!.first as ArrayBuffer)]).toEqual([...PRF_INPUT_SALT]);
     expect(asked.rp.id).toBe("filekey.app");
     expect(asked.authenticatorSelection).toEqual({ residentKey: "required", userVerification: "required" });
+  });
+
+  test("says which passkey it is, and how to reach it where the browser knows that", async () => {
+    prf = { enabled: true };
+    expect(await enrollPasskey("FileKey")).toEqual({ id: "the new one", descriptor: { type: "public-key", id, transports: undefined } });
+    response = { getTransports: () => ["internal", "hybrid"] };
+    expect(await enrollPasskey("FileKey")).toEqual({ id: "the new one", descriptor: { type: "public-key", id, transports: ["internal", "hybrid"] } });
   });
 
   test("scrubs a PRF secret that comes at once", async () => {
