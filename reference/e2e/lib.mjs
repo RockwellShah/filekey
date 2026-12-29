@@ -197,9 +197,14 @@ export async function firstVisit(browser, filePath) {
   }
 }
 
-/** Someone who has lost their passkey, in the recovery tool, with the words that were shown and a file. */
+/** Someone who has lost their passkey, in the recovery tool, with the words that were shown and a file. The eye hides the words. */
 async function openWithCode(page, words, { name, bytes }) {
   await page.fill("#rec", words.join(" "));
+  const looks = () => page.$eval("#rec", (field) => getComputedStyle(field).webkitTextSecurity);
+  for (const wanted of ["disc", "none", "disc"]) {
+    await page.click("#eye");
+    if (await looks() !== wanted) throw new Error(`the eye in the recovery code's field: ${await looks()} instead of ${wanted}`);
+  }
   await page.setInputFiles("#picker", { name, mimeType: "", buffer: bytes });
   await page.click("#go");
   await page.waitForSelector("#out .res, #msg:not([hidden])", { timeout: 60000 });

@@ -244,8 +244,12 @@ write(join(webDir, "recovery", "index.html"), layout({
 .rec h1+p{margin:14px 0 0;}
 .rec label{display:block;margin:26px 0 8px;font-size:15px;line-height:1.4;font-weight:600;color:var(--ink);}
 .rec textarea,.rec #drop{display:block;width:100%;margin:0;border-radius:16px;font:inherit;color:var(--ink);background:transparent;}
-.rec textarea{min-height:108px;padding:14px 16px;border:1px solid var(--border-strong);resize:vertical;field-sizing:content;}
+.rec textarea{min-height:108px;padding:14px 54px 14px 16px;border:1px solid var(--border-strong);resize:vertical;field-sizing:content;}
 .rec textarea::placeholder{color:var(--muted);opacity:1;}
+.rec .field{position:relative;}
+.rec #eye{position:absolute;top:5px;right:5px;width:44px;height:44px;padding:10px;border:0;border-radius:12px;background:none;color:var(--muted);cursor:pointer;-webkit-tap-highlight-color:transparent;}
+.rec #eye svg{display:block;}
+@media (hover:hover){.rec #eye:hover{color:var(--ink);}}
 .rec #drop{min-height:80px;padding:16px;border:2px dashed var(--ant);color:var(--link);font-weight:500;cursor:pointer;}
 .rec #drop.over{background:var(--lift);}
 @media (hover:hover){.rec #drop:hover{background:var(--lift);}}
@@ -272,7 +276,7 @@ write(join(webDir, "recovery", "index.html"), layout({
 <p>No passkey needed. Everything happens on this device.</p>
 <noscript><p>This page needs JavaScript.</p></noscript>
 <label for="rec">Your recovery code</label>
-<textarea id="rec" rows="3" placeholder="Your 24 words" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea>
+<div class="field"><textarea id="rec" rows="3" placeholder="Your 24 words" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea><button id="eye" type="button"></button></div>
 <label for="drop">Your .filekey files</label>
 <button id="drop" type="button"><span class="by-mouse">Drop files here, or click to choose</span><span class="by-touch">Choose Files</span></button>
 <input id="picker" type="file" multiple hidden>
