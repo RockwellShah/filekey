@@ -3,10 +3,12 @@ web/dist/
 web/source.txt
 web/recover.html
 web/sitemap.xml
+web/passkey-encryption/
 web/privacy/
 web/terms/
 web/license/
 web/changelog/
+web/404.html
 # Output of the old blog build (the blog was removed in Nov 2026), ignored so a stale local copy is never committed.
 web/blog/
 web/feed.xml

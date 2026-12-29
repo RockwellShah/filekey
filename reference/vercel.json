@@ -1,10 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "bun install --frozen-lockfile --ignore-scripts",
   "buildCommand": "bun run build:vercel",
   "outputDirectory": "web",
   "framework": null,
   "redirects": [
     { "source": "/web", "destination": "/web/", "permanent": true },
+    { "source": "/blog/(passkey-to-encryption-key|what-happens-if-you-lose-your-passkey|what-is-a-filekey-file|encrypt-a-file-on-iphone)(/?)", "destination": "/passkey-encryption/", "permanent": true },
     { "source": "/blog", "destination": "https://filekey.substack.com", "permanent": false },
     { "source": "/blog/(.*)", "destination": "https://filekey.substack.com", "permanent": false },
     { "source": "/feed.xml", "destination": "https://filekey.substack.com/feed", "permanent": false }
@@ -15,7 +17,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; upgrade-insecure-requests"
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src https://media.filekey.app; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; upgrade-insecure-requests"
         },
         { "key": "Strict-Transport-Security", "value": "max-age=63072000; includeSubDomains; preload" },
         { "key": "X-Content-Type-Options", "value": "nosniff" },

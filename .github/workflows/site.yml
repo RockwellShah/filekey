@@ -1,0 +1,39 @@
+# Puts the site on Cloudflare: the branch staging at go.filekey.app, main at filekey.app. Each branch has a key of its own, which
+# can change that branch's copy and nothing else (on GitHub: Settings, Environments).
+name: site
+
+on:
+  push:
+    branches: [main, staging]
+    paths: ["reference/**", ".github/workflows/site.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }} # one at a time, and of those that wait only the newest
+
+defaults:
+  run:
+    working-directory: reference
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: npm install --global "$(node -p 'require("./package.json").packageManager')" # bun@…, the version that Vercel has
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun test
+      - run: bun run build:site
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # for the number of stars (web/build-stars.ts). It can only read.
+      - run: node_modules/.bin/wrangler deploy --env="$COPY" --message="$GITHUB_SHA"
+        env:
+          COPY: ${{ github.ref_name == 'staging' && 'staging' || '' }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

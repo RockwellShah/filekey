@@ -1,0 +1,22 @@
+{
+  // filekey.app on Cloudflare: the plain files in web/ after the build, with the rules in web/_headers and web/_redirects.
+  // No code of ours runs on the server.
+  //
+  // .github/workflows/site.yml puts every push to staging and main here. Vercel does the same on its side (vercel.json), as long as
+  // an address still comes from there: go.filekey.app switches first, filekey.app later. The switch is a route for each of them in
+  // Cloudflare's dashboard. Routes written in here would make it with the next deploy, so leave them out.
+  //
+  // package.json names the version of Bun that Vercel has, so the scripts come out the same, byte for byte, wherever the site is
+  // built. Cloudflare's tool, wrangler, is a dev dependency, so bun.lock fixes the version of everything in it.
+  //
+  // bun run build:site && npx wrangler dev     tries it on your own computer
+  // npx wrangler deploy --env=""               "filekey", from the branch main
+  // npx wrangler deploy --env=staging          "filekey-staging", from the branch staging
+  // npx wrangler preview                       an address of its own for any other branch
+  "name": "filekey",
+  "compatibility_date": "2026-12-17",
+  "assets": { "directory": "./web", "not_found_handling": "404-page" }, // web/404.html, from web/build-pages.ts
+  "workers_dev": true,
+  "previews": {},
+  "env": { "staging": {} }
+}
