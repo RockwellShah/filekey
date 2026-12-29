@@ -37,12 +37,15 @@ export type Step =
   | { at: "ask"; why: Why; make: boolean; press: boolean; only?: NewPasskey; place?: Place }
   | { at: "shutout"; why: Why; only?: NewPasskey; place?: Place }
   | { at: "work"; doing: "reading" | "encrypting" | "decrypting" | "saving"; name: string; done: number; total: number; place?: Place }
-  /** `send`: it can also be shared, with another app or a device nearby. `failed`: that has just been tried, and didn't work. */
-  | { at: "ready"; made: Made; name: string; place?: Place; send: boolean; failed?: boolean }
+  /**
+   * `send`: it can also be shared, with another app or a device nearby. `failed`: what has just been tried, and didn't work.
+   * `emptied`: it isn't in the place that was chosen for it, and whatever was there before is gone.
+   */
+  | { at: "ready"; made: Made; name: string; place?: Place; send: boolean; failed?: "save" | "send"; emptied?: boolean }
   /** They want to start over, and what's ready hasn't been saved. */
-  | { at: "sure"; made: Made; name: string; place?: Place }
+  | { at: "sure"; made: Made; name: string; place?: Place; emptied?: boolean }
   /** `original`: what was encrypted is still there, too. */
-  | { at: "saved"; made: Made; name: string; how: How; many: boolean; original: boolean; keepOpen: boolean; place: Place }
+  | { at: "saved"; made: Made; name: string; how: How; many: boolean; original: boolean; keepOpen: boolean }
   /** It was shared. */
   | { at: "sent"; made: Made; name: string; many: boolean; original: boolean; keepOpen: boolean }
   /**
@@ -57,12 +60,12 @@ export type Step =
   | { at: "how" } | { at: "works" }
   /** `over`: closing it brings back what's under it. `file`: which one it is, where it isn't the one in line. */
   | { at: "trouble"; what: Trouble; why: Why; over?: boolean; place?: Place; keepOpen?: boolean; file?: string; site?: string };
-type How = Exclude<Saved["how"], "cancelled">;
+type How = Exclude<Saved["how"], "cancelled" | "failed">;
 
 /** What a button does. The page takes care of the first ones itself. */
 export type Action =
   | "files" | "folder" | "copy" | "sendLink" | "leave"
-  | "use" | "other" | "create" | "save" | "again" | "send" | "retry" | "skip" | "code" | "link" | "how" | "works" | "close" | "restart";
+  | "use" | "other" | "create" | "save" | "again" | "download" | "send" | "retry" | "skip" | "code" | "link" | "how" | "works" | "close" | "restart";
 
 /** Everything outside this file. */
 export interface Outside {
@@ -84,7 +87,8 @@ export interface Outside {
   kindOf(file: Blob): Promise<"ours" | "unknown" | "other">;
   encrypt(parcel: Parcel, to: { self: Identity } | { link: DecodedShareKey }, onProgress: Progress): Going<Blob>;
   decrypt(file: Blob, identity: Identity, onProgress: Progress): Going<Decrypted>;
-  saveFile(blob: Blob, name: string, onProgress: Progress, signal: AbortSignal): Promise<Saved>;
+  /** `toDownloads`: it doesn't ask where to. */
+  saveFile(blob: Blob, name: string, onProgress: Progress, signal: AbortSignal, toDownloads: boolean): Promise<Saved>;
   canSend(blob: Blob, name: string): boolean;
   sendFile(blob: Blob, name: string): Promise<"sent" | "cancelled" | "failed">;
   canSendLink(): boolean;
@@ -115,8 +119,11 @@ export interface Notes {
 type InLine = { pick: number };
 type Doable = InLine & ({ is: "encrypt"; parcel: Parcel } | { is: "decrypt"; file: File });
 type Job = Doable | (InLine & { is: "oldFile" | "unknownFile" | "unreadable"; file: File });
-/** `bundle`: the .zip that went into it, if it's one. `original`: nothing was saved where what went into it may have been. */
-interface Result { blob: Blob; name: string; made: Made; bundle?: string; original: boolean }
+/**
+ * `bundle`: the .zip that went into it, if it's one. `original`: nothing was saved where what went into it may have been.
+ * `emptied`: a place was chosen for it, and then it wasn't saved there.
+ */
+interface Result { blob: Blob; name: string; made: Made; bundle?: string; original: boolean; emptied?: boolean }
 
 /** Files that the first FileKey made have no FKEY header, only the name. That app still opens them, at v1.filekey.app. */
 const OLD_NAME = /\.(shared[._])?filekey$/i;
@@ -228,7 +235,7 @@ export class Flow {
 
   /** The page could be loaded again now, and nothing would be gone. */
   get idle(): boolean {
-    return ["start", "saved", "sent"].includes(this.step.at) && !this.more && !this.busy && !this.downloading;
+    return ["start", "saved", "sent"].includes(this.step.at) && !this.busy && !this.downloading;
   }
 
   // ---- what the person does ----
@@ -284,9 +291,9 @@ export class Flow {
         // A new one may do as well, but it's no help with what an old one encrypted.
         return ["encrypt", "link"].includes(this.why.to) ? this.askWhich() : void this.usePasskey(true);
       case "create": return void this.createPasskey();
-      case "save": case "again":
-        if (step.at === "sure") this.show(this.before.pop()!); // whatever comes of it, that question is done with
-        return void this.save();
+      case "save": case "again": case "download":
+        if (step.at === "sure") this.resume(this.before.pop()!); // whatever comes of it, that question is done with
+        return void this.save(action === "download");
       case "send": return void this.send();
       case "retry": return this.go();
       case "skip":
@@ -305,10 +312,11 @@ export class Flow {
     const { step } = this;
     if (this.isHome(step)) return;
     if (step.at === "ready") {
-      this.begin(); // ends saving it, if the disk doesn't answer
+      const asking = this.saving === this.run; // by now, a place may be chosen, on a disk that doesn't answer
+      this.begin(); // ends that
       this.before.push(step);
       const { made, name, place } = step;
-      return this.show({ at: "sure", made, name, place });
+      return this.show({ at: "sure", made, name, place, emptied: asking || this.result!.emptied });
     }
     if (this.saving === this.run) {
       if (step.at === "work") this.stop?.(); // and then save() shows the result again
@@ -435,8 +443,8 @@ export class Flow {
   /** Back to the files' own step. */
   private resume(own: Step): void {
     if (own.at === "which") return this.askWhich(); // a passkey may have been created in the meantime
-    // This file is done with, and there's another one. Only if it isn't where it was meant to be, they should read that first.
-    if (this.more && (own.at === "sent" || (own.at === "saved" && own.how !== "instead"))) return this.next();
+    if (own.at === "ready") return this.showResult(own.failed);
+    if (this.more && (own.at === "saved" || own.at === "sent")) return this.next(); // this file is done with, and there's another one
     this.show("place" in own ? { ...own, place: this.place } : own); // and more files may have joined
   }
 
@@ -488,9 +496,9 @@ export class Flow {
   }
 
   /** It's ready to be saved or shared. */
-  private showResult(failed = false): void {
-    const { made, name, blob } = this.result!;
-    this.show({ at: "ready", made, name, place: this.place, send: !failed && this.o.canSend(blob, name), failed });
+  private showResult(failed?: "save" | "send"): void {
+    const { made, name, blob, emptied } = this.result!;
+    this.show({ at: "ready", made, name, place: this.place, send: failed !== "send" && this.o.canSend(blob, name), failed, emptied });
   }
 
   private async reason(e: Error, job: Job, size: number): Promise<Trouble> {
@@ -501,34 +509,36 @@ export class Flow {
     return (await this.o.tooBigFor(size * 2)) ? "noSpace" : "failed";
   }
 
-  private async save(): Promise<void> {
+  private async save(toDownloads: boolean): Promise<void> {
     const { result, step } = this;
     if (!result) return;
     const quit = new AbortController();
     const run = this.saving = this.begin(() => quit.abort());
     const { how, name, emptied } = await this.o.saveFile(result.blob, result.name, (done, total) => {
       if (run === this.run) this.show({ at: "work", doing: "saving", name: result.name, done, total });
-    }, quit.signal).catch((e): Saved => {
+    }, quit.signal, toDownloads).catch((e): Saved => {
       console.error("FileKey: saving didn't work.", e);
-      return { how: "cancelled", name: "", emptied: true };
+      return { how: "failed", name: "" };
     });
     // The browser empties a place as soon as it's chosen. That may have been the original's, which has no .filekey at its end.
-    if (how === "instead" || !/\.filekey$/i.test(name)) result.original = false;
+    if (!/\.filekey$/i.test(name)) result.original = false;
+    result.emptied ||= emptied;
     if (run !== this.run) return;
     this.saving = -1;
     this.stop = null;
-    // It was given up halfway, or it couldn't be written there. (Closing the browser's window before that is neither.)
-    if (emptied || how === "instead") this.forget();
-    // Or it's where this one was before, also if that's in the downloads. Then that one is gone now.
-    if (emptied && step.at === "saved") return this.showResult();
+    // It couldn't be written there, or it was given up halfway. (Closing the browser's window before that is neither.) It isn't
+    // downloaded without being asked: that leaves a copy where they didn't want one. And if it was saved before, that may have
+    // been in the same place, so it counts as not saved again.
+    if (how === "failed" || emptied) {
+      this.forget();
+      return this.showResult(how === "failed" ? "save" : undefined);
+    }
     if (how === "cancelled") return this.show(step);
     if (result.bundle) this.bundles.add(result.bundle);
     const { size } = result.blob;
-    if (how !== "saved" && size >= BIG) this.downloads = Math.max(this.downloads, this.o.now() + downloadTime(size));
-    const { downloading: keepOpen, place } = this, { made, bundle, original } = result;
-    const saved = { at: "saved", made, name, how, many: !!bundle, original, keepOpen, place } as const;
-    if (how === "instead") this.show(saved); // it isn't where it was meant to be, so that comes first
-    else this.end(saved, how);
+    if (how === "handed" && size >= BIG) this.downloads = Math.max(this.downloads, this.o.now() + downloadTime(size));
+    const { made, bundle, original } = result;
+    this.end({ at: "saved", made, name, how, many: !!bundle, original, keepOpen: this.downloading }, how);
   }
 
   private async send(): Promise<void> {
@@ -540,7 +550,7 @@ export class Flow {
     if (run !== this.run) return;
     this.sharing.run = -1;
     if (how === "cancelled") return;
-    if (how === "failed") return this.showResult(true); // it isn't saved without being asked: that leaves a copy behind
+    if (how === "failed") return this.showResult("send");
     const { made, name, bundle, original } = result;
     if (bundle) this.bundles.add(bundle);
     this.end({ at: "sent", made, name, many: !!bundle, original, keepOpen: this.downloading }, "sent");

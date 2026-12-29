@@ -13,7 +13,7 @@ FileKey runs in your browser at **[filekey.app/web](https://filekey.app/web/)**.
    The first time, FileKey creates one with you. It's kept in your password manager or security key (iCloud Keychain, Google Password Manager, 1Password, a YubiKey, etc.). FileKey asks for it every time. Files that you drop in together need it once, unless you leave them waiting for 5 minutes.
 
 3. **Save the encrypted file**<br>
-   It's called `name.filekey`. Your original stays where it is, not encrypted. Several files or a folder become one `.zip.filekey`. On an iPhone, an iPad, or in Safari on a Mac, you can also share it right away, with AirDrop for example, if it isn't bigger than 250 MB. It only opens with your passkey, or with its recovery code.
+   It's called `name.filekey`. Your original stays where it is, not encrypted. Before you delete it, make sure that the encrypted file is there. Several files or a folder become one `.zip.filekey`. On an iPhone, an iPad, or in Safari on a Mac, you can also share it right away, with AirDrop for example, if it isn't bigger than 250 MB. It only opens with your passkey, or with its recovery code.
 
 4. **Drop it in again to decrypt it**<br>
    Your passkey opens it, and you save the file.

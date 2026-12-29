@@ -53,17 +53,22 @@ const DONE: Button = { does: "close", label: "Done", main: true };
 const WORKS: Button = { does: "works", label: "See What Works", main: true };
 const SKIP: Button = { does: "skip", label: "Skip This File" };
 const NEXT: Button = { does: "skip", label: "Next File", main: true };
+const DOWNLOAD: Button = { does: "download", label: "Save to Downloads" };
 const KEEP_OPEN = "Keep this page open until the download is done.";
 const ONLY_YOU = "Only you can open it.";
+/** The browser empties a file as soon as it's chosen to be replaced. Nobody can tell whether there was one. */
+const REPLACED = "If you were replacing a file, it’s already gone.";
 const RECOVERY_TOOL = { link: "recovery tool", href: "/recover.html", download: "filekey-offline-recovery.html" };
 
 const several = (place?: Place): place is Place => !!place && place.of > 1;
 const placeOf = (place?: Place) => (several(place) ? `${place.n} of ${place.of}` : undefined);
 /** There are more files behind this one. */
 const goesOn = (place?: Place) => !!place && place.n < place.of;
-/** What was encrypted is still there, too. */
-const originalOf = ({ made, many, original }: { made: Made; many: boolean; original: boolean }) =>
-  (made === "encrypted" && original ? [`Your original${many ? "s are" : " is"} still there, not encrypted.`] : []);
+/** What was encrypted is still there, too. `sure`: and what came out is where it should be. */
+const originalOf = ({ made, many, original }: { made: Made; many: boolean; original: boolean }, sure = true) =>
+  (made !== "encrypted" || !original ? [] : [
+    sure ? `Your original${many ? "s are" : " is"} still there, not encrypted.` : `Make sure it’s there before you delete your original${many ? "s" : ""}.`,
+  ]);
 
 function forWhat(why: Why): { text: string[] } | { name: { before: string; name: string } } {
   if (why.to === "code") return { text: ["to show your recovery code"] };
@@ -166,18 +171,23 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
     }
 
     case "ready": {
-      const { made, name, send, failed, place } = step, forThem = made === "forThem";
+      const { made, name, send, failed, emptied, place } = step, forThem = made === "forThem";
       const save: Button = { does: "save", label: "Save", icon: "download", main: !(forThem && send) };
       const share: Button = { does: "send", label: forThem ? "Send…" : "Share", icon: "share", main: forThem };
+      const wrong = [
+        ...(failed === "save" ? ["It couldn’t be saved there.", "Try another place."] : []),
+        ...(failed === "send" ? [`${forThem ? "Sending" : "Sharing"} didn’t work.`, "You can save it instead."] : []),
+        ...(emptied ? [REPLACED] : []),
+      ];
       return {
         icon: made === "decrypted" ? "unlocked" : "locked", x: "Start Over",
         title: made === "decrypted" ? "Decrypted" : made === "encrypted" ? "Encrypted with your passkey" : "Encrypted",
         name: { name },
         // Whoever shares it should know that before, not after.
-        text: failed ? [`${forThem ? "Sending" : "Sharing"} didn’t work.`, "You can save it instead."] : made === "encrypted" && send ? [ONLY_YOU] : [],
+        text: wrong.length ? wrong : made === "encrypted" && send ? [ONLY_YOU] : [],
         part: placeOf(place),
         buttons: !send ? [save] : forThem ? [save, share] : [share, save],
-        low: goesOn(place) ? [SKIP] : [],
+        low: [...(failed === "save" ? [DOWNLOAD] : []), ...(goesOn(place) ? [SKIP] : [])],
       };
     }
 
@@ -186,26 +196,24 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         icon: step.made === "decrypted" ? "unlocked" : "locked", x: "Cancel",
         title: "Start over without saving?",
         name: { name: step.name },
+        text: step.emptied ? [REPLACED] : [],
         part: placeOf(step.place),
         buttons: [{ does: "restart", label: "Start Over" }, { does: "save", label: "Save", icon: "download", main: true }],
       };
 
     case "saved": {
-      const { made, how } = step;
-      const missed = how === "instead" ? ["It couldn’t be saved where you chose."] : [];
+      const { made, name, how } = step, sure = how === "saved"; // of a download, the browser doesn't say how it went
       const more = step.keepOpen ? [KEEP_OPEN] : [];
-      const again: Button = { does: "again", label: "Save Again" };
-      const next = goesOn(step.place), x = next ? "Start Over" : undefined;
+      const then = { buttons: [DONE], low: [{ does: "again", label: "Save Again" }] } satisfies Partial<Screen>;
       if (made === "forThem") {
-        const place = how === "saved" ? "Any way you like." : "It’s in your downloads.";
-        return { icon: "plane", x, title: "Now send it to them", text: [...missed, place, "Only they can open it.", ...more], buttons: [next ? NEXT : DONE], low: [again] };
+        return { icon: "plane", title: "Now send it to them", text: [sure ? "Any way you like." : "Look for it in your downloads.", "Only they can open it.", ...more], ...then };
       }
       return {
-        icon: "check", x,
-        title: how === "saved" ? "Saved" : "Saved to your downloads",
-        text: [...missed, ...originalOf(step), ...more],
-        name: made === "decrypted" ? { name: step.name } : undefined,
-        buttons: [next ? NEXT : DONE], low: [again],
+        icon: sure ? "check" : "download",
+        title: sure ? "Saved" : "Check your downloads",
+        text: [...originalOf(step, sure), ...more],
+        name: made === "decrypted" || !sure ? { name } : undefined,
+        ...then,
       };
     }
 
