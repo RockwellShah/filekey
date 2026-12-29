@@ -474,27 +474,37 @@ html[data-theme="dark"] .failed_dp{border-color:#ff5a5255;}
 html[data-theme="dark"] .warning_dp{border-color:#f0b86a55;}
 </style>
 <style>
-/* Only in this copy: the line at the top. What the page above keeps in place up there moves down by the line's height. */
+/* Only in this copy: the line at the top. What the page above keeps in place up there moves down by the line's height, and back up
+   once the line is closed (older.js). Its X is right above the menu's icon. */
 :root{--older:40px;}
+html.older_closed{--older:0px;}
+html.older_closed #older{display:none;}
 #older{position:fixed;top:0;left:0;width:100%;height:var(--older);z-index:1200;display:flex;align-items:center;justify-content:center;gap:.4em;background:#eaf2fe;color:#0d0d0d;font-size:14px;line-height:1;white-space:nowrap;}
 #older a{padding:13px 0;color:#0e63d6;font-weight:500;text-decoration:none;}
 #older a:hover{color:#1377F9;}
-#older a:focus-visible{outline:2px solid #1377F9;outline-offset:-6px;}
+#older a:focus-visible, #older_close:focus-visible{outline:2px solid #1377F9;outline-offset:-6px;}
+#older_short{display:none;}
+#older_close{position:absolute;top:0;right:calc(5vw - 13px);width:40px;height:100%;padding:0;display:flex;align-items:center;justify-content:center;border:0;background:none;color:#0d0d0d99;cursor:pointer;}
+#older_close:hover{color:#0d0d0d;}
+#older_close svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;}
 #logo_container, #chiz_container{top:var(--older);}
 #main_container{padding-top:calc(15vh + var(--older));}
 html{scroll-padding-top:var(--older);} /* the changelog scrolls to just below the header */
-@media screen and (min-width:1081px){body::before{top:var(--older);}}
-@media (max-width:480px){#older{font-size:13px;}#older_start{display:none;}}
-@media (max-width:360px){#older{font-size:11.5px;}}
+@media screen and (min-width:1081px){body::before{top:var(--older);}#older_close{right:calc(25% - 13px);}}
+@media (max-width:520px){#older{justify-content:flex-start;padding-left:5vw;font-size:13px;}#older_start{display:none;}}
+@media (max-width:384px){#older_long{display:none;}#older_short{display:inline;}}
 html[data-theme="dark"] #older{background:#16263f;color:#f2f2f5;}
 html[data-theme="dark"] #older a{color:#79b3ff;}
 html[data-theme="dark"] #older a:hover{color:#a9cfff;}
+html[data-theme="dark"] #older_close{color:#f2f2f599;}
+html[data-theme="dark"] #older_close:hover{color:#f2f2f5;}
 </style>
 <script>/* apply saved theme before paint; default auto (follows the OS unless set to light), avoids a flash */try{var t=localStorage.getItem('filekey-theme');if(t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.dataset.theme='dark';var m=document.querySelector('meta[name="theme-color"]');if(m)m.content='#0c0c0e';}}catch(e){}</script>
+<script src="/older.js"></script>
 </head>
 <body>
 
-<div id=older><span><span id=older_start>This is </span>FileKey 1.13, an older version.</span><a href="https://filekey.app/web/">Go to the current one</a></div>
+<div id=older><span id=older_long><span id=older_start>This is </span>FileKey 1.13, an older version.</span><span id=older_short>Older version (1.13).</span><a href="https://filekey.app/web/">Go to the current one</a><button id=older_close type=button aria-label="Close"><svg viewBox="0 0 14 14" aria-hidden=true><path d="M2 2l10 10M12 2L2 12"/></svg></button></div>
 
 <div id=drag_window>
 	<div id=file_drag_zone></div>
@@ -575,6 +585,5 @@ html[data-theme="dark"] #older a:hover{color:#a9cfff;}
 </div>
 
 <script type="module" src="/dist/app.js"></script>
-<script src="/older.js"></script>
 </body>
 </html>

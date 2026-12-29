@@ -3,7 +3,7 @@
 This branch is the web app as filekey.app had it before 1.14: version 1.13.2, from `main` at `be7638b` (December 28, 2026). It's for people who still need it, for example for its contacts and share keys. It stays as it is, and it isn't meant to be merged.
 
 - [`site/`](site) is everything that v113.filekey.app serves. The three files that do the work, `dist/app.js`, `dist/worker.js` and `recover.html`, are the ones that filekey.app had that day, byte for byte.
-- What differs from 1.13.2 is in `git diff be7638b -- reference`: a line at the top that leads to the current version, the name "FileKey 1.13", no homepage or downloads, and a request to search engines to stay away.
+- What differs from 1.13.2 is in `git diff be7638b -- reference`: a line at the top that leads to the current version and can be closed, the name "FileKey 1.13", no homepage or downloads, and a request to search engines to stay away.
 - The same passkeys work there and on filekey.app, because FileKey asks for them under `filekey.app` on every address that ends in it. Contacts and settings don't come along: browsers keep them for each address by itself. Under Contacts, 1.13 has Export and Import.
 
 ## Where it runs

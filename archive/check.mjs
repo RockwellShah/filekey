@@ -251,6 +251,11 @@ const groups = {
     await page.goto(OLD + "/web/"); await page.waitForSelector('button:has-text("Unlock")');
     await page.click("#older a"); await page.waitForURL(LIVE + "/web/");
     check("the line's link leads to filekey.app/web/", page.url() === LIVE + "/web/");
+    await page.goto(OLD + "/web/"); await page.waitForSelector('button:has-text("Unlock")');
+    const places = () => page.evaluate(() => ["#older", "#logo_container"].map((part) => { const { top, height } = document.querySelector(part).getBoundingClientRect(); return part === "#older" ? height : top; }).join());
+    const open = await places(); await page.click("#older_close"); const closed = await places();
+    await page.reload(); await page.waitForSelector('button:has-text("Unlock")');
+    check("the line's X closes it, also for the next visit, and the page moves up", open === "40,40" && closed === "0,0" && (await places()) === "0,0", `${open} to ${closed}`);
     await context.close();
   },
 };
