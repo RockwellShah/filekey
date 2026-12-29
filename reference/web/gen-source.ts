@@ -27,6 +27,7 @@ const files = [
   "web/worker.ts",
   "web/save.ts",
   "web/recover.ts",
+  "web/typed-code.ts",
   "web/serve.ts",
   "web/sw.js",
   "web/manifest.json",
