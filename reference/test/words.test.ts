@@ -19,7 +19,7 @@ const MADE: Made[] = ["encrypted", "forThem", "decrypted"];
 
 /** Every step there is, in every form. */
 const STEPS: Step[] = [
-  { at: "start" }, { at: "works" }, { at: "recovery" }, { at: "bring" }, { at: "opened", by: new File([], "FileKey recovery code.txt.filekey") },
+  { at: "start" }, { at: "works" }, { at: "backup" }, { at: "bring" }, { at: "opened", by: new File([], "FileKey recovery code.txt.filekey") },
   ...PLACES.flatMap((place) => both.flatMap((known) => [WHYS[0]!, WHYS[3]!].map((why): Step => ({ at: "which", why, known, place })))),
   ...["FileKey", ""].flatMap((name) => both.map((backup): Step => ({ at: "name", name, usual: "FileKey", from: { at: "start" }, backup }))),
   ...both.map((several): Step => ({ at: "code", code: "abandon ".repeat(23) + "art", several })),
@@ -52,16 +52,15 @@ describe("every step", () => {
   test("has its words, and none that are left over from the code", () => {
     for (const { screen } of screens) {
       expect(screen.title).toBeTruthy();
-      const { title, text = [], facts = [], name, part, link, list = [], cards = [], note, buttons, low = [] } = screen;
-      const all = [title, ...text, ...facts, name?.before?.trim(), part, link?.lead, link?.button.label, ...list, note?.before.trim(), note?.link, note?.after, ...[...buttons, ...low].map((b) => b.label)];
-      for (const card of cards) all.push(card.title, card.text, card.button.label, card.low.label);
+      const { title, text = [], facts = [], name, part, link, list = [], rows = [], note, buttons, low = [] } = screen;
+      const all = [title, ...text, ...facts, name?.before?.trim(), part, link?.lead, link?.button.label, ...list, ...rows.flatMap(({ title, text }) => [title, text]), note?.before.trim(), note?.link, note?.after, ...[...buttons, ...low].map((b) => b.label)];
       for (const words of all) if (words) expect(words).not.toMatch(/undefined|null|NaN|\[object|'|—| $/);
     }
   });
 
   test("has one blue button at most, and room for the others", () => {
-    for (const { screen: { link, cards = [], buttons, low = [] } } of screens) {
-      const inside = [...(link ? [link.button] : []), ...cards.flatMap((card) => [card.button, card.low])];
+    for (const { screen: { link, buttons, low = [] } } of screens) {
+      const inside = link ? [link.button] : [];
       expect([...inside, ...buttons].filter((b) => b.main).length).toBeLessThanOrEqual(1);
       expect(buttons.length).toBeLessThanOrEqual(2);
       expect(low.filter((b) => b.main)).toHaveLength(0);
@@ -170,13 +169,11 @@ describe("what it says", () => {
     ] as Step[]) expect(screenOf(step, here).note).toMatchObject({ link: "recovery tool", href: "/recover.html" });
   });
 
-  test("Recovery has the code and the backup key side by side, each to get one and to use it", () => {
-    const { cards, buttons } = screenOf({ at: "recovery" }, here);
-    expect(cards!.map(({ title, button, low }) => [title, button, low])).toEqual([
-      ["Recovery code", { does: "showCode", label: "Show My Code" }, { does: "leave", label: "Use a Code", href: "/recovery/" }],
-      ["Backup key", { does: "setUp", label: "Set Up" }, { does: "bring", label: "Use My Backup" }],
-    ]);
-    expect(buttons).toEqual([]); // neither is more right than the other
+  test("before a backup is set up, it says what it's made of", () => {
+    const { rows, buttons, x } = screenOf({ at: "backup" }, here);
+    expect(rows!.map(({ title }) => title)).toEqual(["Backup key", "Encrypted recovery file"]);
+    expect(buttons).toEqual([{ does: "setUp", label: "Set Up", main: true }]);
+    expect(x).toBe("Cancel");
   });
 
   test("a new backup key says what it is, and where it goes", () => {

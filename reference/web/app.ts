@@ -216,17 +216,31 @@ window.addEventListener("drop", (e) => {
 
 const menu = $("menu"), menuButton = $("menuBtn"), cover = $("cover");
 const menuOpen = () => !cover.hidden;
+/** The menu's own lines, or the ones that "Recovery" has. */
+function showLevel(id: string): void {
+  menu.querySelectorAll<HTMLElement>(".level").forEach((level) => (level.hidden = level.id !== id));
+}
 function openMenu(open: boolean): void {
   menuButton.setAttribute("aria-expanded", String(open));
   cover.hidden = !open;
+  menu.classList.remove("slides");
+  if (open) showLevel("mainMenu"); // and not when it closes: it's still there for a moment then
 }
 menuButton.addEventListener("click", () => openMenu(!menuOpen()));
 cover.addEventListener("click", () => openMenu(false));
 menu.addEventListener("click", (e) => {
   const item = (e.target as Element).closest<HTMLElement>("a, button");
   if (!item) return;
+  const { does, opens } = item.dataset;
+  if (opens) {
+    menu.classList.add("slides");
+    showLevel(opens);
+    // The keyboard comes along: to the line that leads back, or to the one that has just been left. With a click, that doesn't show.
+    menu.querySelector<HTMLElement>(".level:not([hidden]) [data-opens]")!.focus({ focusVisible: !e.detail } as FocusOptions);
+    return;
+  }
   openMenu(false);
-  if (item.dataset.does) press(item.dataset.does as Action);
+  if (does) press(does as Action);
 });
 for (const part of [menuButton, menu]) {
   part.addEventListener("focusout", ({ relatedTarget: next }) => {

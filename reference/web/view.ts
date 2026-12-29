@@ -199,7 +199,7 @@ export class View {
     const { step, screen } = this.next!;
     const before = this.shown;
     this.shown = this.next;
-    const { icon: art, title, text, facts, name, called, bar, part, code, link, list, cards, note, buttons, low = [], x, waits } = screen;
+    const { icon: art, title, text, facts, name, called, bar, part, code, link, list, rows, note, buttons, low = [], x, waits } = screen;
 
     const say = el("div", "say", el("div", art === "problem" ? "art bad" : "art", picture(art)), el("h1", { tabindex: "-1" }, title));
     if (name) say.append(nameLine(name));
@@ -218,10 +218,7 @@ export class View {
     const field = link && el("input", { class: "url", readonly: "readonly", value: link.url, "aria-label": "Your link" });
     field?.addEventListener("click", () => setTimeout(() => field.select())); // only after the browser has put its cursor there
     if (list) say.append(el("ul", "list", ...list.map((line) => el("li", "", line))));
-    if (cards) {
-      say.append(el("ul", "cards", ...cards.map((card) =>
-        el("li", "", el("div", "what", icon(card.icon), el("strong", "", card.title)), el("span", "", card.text), button(card.button, "btn"), button(card.low, "low")))));
-    }
+    if (rows) say.append(el("ul", "rows", ...rows.map((row) => el("li", "", icon(row.icon), el("div", "", el("strong", "", row.title), el("span", "", row.text))))));
     if (note) {
       const { before, link: label, href, download, after } = note;
       say.append(el("p", "note", before, el("a", download ? { href, download } : { href, target: "_blank" }, label), after));

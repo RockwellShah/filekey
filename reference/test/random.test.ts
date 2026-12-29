@@ -370,8 +370,8 @@ async function play(seed: number): Promise<string | null> {
     if (does === "use" || does === "other") rule("one press is enough", flow.step.at !== "ask" || !flow.step.press);
   };
   const buttons = () => {
-    const { buttons, cards = [], low = [], x } = screenOf(flow.step, { guest, touch, folders: true });
-    return [...buttons, ...cards.flatMap((card) => [card.button, card.low]), ...low, ...(x ? [{ does: "close", label: x, main: false }] : [])].filter(({ does }) => !["files", "folder", "copy", "sendLink", "leave"].includes(does));
+    const { buttons, low = [], x } = screenOf(flow.step, { guest, touch, folders: true });
+    return [...buttons, ...low, ...(x ? [{ does: "close", label: x, main: false }] : [])].filter(({ does }) => !["files", "folder", "copy", "sendLink", "leave"].includes(does));
   };
   const drop = () => {
     const pick = ++picks, items = Array.from({ length: oneOf([0, 1, 1, 1, 1, 2, 2, 3, 4]) }, (): BundleItem => { // nothing: a piece of text, say
@@ -433,7 +433,7 @@ async function play(seed: number): Promise<string | null> {
     [6, drop],
     [4, () => goOn(oneOf(open))],
     [4, type],
-    [3, () => { if (flow.free && !guest) { const what = oneOf(["recovery", "recovery", "link"]); press(what, `menu: ${what}`); } }],
+    [3, () => { if (flow.free && !guest) { const what = oneOf(["link", "backup", "showCode", "bring"]); press(what, `menu: ${what}`); } }],
     [3, wait],
     [2, () => press("close", "Escape")],
     [1, () => { toThePage("it's left, and comes back"); flow.leave(); rule("a page that's left has no keys", held().every(({ name }) => name === SPARE && making())); rule("nor a passkey window", !windows().length); }],
@@ -534,7 +534,7 @@ async function play(seed: number): Promise<string | null> {
       rule("it's the last passkey's, or the one in the recovery file", step.code === (codeInIt ?? lastFile ?? lastLink ?? step.code));
     }
     if (step.at === "code") rule("it's only there for what's asked for", flow["goal"] === "code");
-    if (step.at === "recovery") rule("it only comes up from the menu", ["code", "backup"].includes(flow["goal"]));
+    if (step.at === "backup" || step.at === "bring") rule("it only comes up from the menu, or for a recovery file", flow["goal"] === "backup" || (step.at === "bring" && !!step.by));
     if (step !== before) asleep = false;
     if (step.at === "opened") rule("a recovery file that's open has its keys", asleep || held().some((one) => one.held));
 

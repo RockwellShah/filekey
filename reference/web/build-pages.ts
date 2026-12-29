@@ -5,7 +5,8 @@
 // Run: bun run web/build-pages.ts  (also invoked by build:web)
 // The guide to encrypting files with a passkey (pages/passkey-encryption.md) is one of those pages too, for people who
 // look that up. It has a button under its title.
-// And the page that the app's "Use a Code" opens, /recovery/: the recovery tool (recover.ts) in the site's look.
+// And /recovery/, which "Decrypt with Recovery Code…" in the app's menu opens: the recovery tool (recover.ts) in the site's
+// look.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";

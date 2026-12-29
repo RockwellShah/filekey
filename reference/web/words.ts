@@ -14,9 +14,6 @@ export interface Button {
   href?: string;
 }
 
-/** One of two things to choose between. `button` gets it, and `low` is for whoever has it already. */
-export interface Card { icon: Icon; title: string; text: string; button: Button; low: Button }
-
 export interface Screen {
   icon: Icon;
   title: string;
@@ -37,7 +34,8 @@ export interface Screen {
   /** The link to send, with a button of its own. `lead` says what to do with it. */
   link?: { url: string; lead: string; button: Button };
   list?: string[];
-  cards?: Card[];
+  /** What something is made of, each with a line about it. */
+  rows?: { icon: Icon; title: string; text: string }[];
   /** Small print, with a link in it that opens in a new tab, or that's a download. */
   note?: { before: string; link: string; href: string; download?: string; after?: string };
   /** Side by side, and on top of each other where there's no room. */
@@ -228,23 +226,16 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         buttons: [{ does: "restart", label: "Start Over" }, { does: "save", label: "Save", icon: "download", main: true }],
       };
 
-    case "recovery":
-      // It can also be somebody who has one of them already, and no passkey any more.
+    case "backup":
       return {
-        icon: "shield",
-        title: "Recovery",
-        text: ["If you lose your passkey, either one gets you back in."],
-        cards: [
-          {
-            icon: "shield", title: "Recovery code", text: "24 words to keep somewhere safe.",
-            button: { does: "showCode", label: "Show My Code" }, low: { does: "leave", label: "Use a Code", href: "/recovery/" },
-          },
-          {
-            icon: "key", title: "Backup key", text: "A second passkey, and a file that goes with it.",
-            button: { does: "setUp", label: "Set Up" }, low: { does: "bring", label: "Use My Backup" },
-          },
+        icon: "key", x: "Cancel",
+        title: "Set up a backup",
+        text: ["If you lose your passkey, these two get you back in."],
+        rows: [ // as in the desktop apps
+          { icon: "key", title: "Backup key", text: "A second passkey. Save it somewhere other than your main one, like another password manager or security key." },
+          { icon: "file", title: "Encrypted recovery file", text: "Save a copy of this file somewhere you can always access. It contains your recovery code, encrypted with your backup key." },
         ],
-        buttons: [], low: [{ does: "close", label: "Done" }],
+        buttons: [{ does: "setUp", label: "Set Up", main: true }],
       };
 
     case "bring":
@@ -260,7 +251,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         icon: "key", x: "Cancel", waits: !touch,
         title: "Your backup key works",
         text: [`Now ${touch ? "choose" : "drop in"} the files to decrypt.`],
-        buttons: [{ does: "showCode", label: "Show My Code" }, FILES],
+        buttons: [{ does: "showCode", label: "Show Recovery Code" }, FILES],
       };
 
     case "code":

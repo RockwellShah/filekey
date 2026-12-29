@@ -107,11 +107,19 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 .menu-btn[aria-expanded="true"] path:nth-child(1){transform:translateY(5px) rotate(45deg);}
 .menu-btn[aria-expanded="true"] path:nth-child(2){transform:scaleX(.2);opacity:0;}
 .menu-btn[aria-expanded="true"] path:nth-child(3){transform:translateY(-5px) rotate(-45deg);}
-.menu{position:absolute;top:62px;right:24px;width:282px;padding:6px;border-radius:18px;background:var(--panel);box-shadow:var(--float);visibility:hidden;opacity:0;transform:scale(.9);transform-origin:calc(100% - 18px) -26px;transition:opacity .13s ease,transform .16s ease,visibility 0s .16s;}
+.menu{position:absolute;top:62px;right:24px;width:314px;max-width:calc(100vw - 28px);padding:6px;border-radius:18px;background:var(--panel);box-shadow:var(--float);visibility:hidden;opacity:0;transform:scale(.9);transform-origin:calc(100% - 18px) -26px;transition:opacity .13s ease,transform .16s ease,visibility 0s .16s;}
 .menu-btn[aria-expanded="true"] ~ .menu{visibility:visible;opacity:1;transform:none;transition:opacity .15s ease,transform .26s cubic-bezier(.2,.9,.3,1),visibility 0s;}
 .menu-row{width:100%;height:46px;padding:0 12px;border:0;border-radius:12px;background:transparent;color:var(--ink);font-size:16px;line-height:22px;text-align:left;display:flex;align-items:center;gap:12px;}
-.menu-row svg{width:20px;height:20px;}
+.menu-row svg{flex:none;width:20px;height:20px;}
 .menu-row:disabled{opacity:.4;cursor:default;}
+/* "Recovery" opens its own four lines in the same place, and they slide in from the side where its arrow points. */
+.menu-row .next{width:18px;height:18px;margin-left:auto;color:var(--muted);}
+.menu-row .next,.menu-row .back{stroke-width:2;}
+.menu-row:has(.back){font-weight:600;}
+.menu hr{height:1px;margin:6px 0;border:0;background:var(--line);}
+.slides .level{animation:slide .2s ease-out;}
+.slides .level:has(.next){--from:-16px;}
+@keyframes slide{from{opacity:0;transform:translateX(var(--from,16px));}}
 .small{margin-top:6px;padding:12px 12px 10px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;line-height:20px;color:var(--muted);}
 .small a{color:inherit;}
 .cover{position:fixed;inset:0;z-index:3;width:100%;padding:0;border:0;background:transparent;cursor:default;}
@@ -173,14 +181,13 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 .words24 li::marker{color:var(--muted);font-weight:400;font-variant-numeric:tabular-nums;}
 .list{max-width:560px;margin-top:8px;padding-left:22px;font-size:17px;line-height:26px;color:var(--muted);text-align:left;}
 .list li+li{margin-top:6px;}
-/* Recovery: the code and the backup key side by side, or one above the other where there's no room for that. */
-.cards{width:100%;margin-top:18px;list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:16px;}
-.cards li{padding:24px 22px 12px;border-radius:22px;background:var(--panel);box-shadow:inset 0 0 0 1.5px var(--line);display:flex;flex-direction:column;align-items:center;}
-.what{display:flex;flex-direction:column;align-items:center;gap:10px;font-size:20px;line-height:28px;font-weight:600;letter-spacing:-.012em;}
-.what svg{width:34px;height:34px;color:var(--accent);}
-.what strong{font-weight:inherit;}
-.cards .what+span{flex:1;margin:2px 0 18px;font-size:16px;line-height:24px;color:var(--muted);text-wrap:balance;}
-.cards .btn{width:100%;height:52px;font-size:17px;}
+/* What a backup is made of. */
+.rows{max-width:560px;margin:14px 0 6px;list-style:none;text-align:left;}
+.rows li{display:flex;gap:16px;}
+.rows li+li{margin-top:18px;}
+.rows svg{flex:none;width:28px;height:28px;margin-top:1px;color:var(--accent);}
+.rows strong{display:block;font-size:18px;line-height:26px;font-weight:600;}
+.rows span{display:block;font-size:16px;line-height:24px;color:var(--muted);text-wrap:pretty;}
 
 .act{display:flex;flex-direction:column;align-items:center;gap:6px;}
 .ways{display:flex;flex-wrap:wrap-reverse;justify-content:center;gap:12px;} /* without room for both, the blue one is on top */
@@ -194,9 +201,8 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 .x{position:absolute;top:14px;right:14px;width:48px;height:48px;padding:0;border-radius:14px;color:var(--muted);display:grid;place-items:center;}
 .x svg{width:22px;height:22px;}
 .x span{display:none;}
-.at-code .art,.at-works .art,.at-recovery .art{display:none;}
-.at-code .now,.at-link .now,.at-works .now{padding-top:60px;gap:26px;}
-.at-recovery .now{padding-top:56px;gap:14px;}
+.at-code .art,.at-works .art,.at-backup .art{display:none;}
+.at-code .now,.at-link .now,.at-works .now,.at-backup .now{padding-top:60px;gap:26px;}
 
 /* While files are held over the page. It covers the box, whatever the box shows. */
 .drop{position:absolute;inset:0;border-radius:inherit;background:var(--fill);color:#fff;visibility:hidden;opacity:0;transition:opacity .12s ease,visibility 0s .12s;}
@@ -249,27 +255,24 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 	.mid{padding:14px 14px 0;align-items:stretch;}
 	.box{--rest:580px;min-height:0;border-radius:28px;}
 	.dashes rect{rx:26px;}
-	.now,.at-code .now,.at-link .now,.at-works .now,.at-recovery .now{padding:24px 20px 20px;gap:20px;justify-content:space-between;}
+	.now,.at-code .now,.at-link .now,.at-works .now,.at-backup .now{padding:24px 20px 20px;gap:20px;justify-content:space-between;}
 	/* At the start, this puts it a little above the middle between the top and the buttons, however tall the phone is. It's the
 	   same at the other steps, so that the logo stays where it is, except at the long ones. --rest is about what they need. */
 	.say{flex:1;padding-top:clamp(0px,(100dvh - var(--rest))/2,160px);}
 	.at-start .say{padding-top:clamp(0px,(100svh - var(--rest))/2,160px);}
 	.box.at-works{--rest:600px;}
 	.box.at-link:has(.ways){--rest:660px;}
-	.box.at-code,.box.at-recovery{--rest:720px;}
-	.at-recovery .now{padding-top:18px;gap:8px;}
-	.cards{margin-top:8px;grid-template-columns:1fr;gap:12px;}
-	.cards li{padding:15px 16px 5px;}
-	.what{flex-direction:row;gap:8px;font-size:18px;line-height:24px;}
-	.what svg{width:22px;height:22px;}
-	.cards .what+span{margin:0 0 10px;font-size:15px;line-height:21px;}
+	.box.at-code,.box.at-backup{--rest:720px;}
+	.at-backup .now{gap:16px;}
+	.rows{margin:2px 0 0;}
+	.rows li{gap:14px;}
+	.rows li+li{margin-top:10px;}
+	.rows span{font-size:15px;line-height:22px;}
 	.drop .art{margin-top:0;}
 	.box h1,.big{font-size:38px;line-height:44px;}
 	.say p,.lead{max-width:320px;font-size:18px;line-height:26px;}
 	.words24{columns:3;padding:14px;font-size:14px;line-height:25px;column-gap:8px;}
 	.act,.ways,.btn{width:100%;}
-	.cards .btn{height:46px;border-radius:13px;font-size:16px;}
-	.cards .low{height:38px;font-size:15px;line-height:38px;}
 	.ways{flex-direction:column-reverse;gap:10px;}
 	.btn{padding:0 16px;font-size:17px;}
 	.foot{min-height:58px;padding:14px 20px 22px;font-size:14px;line-height:20px;}
@@ -291,18 +294,17 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 }
 @media (max-height:480px){ /* a phone on its side */
 	.art{display:none;}
-	.now,.at-code .now,.at-link .now,.at-works .now,.at-recovery .now{padding-top:44px;padding-bottom:28px;gap:22px;}
+	.now,.at-code .now,.at-link .now,.at-works .now,.at-backup .now{padding-top:44px;padding-bottom:28px;gap:22px;}
 	.box{min-height:0;}
 }
-@media (max-height:480px) and (max-width:640px){.now,.at-code .now,.at-link .now,.at-works .now{padding-top:62px;}} /* below the X, but Recovery has none */
+@media (max-height:480px) and (max-width:640px){.now,.at-code .now,.at-link .now,.at-works .now,.at-backup .now{padding-top:62px;}} /* below the X */
 /* On a phone, nothing gets dropped. So there's no outline for it, and the page itself is the box. Under the buttons there's
    one line of small ones, always in the same place: at the start it's the one below the box, and then it's the box's own. */
 @media (max-width:640px) and (hover:none){
 	.mid{padding:0 20px;}
 	.box{--rest:546px;background:none;}
 	.dashes{display:none;} /* also when the browser has only just turned into a phone, as developer tools do */
-	.now,.at-code .now,.at-link .now,.at-works .now{padding:24px 0 6px;}
-	.at-recovery .now{padding:18px 0 6px;}
+	.now,.at-code .now,.at-link .now,.at-works .now,.at-backup .now{padding:24px 0 6px;}
 	.lows{min-height:44px;display:flex;flex-wrap:wrap;justify-content:center;}
 	.x{position:static;width:auto;height:44px;padding:0 14px;color:var(--link);display:block;}
 	.x svg{display:none;}
@@ -342,20 +344,31 @@ h1:focus{outline:none;} /* it gets the focus when the step changes, so that scre
 		<button class="theme-btn" type="button" id="themeBtn" aria-label="Switch theme"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg></button>
 		<button class="menu-btn" type="button" id="menuBtn" aria-label="Menu" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg></button>
 		<div class="menu" id="menu">
-			<button class="menu-row for-you" type="button" data-does="link"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-inbox"/></svg>Get Files From Someone…</button>
-			<button class="menu-row for-you" type="button" data-does="recovery"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shield"/></svg>Recovery…</button>
-			<a class="menu-row for-you" href="/" target="_blank"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-desktop"/></svg>Get the Desktop App</a>
-			<a class="menu-row for-guest" href="/" target="_blank"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-question"/></svg>What’s FileKey?</a>
-			<div class="small">
-				<a class="phone" href="https://filekey.substack.com" target="_blank" rel="noopener noreferrer">Blog</a>
-				<a class="phone" href="https://signal.group/#CjQKIDpdakX0nr1V00ciNv3dsWCFZgUwm_NylulFJz4VOUJ_EhBtY-bq759RNExzcCWMUGIB" target="_blank" rel="noopener noreferrer">Signal</a>
-				<a href="/terms/" target="_blank">Terms</a>
-				<a href="/privacy/" target="_blank">Privacy</a>
-				<a href="/license/" target="_blank">License</a>
-				<a href="/changelog/" target="_blank">Changelog</a>
-				<!-- Without "email_off", Cloudflare changes the address and puts a script of its own on this page. -->
-				<!--email_off--><a href="mailto:contact@filekey.app">Contact</a><!--/email_off-->
-				<span id="version"></span>
+			<div class="level" id="mainMenu">
+				<button class="menu-row for-you" type="button" data-does="link"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-inbox"/></svg>Get Files From Someone…</button>
+				<button class="menu-row for-you" type="button" data-opens="recoveryMenu" aria-expanded="false" aria-controls="recoveryMenu"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shield"/></svg>Recovery<svg class="line-art next" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>
+				<a class="menu-row for-you" href="/" target="_blank"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-desktop"/></svg>Get the Desktop App</a>
+				<a class="menu-row for-guest" href="/" target="_blank"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-question"/></svg>What’s FileKey?</a>
+				<div class="small">
+					<a class="phone" href="https://filekey.substack.com" target="_blank" rel="noopener noreferrer">Blog</a>
+					<a class="phone" href="https://signal.group/#CjQKIDpdakX0nr1V00ciNv3dsWCFZgUwm_NylulFJz4VOUJ_EhBtY-bq759RNExzcCWMUGIB" target="_blank" rel="noopener noreferrer">Signal</a>
+					<a href="/terms/" target="_blank">Terms</a>
+					<a href="/privacy/" target="_blank">Privacy</a>
+					<a href="/license/" target="_blank">License</a>
+					<a href="/changelog/" target="_blank">Changelog</a>
+					<!-- Without "email_off", Cloudflare changes the address and puts a script of its own on this page. -->
+					<!--email_off--><a href="mailto:contact@filekey.app">Contact</a><!--/email_off-->
+					<span id="version"></span>
+				</div>
+			</div>
+			<!-- The desktop apps have the same four lines. -->
+			<div class="level" id="recoveryMenu" hidden>
+				<button class="menu-row" type="button" data-opens="mainMenu"><svg class="line-art back" viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg><span><span class="sr">Back from </span>Recovery</span></button>
+				<hr>
+				<button class="menu-row" type="button" data-does="backup"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-key"/></svg>Set Up a Backup Key…</button>
+				<button class="menu-row" type="button" data-does="showCode"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shield"/></svg>Show Recovery Code…</button>
+				<a class="menu-row" href="/recovery/" target="_blank"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shield"/></svg>Decrypt with Recovery Code…</a>
+				<button class="menu-row" type="button" data-does="bring"><svg class="line-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-key"/></svg>Decrypt with Backup Key…</button>
 			</div>
 		</div>
 	</nav>

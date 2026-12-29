@@ -54,8 +54,8 @@ export type Step =
   | { at: "ready"; made: Made; name: string; place?: Place; send: boolean; failed?: boolean }
   /** They want to start over, and what's ready hasn't been saved. */
   | { at: "sure"; made: Made; name: string; place?: Place }
-  /** The two ways back in without the passkey, the recovery code and the backup key: to get one, and to use it. */
-  | { at: "recovery" }
+  /** What a backup is made of. They come here before they set one up, and again if that didn't get anywhere. */
+  | { at: "backup" }
   /** `several`: there's more than one passkey, and each has its own code. */
   | { at: "code"; code: string; several: boolean }
   | { at: "link"; link: string; send: boolean }
@@ -71,8 +71,10 @@ export type Step =
 /** What a button does. The page takes care of the first ones itself. */
 export type Action =
   | "files" | "folder" | "copy" | "sendLink" | "leave"
-  | "use" | "other" | "create" | "make" | "save" | "send" | "retry" | "skip" | "recovery" | "link" | "works" | "close" | "restart"
-  | "showCode" | "setUp" | "bring";
+  | "use" | "other" | "create" | "make" | "save" | "send" | "retry" | "skip" | "setUp" | "works" | "close" | "restart"
+  | Aside;
+/** What the menu has for the box. */
+type Aside = "link" | "backup" | "showCode" | "bring";
 
 /** Everything outside this file. */
 export interface Outside {
@@ -349,7 +351,7 @@ export class Flow {
       case "use": return void this.usePasskey(true, "only" in step ? step.only : undefined);
       case "other": {
         const { to } = this.why;
-        if (to === "backup") return this.askName({ at: "recovery" }); // that's always a new one
+        if (to === "backup") return this.askName({ at: "backup" }); // that's always a new one
         // A new one may do as well, but it's no help with what an old one encrypted.
         return ["encrypt", "link"].includes(to) ? this.askWhich() : void this.usePasskey(true);
       }
@@ -363,16 +365,8 @@ export class Flow {
       case "skip":
         this.begin(); // the browser's window for this file may still be on its way, and mustn't answer for the next one
         return this.next();
-      case "recovery": case "link": return this.free ? this.aside(action) : undefined;
-      case "showCode":
-        this.goal = "code";
-        if (step.at !== "opened") return void this.usePasskey(true);
-        this.before.push(step);
-        return this.showCode(this.o.codeOf(this.keys!));
-      case "setUp":
-        this.goal = "backup";
-        return void this.usePasskey(true);
-      case "bring": return this.show({ at: "bring" });
+      case "link": case "backup": case "showCode": case "bring": return this.free ? this.aside(action) : undefined;
+      case "setUp": return void this.usePasskey(true);
       case "works":
         this.before.push(step);
         return this.show({ at: "works" });
@@ -431,10 +425,13 @@ export class Flow {
     this.show(this.home);
   }
 
-  /** The page calls this now and then, for what doesn't stay for long. A recovery code goes back to the button that shows it. */
+  /** The page calls this now and then, for what doesn't stay for long. A recovery code goes back to where there's a button for it. */
   tick(): void {
     this.lapse();
-    if (this.step.at === "code" && this.o.now() - this.codeSince >= CODE_STAYS) this.show({ at: "recovery" });
+    if (this.step.at === "code" && this.o.now() - this.codeSince >= CODE_STAYS) {
+      if (this.before[0]!.at === "opened") this.back(); // it was in the recovery file
+      else this.show({ at: "ask", why: this.why, make: false, press: true });
+    }
     this.renew();
   }
 
@@ -453,7 +450,7 @@ export class Flow {
   /** The same step, or if the keys that it needs are gone by now, the one where that begins. */
   private asFarAs(step: Step): Step {
     if (step.at === "opened" && !this.keys) return { at: "bring", by: step.by };
-    return needsMain(step) && !this.main ? { at: "recovery" } : step;
+    return needsMain(step) && !this.main ? { at: "backup" } : step;
   }
 
   /** Goes back to where it began, if the keys that this step needs are gone. */
@@ -861,7 +858,7 @@ export class Flow {
    * `only`: this passkey has just been created, so it's the one to use, and there's no need to ask which one it should be.
    */
   private async usePasskey(clicked: boolean, only?: NewPasskey): Promise<void> {
-    const { goal, why, placeOfFile: place } = this;
+    const { why, placeOfFile: place } = this;
     const quit = new AbortController();
     const run = this.begin(() => quit.abort());
     const askToPress = () => {
@@ -890,8 +887,8 @@ export class Flow {
       const no = turnedDown(e);
       if (no && !clicked && this.o.now() - asked < AT_ONCE) return askToPress();
       if (no && why.to === "backup") return askToPress(); // it's there by now, and only has to be used
-      if (no && (goal === "code" || goal === "backup")) return this.show({ at: "recovery" });
-      if (no && why.to !== "decrypt") return this.askWhich();
+      if (no && why.to === "setUp") return this.show({ at: "backup" });
+      if (no && (why.to === "encrypt" || why.to === "link")) return this.askWhich();
       if (!no) console.error("FileKey: the passkey couldn't be used.", e);
       return this.show({ at: "shutout", why, only, place });
     }
@@ -927,7 +924,7 @@ export class Flow {
       // It has to be the one that encrypts their files, and the browser offers all of them, the backup keys too.
       if ((!own || equalCT(own.staticPkRaw, keys.staticPkRaw)) && !backups.includes(keys.id)) {
         this.main = keys;
-        return () => this.askName({ at: "recovery" });
+        return () => this.askName({ at: "backup" });
       }
       wipe(keys);
       return () => this.trouble("otherPasskey");
@@ -938,7 +935,7 @@ export class Flow {
         return () => this.show({ at: "link", link: this.o.linkOf(passkey), send: this.o.canSendLink() });
       }
       const { main } = this;
-      if (!main) return () => this.show({ at: "recovery" }); // it was gone before the backup key came
+      if (!main) return () => this.show({ at: "backup" }); // it was gone before the backup key came
       // It's really the same one. A password manager may give that, whichever one it's asked for.
       if (equalCT(main.staticPkRaw, keys.staticPkRaw)) return () => this.trouble("samePlace");
       const blob = await this.o.makeRecoveryFile(main, keys);
@@ -957,15 +954,17 @@ export class Flow {
   }
 
   /** Something from the menu. It leaves the files as they are, and what the box showed comes back afterwards. */
-  private aside(what: "recovery" | "link"): void {
+  private aside(what: Aside): void {
+    const { step } = this;
     if (this.before.length) this.before.length = 1; // it takes the place of another one
-    else this.before.push(this.step);
+    else this.before.push(step);
     this.begin();
     this.results.backup = null;
-    this.goal = what === "link" ? "link" : "code";
-    // Whoever comes for this may have lost the passkey, so that's not the first thing to ask for.
-    if (what === "recovery") this.show({ at: "recovery" });
-    else if (this.known) void this.usePasskey(true);
+    this.goal = what === "link" ? "link" : what === "showCode" ? "code" : "backup";
+    if (what === "backup" || what === "bring") return this.show({ at: what });
+    if (what === "showCode" && step.at === "opened") return this.showCode(this.o.codeOf(this.keys!)); // it's in the recovery file
+    // A link can also come from a new passkey. A recovery code is always for the one that has encrypted something.
+    if (what === "showCode" || this.known) void this.usePasskey(true);
     else this.askWhich();
   }
 

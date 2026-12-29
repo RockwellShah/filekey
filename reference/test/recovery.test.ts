@@ -1,5 +1,5 @@
-// The page that "Use a Code" opens, /recovery/, and what it makes of a code that somebody types there. That a code opens the files
-// it should is in blob-decrypt.test.ts, and the page itself is tried in the end-to-end checks (e2e/run.mjs).
+// The page that "Decrypt with Recovery Code…" opens, /recovery/, and what it makes of a code that somebody types there. That a code
+// opens the files it should is in blob-decrypt.test.ts, and the page itself is tried in the end-to-end checks (e2e/run.mjs).
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
