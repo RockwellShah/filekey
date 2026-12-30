@@ -584,7 +584,7 @@ fn said_no_screen(saving: bool) -> Screen {
 }
 
 fn done_screen(name: &str) -> Screen {
-    let detail = format!("Keep a copy of “{name}” somewhere off this computer, like your email.");
+    let detail = format!("Keep a copy of “{name}” somewhere you can always access.");
     let buttons = vec![Button::new("Show in Folder", Choice::Show, Role::Leading), Button::preferred("Done", Choice::Done)];
     // It has a number when the folder had one already.
     let is_first = name == format!("{RECOVERY_FILE_NAME}.filekey");
