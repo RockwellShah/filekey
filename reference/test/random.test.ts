@@ -71,10 +71,13 @@ async function play(seed: number): Promise<string | null> {
   const passkeys = ["A", "B"];
   /** A passkey came into being after all. A page that was there before doesn't know that yet. */
   let unnoticed = false;
-  const created = maybe(0.15) ? [1] : [], names: string[] = [], backups: string[] = [];
-  let used = created.length > 0 || maybe(0.5);
+  /** They have had one before, and the browser remembers it. */
+  let known = maybe(0.6);
+  const notes = { used: known, passkey: known && maybe(0.25) ? 1 : 0, backup: 0 }, backups: string[] = [];
   /** What the field for a new one's name says, and what it's called if that's nothing. */
   let field = "", usual = "";
+  /** The usual names that are taken. */
+  const taken = new Set(notes.passkey ? ["FileKey"] : []);
 
   /** What the browser, the disk or the encryption hasn't answered yet. `off`: it was told to stop. */
   interface Open { what: string; run: number; off: boolean; onProgress?: OnProgress; answer(): void }
@@ -199,10 +202,14 @@ async function play(seed: number): Promise<string | null> {
     createPasskey: (name, signal, elsewhere) => {
       rule("it's called what the field says", name === (field.trim() || usual));
       rule("a backup key goes somewhere else", elsewhere === (flow["goal"] === "backup" ? flow["main"]?.id : undefined));
+      const isUsual = name === usual;
       return passkey("create", signal, (yes, not, thrownAway) => {
         if (!lucky && elsewhere && maybe(0.2)) return not(refusal("InvalidStateError"));
-        if (!lucky && maybe(0.3)) return not(no());
+        const why = !lucky && maybe(0.3) && no();
+        if (isUsual && (!why || why instanceof PasskeyWithoutPrf)) taken.add(name);
+        if (why) return not(why);
         unnoticed ||= thrownAway;
+        known ||= !elsewhere;
         const id = `N${passkeys.length - 1}`;
         log.push(`  ${id}`);
         passkeys.push(id);
@@ -219,6 +226,7 @@ async function play(seed: number): Promise<string | null> {
         const of = only?.id ?? ((lucky && right) || oneOf(passkeys)), key = new Uint8Array(4).fill(1);
         log.push(`  ${of}`);
         given.push({ of, name, key, thrownAway });
+        known ||= !thrownAway;
         if (!thrownAway && goal === "link") lastLink = of;
         if (!thrownAway && isFile) {
           ready = pick;
@@ -231,8 +239,9 @@ async function play(seed: number): Promise<string | null> {
       codeInIt = undefined;
       rule("the code has to be the last passkey's", signal.aborted || (mine && who(mine)) === (lastFile ?? lastLink ?? null));
       rule("and not a backup key's", not === backups);
-      return passkey("for the code", signal, (yes, no_) => {
+      return passkey("for the code", signal, (yes, no_, thrownAway) => {
         if (!lucky && maybe(0.25)) return no_(no());
+        known ||= !thrownAway;
         const id = mine && maybe(0.7) ? who(mine) : oneOf(passkeys);
         log.push(`  ${id}`);
         codeSince = clock;
@@ -323,10 +332,9 @@ async function play(seed: number): Promise<string | null> {
     tooBigFor: () => soon("how much room there is", maybe(0.1)),
     oldSite: "v1.filekey.app",
     notes: {
-      created: () => created, addCreated: (at) => void created.push(at),
-      names: () => names, addName: (name) => void names.push(name),
+      number: (kind) => notes[kind], setNumber: (kind, n) => void (notes[kind] = n),
       backups: () => backups, addBackup: (id) => void backups.push(id),
-      used: () => used, setUsed: () => void (used = true),
+      used: () => notes.used, setUsed: () => void (notes.used = true),
     },
     now: () => clock,
   };
@@ -507,9 +515,9 @@ async function play(seed: number): Promise<string | null> {
     rule("and they're one passkey's at most", [MAIN, SPARE, ""].every((one) => held().filter(({ name }) => (one ? name === one : ![MAIN, SPARE].includes(name))).length <= 1));
     rule("a passkey window is only open while the page waits for it", step.at === "ask" || !windows().length);
     for (const { what } of windows()) rule("the page says whether it's to create one or to use it", step.at === "ask" && step.make === (what === "passkey: create"));
-    if (step.at === "which" && step !== before && !unnoticed) rule("it knows whether they've had one before", step.known === (used || created.length > 0));
+    if (step.at === "which" && step !== before && !unnoticed) rule("it knows whether they've had one before", step.known === known);
     if (step.at === "name" && step !== before) {
-      rule("a new one isn't called what another one is, unless they say so", unnoticed || !names.includes(step.usual));
+      rule("a new one isn't called what another one is, unless they say so", unnoticed || !taken.has(step.usual));
       [field, usual] = [step.name, step.usual];
     }
 

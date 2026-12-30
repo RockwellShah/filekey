@@ -6,11 +6,13 @@
 //   words.ts  what each step says
 //   view.ts   draws it
 //   keys.ts, crypt.ts, save.ts   passkeys, encryption (in crypt-worker.ts for big files), and getting files out
+//   notes.ts  what the browser remembers
 import { decodeShareKey, encodeShareKey, NamespaceSet, type DecodedShareKey } from "../src/index.js";
 import { collectFromDrop, collectFromInput, type BundleItem } from "./bundle.js";
 import { decrypt, encrypt, kindOf } from "./crypt.js";
 import { Flow, type Action, type Outside, type Step } from "./flow.js";
 import { codeOf, recoveryCode, unlock } from "./keys.js";
+import { remember } from "./notes.js";
 import { keysIn, makeRecoveryFile } from "./recovery-file.js";
 import { canSend, onTouch, saveFile, sendFile, tidying, tooBigFor } from "./save.js";
 import versions from "./version.json";
@@ -21,37 +23,7 @@ import { screenOf, type Screen } from "./words.js";
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const RP_ID = deploymentRpId();
 
-// ---- what the browser remembers (flow.ts says what the notes are for) ----
-
-/** What the browser didn't keep. Some keep nothing for this page: everything works there, it's just always the first visit. */
-const kept = new Map<string, string>();
-const recall = (key: string) => {
-  try {
-    return kept.get(key) ?? localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-};
-const note = (key: string, value: string) => {
-  try {
-    localStorage.setItem(key, value);
-    kept.delete(key);
-  } catch {
-    kept.set(key, value);
-  }
-};
-/** Everything in a list of notes. */
-const recallAll = <T extends number | string>(key: string, is: (one: unknown) => one is T): T[] => {
-  try {
-    const list: unknown = JSON.parse(recall(key) ?? "[]");
-    return Array.isArray(list) ? list.filter(is) : [];
-  } catch {
-    return [];
-  }
-};
-const created = () => recallAll("filekey.created", (at) => typeof at === "number");
-const names = () => recallAll("filekey.names", (name) => typeof name === "string");
-const backups = () => recallAll("filekey.backups", (id) => typeof id === "string");
+const { recall, note, notes } = remember(() => localStorage);
 
 // ---- the link that opened this page, if it's one to send files with: /web/#to=<share key> ----
 
@@ -93,16 +65,7 @@ const outside: Outside = {
   linkOf: ({ staticPkRaw, namespace }) => `${location.origin}/web/#to=${encodeShareKey(staticPkRaw, namespace)}`,
   canSendLink: canShare,
   oldSite: RP_ID.includes(".") ? `v1.${RP_ID}` : "v1.filekey.app",
-  notes: {
-    created,
-    addCreated: (at) => note("filekey.created", JSON.stringify([...created(), at])),
-    names,
-    addName: (name) => note("filekey.names", JSON.stringify([...names(), name])),
-    backups,
-    addBackup: (id) => note("filekey.backups", JSON.stringify([...backups(), id])),
-    used: () => recall("filekey.used") === "1",
-    setUsed: () => note("filekey.used", "1"),
-  },
+  notes,
   now: Date.now,
 };
 

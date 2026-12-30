@@ -39,9 +39,9 @@ const wiped = ({ masterPrk }: Identity) => masterPrk!.every((byte) => !byte);
  * A page to play with. Whatever the browser is asked for waits for its next answer in the lists: the passkey that's used, and in
  * `creations` the one that comes into being. `always`: the passkey that's used whenever there's none left for it.
  */
-function open(settings: { known?: boolean; created?: number[]; link?: Identity; home?: Step; always?: Keys } & Partial<Outside> = {}) {
-  const { known = false, created = [], link, home, always, ...more } = settings;
-  const notes = { used: known }, given: string[] = [], backups: string[] = [];
+function open(settings: { known?: boolean; number?: number; link?: Identity; home?: Step; always?: Keys } & Partial<Outside> = {}) {
+  const { known = false, number = 0, link, home, always, ...more } = settings;
+  const notes = { used: known, passkey: number, backup: 0 }, backups: string[] = [];
   const saved: { name: string; blob: Blob }[] = [];
   const passkeys: Answer[] = [], creations: Answer[] = [];
   const asked: string[] = [], names: string[] = [], nots: (string | undefined)[] = [], seen: string[] = [];
@@ -102,10 +102,8 @@ function open(settings: { known?: boolean; created?: number[]; link?: Identity; 
     tooBigFor: async () => false,
     oldSite: "v1.filekey.app",
     notes: {
-      created: () => created,
-      addCreated: (at) => void created.push(at),
-      names: () => given,
-      addName: (name) => void given.push(name),
+      number: (kind) => notes[kind],
+      setNumber: (kind, n) => void (notes[kind] = n),
       backups: () => backups,
       addBackup: (id) => void backups.push(id),
       used: () => notes.used,
@@ -213,9 +211,6 @@ describe("a new passkey's name", () => {
     await page.press("Create New Passkey");
     return page;
   };
-  /** The usual one when there's a passkey from here already. */
-  const LATER = expect.stringMatching(/^FileKey · .*1970/);
-
   test("is what they type", async () => {
     const page = await naming({ touch: true });
     expect(page.screen).toMatchObject({ title: "Name your passkey", called: { name: "FileKey", usual: "FileKey" }, buttons: [{ label: "Create Passkey", main: true }], x: "Cancel" });
@@ -226,12 +221,11 @@ describe("a new passkey's name", () => {
     await page.press("Create Passkey");
     expect(page.names).toEqual(["Work laptop"]);
     expect(page.at).toBe("ready");
-    expect(page.o.notes.names()).toEqual([]); // the browser doesn't keep it
-    // The next one doesn't start with it.
+    // The next one doesn't start with it, but it has been counted.
     await page.press("Save");
     await page.drop(...loose(file("b.txt")));
     await page.press("Create New Passkey");
-    expect(page.screen.called).toMatchObject({ name: LATER, usual: LATER });
+    expect(page.screen.called).toMatchObject({ name: "FileKey 2", usual: "FileKey 2" });
   });
 
   test("is the usual one if they leave it as it is, or leave it empty", async () => {
@@ -242,7 +236,6 @@ describe("a new passkey's name", () => {
       if (typed !== undefined) page.flow.type(typed);
       await page.press("Create Passkey");
       expect(page.names).toEqual(["FileKey"]);
-      expect(page.o.notes.names()).toEqual(["FileKey"]);
     }
   });
 
@@ -277,7 +270,7 @@ describe("a new passkey's name", () => {
     expect(page.screen).toMatchObject({ title: "This passkey won’t work", part: "1 of 2" });
     await page.press("Try Another Passkey");
     await page.press("Create New Passkey");
-    expect(page.screen.called?.name).toBe("FileKey"); // there's one with that name now, although it's no good
+    expect(page.screen.called?.name).toBe("FileKey 2"); // there's one with that name now, although it's no good
     expect(page.names).toEqual(["Work", "Work", "Work laptop"]);
   });
 
@@ -311,7 +304,7 @@ describe("a new passkey's name", () => {
     await page.create();
     expect(page.at).toBe("link");
     await page.press("Done");
-    expect(page.screen).toMatchObject({ title: "Name your passkey", called: { name: LATER } });
+    expect(page.screen).toMatchObject({ title: "Name your passkey", called: { name: "FileKey 2" } });
     await page.press("Cancel");
     expect(page.flow.step).toMatchObject({ at: "which", why: { name: "a.txt" }, known: true });
   });
@@ -669,7 +662,7 @@ describe("one job, one passkey", () => {
       await page.create();
       await leave();
       expect(page.screen.title).toBe(obeys ? "Name your passkey" : "Your link needs a passkey");
-      expect(page.o.notes.created()).toHaveLength(obeys ? 0 : 1); // it's there all the same
+      expect(page.notes.passkey).toBe(obeys ? 0 : 2); // it's there all the same
       if (obeys) await page.press("Cancel");
       expect(page.flow.step).toMatchObject({ at: "which", known: true });
       await page.press("Cancel");
@@ -720,34 +713,23 @@ describe("when the passkey doesn't come", () => {
     expect(page.asked).toEqual(["create", "use the new one", "use"]); // now it can be any of them
   });
 
-  test("later passkeys have a date in their name, and whatever else it takes to tell them apart", async () => {
-    const page = open({ created: [1], touch: true, now: () => clock });
-    let clock = 3 * 24 * 3600_000 + 5000;
-    const name = async (after = 0) => {
-      clock += after;
-      page.creations.push(mine);
-      page.passkeys.push(mine);
-      await page.drop(...loose(file("a.txt")));
-      await page.create();
-      expect(page.at).toBe("ready");
-      page.flow.reset();
-      return /^FileKey · (.*1970)(.*)$/.exec(page.names.at(-1)!)!.slice(1);
-    };
-    const [day, none] = await name();
-    expect(none).toBe("");
-    const [sameDay, time] = await name(1000);
-    expect([sameDay, time]).toEqual([day!, expect.stringMatching(/^\D+\d?\d:\d\d(\s?[AP]M)?$/)]);
-    expect(await name(1000)).toEqual([day!, `${time} (2)`]);
-    expect(await name(1000)).toEqual([day!, `${time} (3)`]);
-    expect((await name(60_000))[1]).not.toStartWith(time!);
-    expect((await name(24 * 3600_000))[1]).toBe("");
-    expect(new Set(page.names).size).toBe(6);
-    // One that an older version created today. It has only noted when that was.
-    const today = open({ created: [3], known: true, touch: true });
-    today.creations.push(mine);
-    await today.drop(...loose(file("a.txt")));
-    await today.create();
-    expect(today.names[0]).toMatch(/^FileKey · .*1970\D+\d?\d:\d\d/);
+  test("later passkeys count up, as in the desktop apps", async () => {
+    for (const [settings, names] of [
+      [{}, ["FileKey", "FileKey 2", "FileKey 3"]],
+      [{ known: true }, ["FileKey 2", "FileKey 3", "FileKey 4"]], // there's one from somewhere else
+      [{ known: true, number: 1 }, ["FileKey 2", "FileKey 3", "FileKey 4"]],
+      [{ number: 9 }, ["FileKey 10", "FileKey 11", "FileKey 12"]],
+    ] as [Parameters<typeof open>[0], string[]][]) {
+      const page = open({ touch: true, always: mine, ...settings });
+      page.creations.push(mine, mine, mine);
+      for (const _ of names) {
+        await page.drop(...loose(file("a.txt")));
+        await page.create();
+        expect(page.at).toBe("ready");
+        page.flow.reset();
+      }
+      expect(page.names).toEqual(names);
+    }
   });
 
   test("after an error, trying again is still for the new one, and closing its window leads to the choice", async () => {
@@ -929,12 +911,11 @@ describe("when the passkey doesn't come", () => {
     await page.create();
     // It doesn't say that it can be deleted. Another device may have one that's called the same, and files would be lost with it.
     expect(page.screen).toMatchObject({ title: "This passkey won’t work", text: ["It can’t encrypt files.", "Try another one."] });
-    expect(page.o.notes.created()).toEqual([]);
     await page.press("Try Another Passkey");
     expect(page.flow.step).toMatchObject({ at: "which", known: false, why: { name: "a.txt" } });
     await page.create();
     expect(page.at).toBe("ready");
-    expect(page.names).toEqual(["FileKey", expect.stringMatching(/^FileKey · .*1970$/)]);
+    expect(page.names).toEqual(["FileKey", "FileKey 2"]);
   });
 
   test("also when it was given up before it said so", async () => {
@@ -1758,8 +1739,8 @@ describe("from the menu", () => {
   });
 
   test("whoever has created several passkeys hears that each has a code of its own", async () => {
-    for (const [created, several] of [[[], false], [[1], false], [[1, 2], true]] as [number[], boolean][]) {
-      const page = open({ known: true, created, always: mine });
+    for (const [number, several] of [[0, false], [1, false], [2, true]] as [number, boolean][]) {
+      const page = open({ known: true, number, always: mine });
       await menu(page, "showCode");
       expect(page.flow.step).toEqual({ at: "code", code: "the code of mine", several });
       expect(page.screen.text!.includes("Each of your passkeys has its own.")).toBe(several);
@@ -2227,7 +2208,7 @@ describe("a backup key", () => {
       expect(name).toBe(RECOVERY_FILE);
       expect((await keysIn(await decrypt(blob, spare, () => {}).result, NS))!.masterPrk).toEqual(mine.masterPrk!);
       // It's no passkey to encrypt with, and it's never taken for one that gets a backup.
-      expect([page.o.notes.created(), page.o.notes.backups()]).toEqual([[], [spare.id]]);
+      expect([page.notes.passkey, page.o.notes.backups()]).toEqual([0, [spare.id]]);
     });
 
     test("under the browser's windows, it says which one it wants", async () => {
@@ -2330,7 +2311,7 @@ describe("a backup key", () => {
       await page.press("See What Works");
       await page.press("Done");
       await page.press("Try Another Passkey");
-      expect(page.screen).toMatchObject({ title: "Name your backup key", called: { usual: expect.stringMatching(/^FileKey Backup · .*1970/) } }); // there's one with the first name
+      expect(page.screen).toMatchObject({ title: "Name your backup key", called: { usual: "FileKey Backup 2" } }); // there's one with the first name
       await page.press("Create Backup Key");
       expect(page.screen.title).toBe("Your passkey wasn’t saved");
       await page.press("Try Again");
@@ -2417,7 +2398,7 @@ describe("a backup key", () => {
       expect(page.screen.title).toBe("That’s a different passkey");
     });
 
-    test("its name is its own: it isn't suggested for another passkey, and the next one has a date", async () => {
+    test("its name is its own: it isn't suggested for another passkey, and backup keys are counted on their own", async () => {
       const page = open();
       page.passkeys.push(mine, mine);
       await setUp(page);
@@ -2437,12 +2418,12 @@ describe("a backup key", () => {
       other.flow.type("Drawer");
       await other.press("Cancel");
       await other.press("Cancel");
-      expect(other.screen).toMatchObject({ title: "Name your passkey", called: { name: "FileKey · Jan 1, 1970" } });
+      expect(other.screen).toMatchObject({ title: "Name your passkey", called: { name: "FileKey 2" } });
       const again = await withFile();
       await again.press("Save");
       again.passkeys.push(mine);
       await setUp(again);
-      expect(again.screen.called?.usual).toMatch(/^FileKey Backup · .*1970/);
+      expect(again.screen.called?.usual).toBe("FileKey Backup 2");
     });
   });
 
