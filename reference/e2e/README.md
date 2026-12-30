@@ -68,6 +68,7 @@ cache yet, `npx playwright install chromium` gets it. `FILEKEY_E2E_CHROME=/path/
 - Homepage star count (not critical): Vercel's build fills it in (`web/build-stars.ts`), so
   staging showing the fallback number committed in `web/index.html` while GitHub's count
   differs means that step didn't run.
+- "Learn more" on staging (not critical): it opens below the app's first screen, and the same link closes it again.
 - A new visitor's first file on staging: the file first, then the passkey, the browser's window for saving (a stand-in for it),
   and the recovery code, which then opens the file in the recovery tool, as a page of the site and as the file for keeping.
 - Staging self round-trips (suite 0x02): small, empty, unicode/long filename, 65 MiB (worker path, both ways), several files,

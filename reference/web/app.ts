@@ -10,7 +10,8 @@ import { decodeShareKey, encodeShareKey, NamespaceSet, type DecodedShareKey } fr
 import { collectFromDrop, collectFromInput, type BundleItem } from "./bundle.js";
 import { decrypt, encrypt, kindOf } from "./crypt.js";
 import { Flow, type Action, type Outside, type Step } from "./flow.js";
-import { recoveryCode, unlock } from "./keys.js";
+import { codeOf, recoveryCode, unlock } from "./keys.js";
+import { keysIn, makeRecoveryFile } from "./recovery-file.js";
 import { canSend, onTouch, saveFile, sendFile, tidying, tooBigFor } from "./save.js";
 import versions from "./version.json";
 import { el, icon, View } from "./view.js";
@@ -50,6 +51,7 @@ const recallAll = <T extends number | string>(key: string, is: (one: unknown) =>
 };
 const created = () => recallAll("filekey.created", (at) => typeof at === "number");
 const names = () => recallAll("filekey.names", (name) => typeof name === "string");
+const backups = () => recallAll("filekey.backups", (id) => typeof id === "string");
 
 // ---- the link that opened this page, if it's one to send files with: /web/#to=<share key> ----
 
@@ -87,7 +89,7 @@ const outside: Outside = {
     return document.hasFocus();
   },
   createPasskey: enrollPasskey,
-  unlock, recoveryCode, kindOf, encrypt, decrypt, saveFile, canSend, sendFile, tooBigFor,
+  unlock, recoveryCode, codeOf, makeRecoveryFile, keysIn, kindOf, encrypt, decrypt, saveFile, canSend, sendFile, tooBigFor,
   linkOf: ({ staticPkRaw, namespace }) => `${location.origin}/web/#to=${encodeShareKey(staticPkRaw, namespace)}`,
   canSendLink: canShare,
   oldSite: RP_ID.includes(".") ? `v1.${RP_ID}` : "v1.filekey.app",
@@ -96,6 +98,8 @@ const outside: Outside = {
     addCreated: (at) => note("filekey.created", JSON.stringify([...created(), at])),
     names,
     addName: (name) => note("filekey.names", JSON.stringify([...names(), name])),
+    backups,
+    addBackup: (id) => note("filekey.backups", JSON.stringify([...backups(), id])),
     used: () => recall("filekey.used") === "1",
     setUsed: () => note("filekey.used", "1"),
   },
@@ -106,13 +110,18 @@ const files = $<HTMLInputElement>("files"), folder = $<HTMLInputElement>("folder
 const where = { guest, touch, folders: "webkitdirectory" in folder };
 let shown: Screen;
 
-const view = new View($("box"), press);
+const view = new View($("box"), press, (name) => flow.type(name));
 const flow = new Flow(outside, link, draw, home);
 
 function draw(): void {
   shown = screenOf(flow.step, where);
   view.show(flow.step, shown);
-  $("about").hidden = flow.step.at !== "start";
+  const start = flow.step.at === "start";
+  $("about").hidden = !start;
+  if (!start) {
+    learn.setAttribute("aria-expanded", "false");
+    more.hidden = true;
+  }
   around();
 }
 
@@ -137,7 +146,23 @@ function press(action: Action): void {
   }
 }
 
-$("how").addEventListener("click", () => press("how"));
+// "Learn more" opens below the first screen, and the page goes down to it. The same link closes it again.
+const first = $("first"), learn = $("learn"), more = $("more");
+const learning = () => learn.getAttribute("aria-expanded") === "true";
+learn.addEventListener("click", () => {
+  const open = !learning();
+  learn.setAttribute("aria-expanded", String(open));
+  if (open) more.hidden = false;
+  const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  if (open) learn.scrollIntoView({ behavior });
+  else first.scrollIntoView({ behavior, block: "end" });
+  fold();
+});
+/** Once it's closed, it goes as soon as the first screen is back. */
+function fold(): void {
+  if (!learning() && scrollY <= Math.max(0, first.offsetHeight - innerHeight) + 1) more.hidden = true;
+}
+window.addEventListener("scroll", fold);
 
 async function copy(text: string): Promise<void> {
   const { step } = flow;
@@ -208,17 +233,31 @@ window.addEventListener("drop", (e) => {
 
 const menu = $("menu"), menuButton = $("menuBtn"), cover = $("cover");
 const menuOpen = () => !cover.hidden;
+/** The menu's own lines, or the ones that "Recovery" has. */
+function showLevel(id: string): void {
+  menu.querySelectorAll<HTMLElement>(".level").forEach((level) => (level.hidden = level.id !== id));
+}
 function openMenu(open: boolean): void {
   menuButton.setAttribute("aria-expanded", String(open));
   cover.hidden = !open;
+  menu.classList.remove("slides");
+  if (open) showLevel("mainMenu"); // and not when it closes: it's still there for a moment then
 }
 menuButton.addEventListener("click", () => openMenu(!menuOpen()));
 cover.addEventListener("click", () => openMenu(false));
 menu.addEventListener("click", (e) => {
   const item = (e.target as Element).closest<HTMLElement>("a, button");
   if (!item) return;
+  const { does, opens } = item.dataset;
+  if (opens) {
+    menu.classList.add("slides");
+    showLevel(opens);
+    // The keyboard comes along: to the line that leads back, or to the one that has just been left. With a click, that doesn't show.
+    menu.querySelector<HTMLElement>(".level:not([hidden]) [data-opens]")!.focus({ focusVisible: !e.detail } as FocusOptions);
+    return;
+  }
   openMenu(false);
-  if (item.dataset.does) press(item.dataset.does as Action);
+  if (does) press(does as Action);
 });
 for (const part of [menuButton, menu]) {
   part.addEventListener("focusout", ({ relatedTarget: next }) => {
@@ -227,7 +266,7 @@ for (const part of [menuButton, menu]) {
 }
 
 window.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
+  if (e.key !== "Escape" || e.isComposing) return;
   if (menuOpen()) {
     openMenu(false);
     menuButton.focus();
@@ -322,6 +361,8 @@ async function checkVersion(): Promise<void> {
 // ---- here we go ----
 
 document.body.classList.toggle("guest", guest);
+document.body.classList.toggle("touch", touch);
+document.body.classList.toggle("no-folders", !where.folders);
 draw();
 void checkVersion();
 setInterval(() => flow.tick(), 5000);

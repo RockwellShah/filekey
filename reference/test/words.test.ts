@@ -3,21 +3,25 @@ import type { Made, Step, Trouble, Why } from "../web/flow.js";
 import { bytes, screenOf, type Where } from "../web/words.js";
 
 const NAME = "tax return.pdf";
-const WHYS: Why[] = [{ to: "encrypt", name: NAME }, { to: "decrypt", name: NAME }, { to: "code" }, { to: "link" }];
+const WHYS: Why[] = [
+  { to: "encrypt", name: NAME }, { to: "decrypt", name: NAME }, { to: "code" }, { to: "link" },
+  { to: "decrypt", name: NAME, backup: true }, { to: "setUp" }, { to: "backup" },
+];
 const PLACES = [undefined, { n: 1, of: 1 }, { n: 1, of: 3 }, { n: 3, of: 3 }];
 const STUCK: Trouble[] = ["noPasskeys", "notSecure", "badLink"];
 const TROUBLES: Trouble[] = [
   "wrongPasskey", "oldFile", "unknownFile", "otherSite", "noSpace", "unreadable", "failed",
-  "noPrf", "passkeyNoPrf", "otherPasskey", "notCreated", ...STUCK,
+  "noRecoveryFile", "noPrf", "passkeyNoPrf", "otherPasskey", "notCreated", "samePlace", ...STUCK,
 ];
-const ABOUT_A_FILE = TROUBLES.slice(0, 7);
+const ABOUT_A_FILE = TROUBLES.slice(0, 8);
 const both = [true, false];
 const MADE: Made[] = ["encrypted", "forThem", "decrypted"];
 
 /** Every step there is, in every form. */
 const STEPS: Step[] = [
-  { at: "start" }, { at: "how" }, { at: "works" }, { at: "offer" },
+  { at: "start" }, { at: "works" }, { at: "backup" }, { at: "bring" }, { at: "opened", by: new File([], "FileKey recovery code.txt.filekey") },
   ...PLACES.flatMap((place) => both.flatMap((known) => [WHYS[0]!, WHYS[3]!].map((why): Step => ({ at: "which", why, known, place })))),
+  ...["FileKey", ""].flatMap((name) => both.map((backup): Step => ({ at: "name", name, usual: "FileKey", from: { at: "start" }, backup }))),
   ...both.map((several): Step => ({ at: "code", code: "abandon ".repeat(23) + "art", several })),
   ...both.map((send): Step => ({ at: "link", link: "https://filekey.app/web/#to=abc", send })),
   ...WHYS.flatMap((why) => [
@@ -26,6 +30,8 @@ const STEPS: Step[] = [
       { at: "shutout", why, place } as Step,
     ]),
   ]),
+  ...both.flatMap((send) => both.map((failed): Step => ({ at: "ready", made: "recoveryFile", name: NAME, send, failed }))),
+  { at: "sure", made: "recoveryFile", name: NAME },
   ...PLACES.flatMap((place) => [
     ...(["reading", "encrypting", "decrypting", "saving"] as const).map((doing): Step => ({ at: "work", doing, name: NAME, done: 0, total: 0, place })),
     ...MADE.flatMap((made): Step[] => [
@@ -46,8 +52,8 @@ describe("every step", () => {
   test("has its words, and none that are left over from the code", () => {
     for (const { screen } of screens) {
       expect(screen.title).toBeTruthy();
-      const { title, text = [], facts = [], name, part, link, list = [], steps = [], note, buttons, low = [] } = screen;
-      const all = [title, ...text, ...facts, name?.before?.trim(), part, link?.lead, link?.button.label, ...list, ...steps, note?.before.trim(), note?.link, note?.after, ...[...buttons, ...low].map((b) => b.label)];
+      const { title, text = [], facts = [], name, part, link, list = [], rows = [], note, buttons, low = [] } = screen;
+      const all = [title, ...text, ...facts, name?.before?.trim(), part, link?.lead, link?.button.label, ...list, ...rows.flatMap(({ title, text }) => [title, text]), note?.before.trim(), note?.link, note?.after, ...[...buttons, ...low].map((b) => b.label)];
       for (const words of all) if (words) expect(words).not.toMatch(/undefined|null|NaN|\[object|'|—| $/);
     }
   });
@@ -70,14 +76,14 @@ describe("every step", () => {
     }
   });
 
-  test("waits for files to be dropped at the start, and only where something can be", () => {
-    for (const { step, where, screen } of screens) expect(!!screen.waits).toBe(step.at === "start" && !where.touch);
+  test("waits for files to be dropped at the start and for a backup key, and only where something can be", () => {
+    for (const { step, where, screen } of screens) expect(!!screen.waits).toBe(["start", "bring", "opened"].includes(step.at) && !where.touch);
   });
 
   // On a phone, it stands right under the buttons, in words.
   test("the X says Start Over where something is ready, and Cancel before that", () => {
     for (const { step, screen: { x } } of screens) {
-      if (step.at === "ready") expect(x).toBe("Start Over");
+      if (step.at === "ready") expect(x).toBe(step.made === "recoveryFile" ? undefined : "Start Over"); // that one has a Done
       else if (step.at === "trouble" && step.over) expect(x).toBe(STUCK.includes(step.what) ? undefined : "Close");
       else if (x) expect(x).toBe("Cancel");
     }
@@ -89,8 +95,8 @@ describe("every step", () => {
       return [...buttons, ...low].map((b) => b.does);
     };
     for (const step of STEPS) {
-      if (!("place" in step) || step.at === "work" || step.at === "sure" || (step.at === "ask" && !step.press)) continue; // these have a Cancel
-      expect(ways(step).includes("skip")).toBe(step.place?.n === 1 && step.place.of === 3);
+      if (!("place" in step && step.place) || step.at === "work" || step.at === "sure" || (step.at === "ask" && !step.press)) continue; // these have a Cancel
+      expect(ways(step).includes("skip")).toBe(step.place.n === 1 && step.place.of === 3);
     }
   });
 
@@ -111,12 +117,24 @@ describe("what it says", () => {
   });
 
   test("what the passkey is for", () => {
-    const [encrypt, decrypt, code, link] = WHYS.map((why) => screenOf({ at: "ask", why, make: false, press: false }, here));
+    const [encrypt, decrypt, code, link, withBackup, setUp, backup] = WHYS.map((why) => screenOf({ at: "ask", why, make: false, press: false }, here));
     expect(encrypt).toMatchObject({ title: "Encrypt with your passkey", name: { name: NAME } });
     expect(decrypt).toMatchObject({ title: "Decrypt with your passkey", name: { name: NAME } });
     expect(code).toMatchObject({ title: "Use your passkey", text: ["to show your recovery code"] });
     expect(link).toMatchObject({ title: "Use your passkey", text: ["to make your link"] });
     expect(screenOf({ at: "ask", why: WHYS[0]!, make: true, press: false }, here)).toMatchObject({ title: "Save your new passkey", name: { before: "to encrypt ", name: NAME } });
+    expect(withBackup).toMatchObject({ title: "Decrypt with your backup key", name: { name: NAME } });
+    expect(setUp).toMatchObject({ title: "Use your passkey", text: ["It’s the one you’re backing up."] });
+    expect(backup).toMatchObject({ title: "Use your backup key", text: ["once, to make sure it works"] });
+    expect(screenOf({ at: "ask", why: { to: "backup" }, make: true, press: false }, here)).toMatchObject({ title: "Save your backup key", text: ["on a security key, or in another password manager"] });
+  });
+
+  test("which key it takes, on the button too", () => {
+    const labels = WHYS.map((why) => screenOf({ at: "ask", why, make: false, press: true }, here).buttons[0]!.label);
+    const [mine, backup] = ["Use My Passkey", "Use My Backup Key"];
+    expect(labels).toEqual([mine, mine, mine, mine, backup, mine, backup]);
+    const titles = WHYS.map((why) => screenOf({ at: "shutout", why }, here).title);
+    expect(titles).toEqual(labels.map((label) => `Try your ${label === backup ? "backup key" : "passkey"} again?`));
   });
 
   test("a new passkey or one they have: the blue one is what most people need", () => {
@@ -127,23 +145,57 @@ describe("what it says", () => {
     }
   });
 
+  test("the name of a new one can be typed right away, but on a phone the keyboard waits for a tap", () => {
+    const called = (touch: boolean) => screenOf({ at: "name", name: "", usual: "FileKey", from: { at: "start" } }, { ...here, touch }).called;
+    expect(called(false)).toEqual({ name: "", usual: "FileKey", ready: true });
+    expect(called(true)).toEqual({ name: "", usual: "FileKey", ready: false });
+  });
+
   test("a new passkey is never offered for what needs an old one", () => {
-    for (const why of [{ to: "decrypt", name: NAME }, { to: "code" }] as Why[]) {
+    for (const why of WHYS.filter(({ to }) => !["encrypt", "link"].includes(to))) {
       const { buttons } = screenOf({ at: "shutout", why }, here);
       expect(buttons.map((b) => b.does)).toEqual(["use"]);
     }
   });
 
   test("asking again, it says which file it's for", () => {
-    const names = WHYS.map((why) => screenOf({ at: "shutout", why }, here).name?.name);
-    expect(names).toEqual([NAME, NAME, undefined, undefined]);
+    for (const why of WHYS) expect(screenOf({ at: "shutout", why }, here).name?.name).toBe("name" in why ? NAME : undefined);
   });
 
   test("whoever has lost the passkey hears where the recovery code goes", () => {
-    for (const step of [{ at: "shutout", why: { to: "decrypt", name: NAME } }, { at: "code", code: "a b", several: false }] as Step[]) {
-      expect(screenOf(step, here).note).toMatchObject({ link: "recovery tool", href: "/recover.html" });
-    }
-    expect(screenOf({ at: "offer" }, here).buttons).toEqual([{ does: "leave", label: "Use a Code", href: "/recovery/" }, { does: "use", label: "Show My Code", main: true }]);
+    for (const step of [
+      { at: "shutout", why: { to: "decrypt", name: NAME } }, { at: "shutout", why: { to: "decrypt", name: NAME, backup: true } },
+      { at: "code", code: "a b", several: false },
+    ] as Step[]) expect(screenOf(step, here).note).toMatchObject({ link: "recovery tool", href: "/recover.html" });
+  });
+
+  test("before a backup is set up, it says what it's made of", () => {
+    const { rows, buttons, x } = screenOf({ at: "backup" }, here);
+    expect(rows!.map(({ title }) => title)).toEqual(["Backup key", "Encrypted recovery file"]);
+    expect(buttons).toEqual([{ does: "setUp", label: "Set Up", main: true }]);
+    expect(x).toBe("Cancel");
+  });
+
+  test("a new backup key says what it is, and where it goes", () => {
+    const [backup, passkey] = both.map((backup) => screenOf({ at: "name", name: "", usual: "FileKey", from: { at: "start" }, backup }, here));
+    expect(backup).toMatchObject({ title: "Name your backup key", text: ["Then save it somewhere other than your main passkey."], buttons: [{ does: "make", label: "Create Backup Key" }] });
+    expect(passkey).toMatchObject({ title: "Name your passkey", text: [], buttons: [{ does: "make", label: "Create Passkey" }] });
+  });
+
+  test("the recovery file comes with what it's for, and Done asks if it hasn't been saved", () => {
+    const ready = (touch: boolean, send: boolean, failed = false) => screenOf({ at: "ready", made: "recoveryFile", name: NAME, send, failed }, { ...here, touch });
+    expect(ready(false, false)).toMatchObject({
+      title: "Save your recovery file", name: { name: NAME },
+      text: ["Your backup key needs this file.", "Keep a copy somewhere off this computer, like your email."],
+      buttons: [{ does: "save", main: true }], low: [{ does: "close", label: "Done" }],
+    });
+    expect(ready(true, true).text![1]).toBe("Keep a copy somewhere off this device, like your email.");
+    expect(ready(true, true).buttons.map((b) => (b.main ? `[${b.label}]` : b.label))).toEqual(["Share", "[Save]"]);
+    expect(ready(true, false, true).text).toEqual(["Sharing didn’t work.", "You can save it instead."]);
+    expect(screenOf({ at: "sure", made: "recoveryFile", name: NAME }, here)).toMatchObject({
+      title: "Leave without saving it?", text: ["Your backup key doesn’t work without this file."],
+      buttons: [{ does: "restart", label: "Leave" }, { does: "save", label: "Save", main: true }], x: "Cancel",
+    });
   });
 
   test("next to Save there's a way to share it, which is the blue one for somebody else's file", () => {

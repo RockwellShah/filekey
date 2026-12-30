@@ -10,7 +10,7 @@ FileKey runs in your browser at **[filekey.app/web](https://filekey.app/web/)**.
    A file, several at once, or a whole folder. On a phone, tap **Choose Files**.
 
 2. **Use your passkey**<br>
-   The first time, FileKey creates one with you. It's kept in your password manager or security key (iCloud Keychain, Google Password Manager, 1Password, a YubiKey, etc.). FileKey asks for it every time. Files that you drop in together need it once, unless you leave them waiting for 5 minutes.
+   The first time, FileKey creates one with you, and you can give it a name. It's kept in your password manager or security key (iCloud Keychain, Google Password Manager, 1Password, a YubiKey, etc.). FileKey asks for it every time. Files that you drop in together need it once, unless you leave them waiting for 5 minutes.
 
 3. **Save the encrypted file**<br>
    It's called `name.filekey`. Your original stays where it is, not encrypted. Before you delete it, make sure that the encrypted file is there. Several files or a folder become one `.zip.filekey`. On an iPhone, an iPad, or in Safari on a Mac, you can also share it right away, with AirDrop for example, if it isn't bigger than 250 MB. It only opens with your passkey, or with its recovery code.
@@ -19,7 +19,10 @@ FileKey runs in your browser at **[filekey.app/web](https://filekey.app/web/)**.
    Your passkey opens it, and you save the file.
 
 5. **Save your recovery code**<br>
-   Choose **Recovery Code** in the menu. If you lose your passkey, it's the only way back into your files: choose **Recovery Code** again, and then **Use a Code**. Each passkey has a code of its own.
+   In the menu, choose **Recovery > Show Recovery Code**. If you lose your passkey, the code gets you back into your files: choose **Recovery > Decrypt with Recovery Code**. Each passkey has a code of its own.
+
+6. **Or set up a backup key**<br>
+   That's a second passkey, and a file that goes with it. Choose **Recovery > Set Up a Backup Key**. Save the backup key somewhere other than your main passkey, like another password manager or a security key, and keep a copy of the file somewhere you can always reach. To get back in, choose **Recovery > Decrypt with Backup Key**. It opens everything that was encrypted with the passkey you made it for.
 
 Everything happens on your device. Nothing is uploaded.
 

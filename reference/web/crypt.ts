@@ -93,7 +93,8 @@ export function encrypt(parcel: Parcel, to: { self: Identity } | { link: Decoded
   return parcel.size < BIG ? here((seen) => encryptBlob(job, seen), onProgress, key) : inWorker<Blob>({ encrypt: job }, onProgress, key);
 }
 
-export type Decrypted = { blob: Blob; metadata: Metadata };
+/** `suiteId`: whether they've encrypted it for themselves, or somebody else has for them. */
+export type Decrypted = { blob: Blob; metadata: Metadata; suiteId: number };
 
 /** Decrypts it. The result is only there once every byte has proved to be right. */
 export function decrypt(file: Blob, identity: Identity, onProgress: Progress): Going<Decrypted> {

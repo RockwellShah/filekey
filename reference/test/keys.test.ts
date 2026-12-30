@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { decodeRecoveryBip39, deriveIdentityFromPrf, masterPrkFromPrfSecret, Namespace } from "../src/index.js";
-import { recoveryCode, unlock } from "../web/keys.js";
+import { codeOf, recoveryCode, unlock } from "../web/keys.js";
 import { PasskeyWithoutPrf } from "../web/webauthn.js";
 
 // From what the browser answers to the keys, and to the recovery code.
@@ -73,18 +73,28 @@ describe("unlock", () => {
 describe("the recovery code", () => {
   test("is the passkey's, in 24 words", async () => {
     answer = passkey(1);
-    const code = (await recoveryCode(signal, null))!;
+    const code = (await recoveryCode(signal, null, []))!;
     expect(code.split(" ")).toHaveLength(24);
     expect(decodeRecoveryBip39(code)).toEqual(masterPrkFromPrfSecret(passkey(1)));
     expect(answer).toEqual(new Uint8Array(32)); // what the passkey gave is wiped here, too
+    // And it's the same one if the keys are here already.
+    expect(codeOf(await deriveIdentityFromPrf(passkey(1), new Namespace("filekey.app")))).toBe(code);
   });
 
   test("isn't shown for another passkey than the one that has been used, also when its keys are gone", async () => {
     answer = passkey(1);
     const { staticPkRaw, namespace, id } = await unlock(signal), used = { staticPkRaw, namespace, id };
     answer = passkey(1);
-    expect(decodeRecoveryBip39((await recoveryCode(signal, used))!)).toEqual(masterPrkFromPrfSecret(passkey(1)));
+    expect(decodeRecoveryBip39((await recoveryCode(signal, used, []))!)).toEqual(masterPrkFromPrfSecret(passkey(1)));
     answer = passkey(2);
-    expect(await recoveryCode(signal, used)).toBeNull();
+    expect(await recoveryCode(signal, used, [])).toBeNull();
+  });
+
+  test("isn't shown for a backup key, whose code would open none of their files", async () => {
+    for (const [backups, shows] of [[["what it's called"], false], [["another one"], true]] as [string[], boolean][]) {
+      answer = passkey(1);
+      expect(!!(await recoveryCode(signal, null, backups))).toBe(shows);
+      expect(answer).toEqual(new Uint8Array(32));
+    }
   });
 });

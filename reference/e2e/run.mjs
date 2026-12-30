@@ -5,7 +5,7 @@
 // emits 0x01 reads as a rollback and fails loudly. For a future staged migration where
 // staging is deliberately ahead of prod, run with EXPECT_PROD_SUITE=0x01 to re-enable
 // the old-prod differential assertions (fail-closed reject of the newer suite).
-import { launch, newSession, gotoAndAuth, shareKey, boxLink, firstVisit, recover, dropAndSave, dropExpectFail, sendThroughLink, sha, suiteByte, isFKEY, STAGING, PROD } from "./lib.mjs";
+import { launch, newSession, gotoAndAuth, shareKey, boxLink, firstVisit, backupKey, recover, dropAndSave, dropExpectFail, sendThroughLink, sha, suiteByte, isFKEY, STAGING, PROD } from "./lib.mjs";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -281,6 +281,28 @@ async function zipRoundtrip(page, paths, expected, options) {
       record("homepage star count filled in by the build", false, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
+    // "Learn more" opens below the app's first screen, and the same link closes it again. Not critical: files work without it.
+    console.log('== "Learn more" (staging) ==');
+    try {
+      const page = await browser.newPage();
+      await page.goto(STAGING + "/web/", { waitUntil: "load", timeout: 60000 });
+      const look = () => page.evaluate(() => {
+        const link = document.querySelector("#learn"), { top, bottom } = link.getBoundingClientRect();
+        return { open: document.querySelector("#more").checkVisibility(), says: link.ariaExpanded, linkInView: top > -2 && bottom < innerHeight + 2, y: Math.round(scrollY) };
+      });
+      const press = async () => {
+        await page.click("#learn");
+        await page.waitForTimeout(1000); // the page moves to it, or back
+        return look();
+      };
+      const before = await look(), opened = await press(), closed = await press();
+      const ok = !before.open && opened.open && opened.says === "true" && opened.linkInView && opened.y > 0 && JSON.stringify(closed) === JSON.stringify(before);
+      record('"Learn more" opens, and the same link closes it', false, ok, JSON.stringify([before, opened, closed]));
+      await page.close();
+    } catch (e) {
+      record('"Learn more" opens, and the same link closes it', false, false, "failed: " + String((e && e.message) || e).slice(0, 120));
+    }
+
     console.log("== A new visitor's first file (staging) ==");
     try {
       const { encrypted, words, recovered, tool, decrypted } = await firstVisit(browser, small.p);
@@ -290,6 +312,16 @@ async function zipRoundtrip(page, paths, expected, options) {
       record("a new visitor: file, passkey, the browser's save window, recovery code", true, ok, `${encrypted.name}, suite 0x${suiteByte(encrypted.bytes).toString(16)}, match=${same[0]}, ${words.length} words, match in /recovery/=${same[1]}, in ${tool.name}=${same[2]}`);
     } catch (e) {
       record("a new visitor: file, passkey, the browser's save window, recovery code", true, false, "failed: " + String((e && e.message) || e).slice(0, 120));
+    }
+
+    console.log("== A backup key, once the passkey is lost (staging) ==");
+    try {
+      const { encrypted, recoveryFile, opened } = await backupKey(browser, small.p);
+      const same = opened.name === small.name && sha(opened.bytes) === small.hash;
+      const ok = same && recoveryFile.name === "FileKey recovery code.txt.filekey" && [encrypted, recoveryFile].every(({ bytes }) => suiteByte(bytes) === 0x02);
+      record("a backup key: set it up, lose the passkey, open a file with it", true, ok, `${recoveryFile.name} ${recoveryFile.bytes.length} bytes, match=${same}`);
+    } catch (e) {
+      record("a backup key: set it up, lose the passkey, open a file with it", true, false, "failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
     console.log("== STAGING self-encryption (suite 0x02), Alice ==");
@@ -397,6 +429,7 @@ async function zipRoundtrip(page, paths, expected, options) {
     "Homepage video: range requests, index up front, poster",
     "scripts revalidate on every load (Cache-Control: no-cache)",
     "a new visitor: file, passkey, the browser's save window, recovery code",
+    "a backup key: set it up, lose the passkey, open a file with it",
     "staging self round-trip: small",
     "staging self round-trip: empty file",
     "staging self round-trip: unicode/long filename",
