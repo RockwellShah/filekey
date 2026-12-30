@@ -11,7 +11,7 @@ describe("sameIdentity (guard on revealing the recovery code)", () => {
     expect(await sameIdentity(masterPrkFromPrfSecret(prf(1)), unlocked)).toBe(true);
   });
 
-  test("a different passkey (say an extra 'FileKey · <date>' one) does not", async () => {
+  test("a different passkey (say an extra 'FileKey 2') does not", async () => {
     const unlocked = await deriveIdentityFromPrf(prf(1), NS);
     expect(await sameIdentity(masterPrkFromPrfSecret(prf(2)), unlocked)).toBe(false);
   });

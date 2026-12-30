@@ -1,6 +1,18 @@
 {
-  "current": "1.14",
+  "current": "1.16",
   "releases": {
+    "1.16": {
+      "date": "2026-12-29",
+      "notes": [
+        "You can now set up a backup key: a second passkey that gets you back in if you lose the first one. It's under Recovery in the menu, with your recovery code."
+      ]
+    },
+    "1.15": {
+      "date": "2026-12-29",
+      "notes": [
+        "You can now name a new passkey when you create it, so it's easy to tell them apart."
+      ]
+    },
     "1.14": {
       "date": "2026-12-28",
       "notes": [

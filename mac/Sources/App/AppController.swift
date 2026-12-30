@@ -3834,7 +3834,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func backupDoneScreen(_ saved: SavedRecoveryFile) -> PasskeySetupWindow.Screen {
         // The older-file note only when this folder had one already (the new file took a numbered name).
         backupScreen("done", "Your backup key is set up",
-                     "Keep a copy of “\(saved.name)” somewhere off this Mac, like your email.",
+                     "Keep a copy of “\(saved.name)” somewhere you can always access.",
                      note: saved.url.lastPathComponent == FileOps.lockedName(FileOps.recoveryFileName, 0) ? ""
                          : "Keep your older recovery file too, as long as you have files from its passkey.",
                      buttons: [.init(title: "Show in Finder", choice: .show, role: .leading), .init(title: "Done", choice: .done, role: .preferred)])
