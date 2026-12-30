@@ -1,6 +1,12 @@
 {
-  "current": "1.16",
+  "current": "1.16.1",
   "releases": {
+    "1.16.1": {
+      "date": "2026-12-29",
+      "notes": [
+        "New passkeys are now called FileKey, FileKey 2, FileKey 3 and so on, like in the desktop apps. Before, they got a date."
+      ]
+    },
     "1.16": {
       "date": "2026-12-29",
       "notes": [
