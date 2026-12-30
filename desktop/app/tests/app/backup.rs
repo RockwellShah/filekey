@@ -107,10 +107,7 @@ pub async fn a_backup_key_and_its_recovery_file() {
     assert_eq!((t.app.backup.state(), &check.asks), ("check", &only(&key(9))));
     check.answer(&key(9));
     shows(&t.app.backup, "done").await;
-    assert_eq!(
-        texts(window)[..2],
-        ["Your backup key is set up", &format!("Keep a copy of “{FILE}” somewhere off this computer, like your email.")]
-    );
+    assert_eq!(texts(window)[..2], ["Your backup key is set up", &format!("Keep a copy of “{FILE}” somewhere you can always access.")]);
     assert_eq!((safe(&t), t.listing()), (vec![FILE.to_owned()], vec!["Safe".to_owned()]));
     press(window, "Show in Folder");
     until("the window to go", || !t.app.backup.is_open()).await;
