@@ -16,7 +16,7 @@ All encryption and decryption happen in your browser, on your device. Your files
 
 ## This website
 
-The website sets no cookies and runs no analytics. Your light or dark theme preference is stored locally in your browser, not sent anywhere.
+The website sets no cookies and runs no analytics. Your light or dark theme preference is stored locally in your browser, not sent anywhere. So are a few notes about your passkeys, such as how many you have created here and which ones are backup keys.
 
 ## The apps
 
