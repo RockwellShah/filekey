@@ -14,6 +14,7 @@ const files = [
   "web/web/index.html",
   "web/app.ts",
   "web/flow.ts",
+  "web/notes.ts",
   "web/words.ts",
   "web/view.ts",
   "web/keys.ts",

@@ -113,21 +113,22 @@ export interface Outside {
   now(): number;
 }
 
-/** What the browser remembers between visits. No keys, no names of files, nothing that opens anything. */
+/** What the browser remembers between visits. No keys, no names, no dates, nothing that opens anything. */
 export interface Notes {
-  /** When passkeys were created in this browser. */
-  created(): number[];
-  addCreated(at: number): void;
-  /** What they're called, also the ones that turned out not to encrypt. */
-  names(): string[];
-  addName(name: string): void;
+  /**
+   * How far the usual names have counted: "FileKey 2" is 2. Every passkey that's created in this browser takes a number, whatever
+   * they call it, and even if it can't encrypt. 0: there's none yet. Backup keys are counted on their own.
+   */
+  number(kind: Kind): number;
+  setNumber(kind: Kind, n: number): void;
   /** The backup keys that were created in this browser, by what it calls them. */
   backups(): string[];
   addBackup(id: string): void;
-  /** A passkey has worked here before. */
+  /** There's a passkey: one has worked here, or was created here and can encrypt. */
   used(): boolean;
   setUsed(): void;
 }
+type Kind = "passkey" | "backup";
 
 /** `pick`: files that were dropped or chosen together have the same number. The passkey is asked for once for all of them. */
 type InLine = { pick: number };
@@ -181,15 +182,6 @@ const needsMain = (step: Step) => (step.at === "name" ? !!step.backup : "why" in
 const waiting = (step: Step) =>
   ["which", "name", "ask", "shutout"].includes(step.at) ||
   (step.at === "trouble" && ["noPrf", "passkeyNoPrf", "notCreated"].includes(step.what));
-
-/** The date, with the time of day if one isn't enough. */
-const day = (at: number, time = false) => {
-  try {
-    return new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", ...(time && { hour: "numeric", minute: "2-digit" }) });
-  } catch {
-    return new Date(at).toISOString().slice(0, time ? 16 : 10).replace("T", " ");
-  }
-};
 
 export class Flow {
   step: Step;
@@ -711,7 +703,7 @@ export class Flow {
 
   /** There's a passkey, as far as this browser remembers. */
   private get known(): boolean {
-    return this.o.notes.used() || this.o.notes.created().length > 0;
+    return this.o.notes.used();
   }
 
   /**
@@ -796,7 +788,7 @@ export class Flow {
   }
 
   private askName(from: Step): void {
-    const backup = this.goal === "backup", usual = this.newName(backup), { typed } = this;
+    const backup = this.goal === "backup", usual = this.usualName(backup ? "backup" : "passkey"), { typed } = this;
     this.show({ at: "name", name: typed?.backup === backup ? typed.name : usual, usual, from, backup });
   }
 
@@ -809,7 +801,8 @@ export class Flow {
     const run = this.begin(() => quit.abort());
     /** It exists now, whatever comes of it. So the next one gets another name. */
     const exists = () => {
-      if (name === usual) notes.addName(name); // what somebody has typed is their own business
+      const kind = main ? "backup" : "passkey";
+      notes.setNumber(kind, this.nextNumber(kind));
       if (run === this.run) this.typed = null;
     };
     this.show({ at: "ask", why, make: true, press: false, place: this.placeOfFile });
@@ -818,7 +811,7 @@ export class Flow {
       made = await this.o.createPasskey(name, quit.signal, main?.id);
       exists();
       if (main) notes.addBackup(made.id);
-      else notes.addCreated(this.o.now());
+      else notes.setUsed();
       quit.signal.throwIfAborted(); // but nobody waits for it any more
     } catch (e) {
       if (e instanceof PasskeyWithoutPrf) exists();
@@ -837,20 +830,17 @@ export class Flow {
   }
 
   /**
-   * What a new one is called unless they type something else. The first one here is just "FileKey", and the first backup key says
-   * that it's one. Later ones get a date, and more if there's one like that already, so that they can be told apart in the
-   * browser's window.
+   * What a new one is called unless they type something else: "FileKey", then "FileKey 2" and so on, as in the desktop apps. There's
+   * no date in it: the name shows in lists of passkeys and on security keys, where that would tell anyone when it was made.
    */
-  private newName(backup: boolean): string {
-    const { notes } = this.o, now = this.o.now();
-    const plain = backup ? "FileKey Backup" : "FileKey";
-    const from = (when: string) => `${plain} · ${when}`;
-    const taken = new Set([...notes.names(), ...notes.created().map((at) => from(day(at)))]); // older versions didn't note the names
-    if (backup ? !taken.has(plain) : !this.known && !taken.size) return plain;
-    let name = from(day(now));
-    if (taken.has(name)) name = from(day(now, true));
-    for (let n = 2; taken.has(name); n++) name = from(`${day(now, true)} (${n})`);
-    return name;
+  private usualName(kind: Kind): string {
+    const n = this.nextNumber(kind), plain = kind === "backup" ? "FileKey Backup" : "FileKey";
+    return n > 1 ? `${plain} ${n}` : plain;
+  }
+
+  /** The first one that's created here is the second if there's one from somewhere else. */
+  private nextNumber(kind: Kind): number {
+    return (this.o.notes.number(kind) || Number(kind === "passkey" && this.known)) + 1;
   }
 
   /**
@@ -950,7 +940,7 @@ export class Flow {
 
   private showCode(code: string): void {
     this.codeSince = this.o.now();
-    this.show({ at: "code", code, several: this.o.notes.created().length > 1 });
+    this.show({ at: "code", code, several: this.o.notes.number("passkey") > 1 });
   }
 
   /** Something from the menu. It leaves the files as they are, and what the box showed comes back afterwards. */
