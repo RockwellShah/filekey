@@ -62,7 +62,7 @@ test("what makes no sense counts for nothing", () => {
     }
 });
 
-describe("up to 1.16, it was dates and names", () => {
+describe("at first, it was dates and names", () => {
   const FIRST = Date.UTC(2026, 10, 30), LATER = Date.UTC(2026, 11, 28);
 
   test("they're counted once, and then they're gone", () => {

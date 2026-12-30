@@ -44,7 +44,7 @@ export function remember(storage: () => Storage) {
     setUsed: () => note("filekey.used", "1"),
   };
 
-  // Up to 1.16, it was noted when passkeys were created here, and what they were called. How many there are is all that's needed.
+  // At first, it was noted when passkeys were created here, and what they were called. How many there are is all that's needed.
   const dates = list("filekey.created").length, names = list("filekey.names");
   const backups = names.filter((name) => String(name).startsWith("FileKey Backup")).length;
   try {
