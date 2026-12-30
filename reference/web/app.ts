@@ -116,7 +116,12 @@ const flow = new Flow(outside, link, draw, home);
 function draw(): void {
   shown = screenOf(flow.step, where);
   view.show(flow.step, shown);
-  $("about").hidden = $("more").hidden = flow.step.at !== "start";
+  const start = flow.step.at === "start";
+  $("about").hidden = !start;
+  if (!start) {
+    learn.setAttribute("aria-expanded", "false");
+    more.hidden = true;
+  }
   around();
 }
 
@@ -141,11 +146,23 @@ function press(action: Action): void {
   }
 }
 
-$("learn").addEventListener("click", () => {
-  const more = $("more");
-  more.focus({ preventScroll: true }); // the keyboard and screen readers go on from there
-  more.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+// "Learn more" opens below the first screen, and the page goes down to it. The same link closes it again.
+const first = $("first"), learn = $("learn"), more = $("more");
+const learning = () => learn.getAttribute("aria-expanded") === "true";
+learn.addEventListener("click", () => {
+  const open = !learning();
+  learn.setAttribute("aria-expanded", String(open));
+  if (open) more.hidden = false;
+  const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  if (open) learn.scrollIntoView({ behavior });
+  else first.scrollIntoView({ behavior, block: "end" });
+  fold();
 });
+/** Once it's closed, it goes as soon as the first screen is back. */
+function fold(): void {
+  if (!learning() && scrollY <= Math.max(0, first.offsetHeight - innerHeight) + 1) more.hidden = true;
+}
+window.addEventListener("scroll", fold);
 
 async function copy(text: string): Promise<void> {
   const { step } = flow;
