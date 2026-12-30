@@ -184,12 +184,15 @@ describe("what it says", () => {
 
   test("the recovery file comes with what it's for, and Done asks if it hasn't been saved", () => {
     const ready = (touch: boolean, send: boolean, failed = false) => screenOf({ at: "ready", made: "recoveryFile", name: NAME, send, failed }, { ...here, touch });
+    // The words of "Set up a backup", which are Rockwell's.
+    const text = ["Save a copy of this file somewhere you can always access.", "It contains your recovery code, encrypted with your backup key."];
+    expect(screenOf({ at: "backup" }, here).rows![1].text).toBe(text.join(" "));
     expect(ready(false, false)).toMatchObject({
       title: "Save your recovery file", name: { name: NAME },
-      text: ["Your backup key needs this file.", "Keep a copy somewhere off this computer, like your email."],
+      text,
       buttons: [{ does: "save", main: true }], low: [{ does: "close", label: "Done" }],
     });
-    expect(ready(true, true).text![1]).toBe("Keep a copy somewhere off this device, like your email.");
+    expect(ready(true, true).text).toEqual(text);
     expect(ready(true, true).buttons.map((b) => (b.main ? `[${b.label}]` : b.label))).toEqual(["Share", "[Save]"]);
     expect(ready(true, false, true).text).toEqual(["Sharing didn’t work.", "You can save it instead."]);
     expect(screenOf({ at: "sure", made: "recoveryFile", name: NAME }, here)).toMatchObject({
