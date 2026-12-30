@@ -1,7 +1,7 @@
 // Does a passkey's master_prk belong to the identity that was used on this page before?
 //
 // Revealing the recovery code runs a fresh discoverable PRF assertion, and the OS picker offers every
-// FileKey passkey for this site. Extra ones are easy to make (flow.ts names them "FileKey · <date>"), so
+// FileKey passkey for this site. Extra ones are easy to make (flow.ts names them "FileKey 2" and so on), so
 // the answer can come from a different passkey, which derives a different identity. Comparing the derived
 // public key with the one from before tells them apart without trusting which credential the browser picked.
 import { deriveIdentity, equalCT, type Identity } from "../src/index.js";
