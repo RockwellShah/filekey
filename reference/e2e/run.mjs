@@ -281,6 +281,28 @@ async function zipRoundtrip(page, paths, expected, options) {
       record("homepage star count filled in by the build", false, false, "fetch failed: " + String((e && e.message) || e).slice(0, 120));
     }
 
+    // "Learn more" opens below the app's first screen, and the same link closes it again. Not critical: files work without it.
+    console.log('== "Learn more" (staging) ==');
+    try {
+      const page = await browser.newPage();
+      await page.goto(STAGING + "/web/", { waitUntil: "load", timeout: 60000 });
+      const look = () => page.evaluate(() => {
+        const link = document.querySelector("#learn"), { top, bottom } = link.getBoundingClientRect();
+        return { open: document.querySelector("#more").checkVisibility(), says: link.ariaExpanded, linkInView: top > -2 && bottom < innerHeight + 2, y: Math.round(scrollY) };
+      });
+      const press = async () => {
+        await page.click("#learn");
+        await page.waitForTimeout(1000); // the page moves to it, or back
+        return look();
+      };
+      const before = await look(), opened = await press(), closed = await press();
+      const ok = !before.open && opened.open && opened.says === "true" && opened.linkInView && opened.y > 0 && JSON.stringify(closed) === JSON.stringify(before);
+      record('"Learn more" opens, and the same link closes it', false, ok, JSON.stringify([before, opened, closed]));
+      await page.close();
+    } catch (e) {
+      record('"Learn more" opens, and the same link closes it', false, false, "failed: " + String((e && e.message) || e).slice(0, 120));
+    }
+
     console.log("== A new visitor's first file (staging) ==");
     try {
       const { encrypted, words, recovered, tool, decrypted } = await firstVisit(browser, small.p);
