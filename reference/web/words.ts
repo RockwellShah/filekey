@@ -193,7 +193,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
           name: { name },
           text: failed
             ? ["Sharing didn’t work.", "You can save it instead."]
-            : ["Your backup key needs this file.", `Keep a copy somewhere off this ${touch ? "device" : "computer"}, like your email.`],
+            : ["Save a copy of this file somewhere you can always access.", "It contains your recovery code, encrypted with your backup key."],
           buttons: send ? [share, save] : [save],
           low: [{ does: "close", label: "Done" }],
         };
