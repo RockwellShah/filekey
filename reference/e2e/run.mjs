@@ -315,13 +315,16 @@ async function zipRoundtrip(page, paths, expected, options) {
     }
 
     console.log("== A backup key, once the passkey is lost (staging) ==");
-    try {
-      const { encrypted, recoveryFile, opened } = await backupKey(browser, small.p);
-      const same = opened.name === small.name && sha(opened.bytes) === small.hash;
-      const ok = same && recoveryFile.name === "FileKey recovery code.txt.filekey" && [encrypted, recoveryFile].every(({ bytes }) => suiteByte(bytes) === 0x02);
-      record("a backup key: set it up, lose the passkey, open a file with it", true, ok, `${recoveryFile.name} ${recoveryFile.bytes.length} bytes, match=${same}`);
-    } catch (e) {
-      record("a backup key: set it up, lose the passkey, open a file with it", true, false, "failed: " + String((e && e.message) || e).slice(0, 120));
+    for (const anyway of [false, true]) {
+      const what = anyway ? "a backup key right where the passkey is, anyway" : "a backup key: set it up, lose the passkey, open a file with it";
+      try {
+        const { encrypted, recoveryFile, opened } = await backupKey(browser, small.p, anyway);
+        const same = opened.name === small.name && sha(opened.bytes) === small.hash;
+        const ok = same && recoveryFile.name === "FileKey recovery code.txt.filekey" && [encrypted, recoveryFile].every(({ bytes }) => suiteByte(bytes) === 0x02);
+        record(what, true, ok, `${recoveryFile.name} ${recoveryFile.bytes.length} bytes, match=${same}`);
+      } catch (e) {
+        record(what, true, false, "failed: " + String((e && e.message) || e).slice(0, 120));
+      }
     }
 
     console.log("== STAGING self-encryption (suite 0x02), Alice ==");
@@ -430,6 +433,7 @@ async function zipRoundtrip(page, paths, expected, options) {
     "scripts revalidate on every load (Cache-Control: no-cache)",
     "a new visitor: file, passkey, the browser's save window, recovery code",
     "a backup key: set it up, lose the passkey, open a file with it",
+    "a backup key right where the passkey is, anyway",
     "staging self round-trip: small",
     "staging self round-trip: empty file",
     "staging self round-trip: unicode/long filename",

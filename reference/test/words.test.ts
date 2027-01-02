@@ -17,6 +17,9 @@ const ABOUT_A_FILE = TROUBLES.slice(0, 8);
 const both = [true, false];
 const MADE: Made[] = ["encrypted", "forThem", "decrypted"];
 
+/** A backup key that was going to where the passkey is. */
+const naming = { at: "name", name: "FileKey Backup", usual: "FileKey Backup", from: { at: "backup" }, backup: true } as const;
+
 /** Every step there is, in every form. */
 const STEPS: Step[] = [
   { at: "start" }, { at: "works" }, { at: "backup" }, { at: "bring" }, { at: "opened", by: new File([], "FileKey recovery code.txt.filekey") },
@@ -32,6 +35,7 @@ const STEPS: Step[] = [
   ]),
   ...both.flatMap((send) => both.map((failed): Step => ({ at: "ready", made: "recoveryFile", name: NAME, send, failed }))),
   { at: "sure", made: "recoveryFile", name: NAME },
+  { at: "trouble", what: "samePlace", why: { to: "backup" }, over: true, naming }, { at: "ask", why: { to: "backup" }, make: true, press: false, anyway: true },
   ...PLACES.flatMap((place) => [
     ...(["reading", "encrypting", "decrypting", "saving"] as const).map((doing): Step => ({ at: "work", doing, name: NAME, done: 0, total: 0, place })),
     ...MADE.flatMap((made): Step[] => [
@@ -180,6 +184,18 @@ describe("what it says", () => {
     const [backup, passkey] = both.map((backup) => screenOf({ at: "name", name: "", usual: "FileKey", from: { at: "start" }, backup }, here));
     expect(backup).toMatchObject({ title: "Name your backup key", text: ["Then save it somewhere other than your main passkey."], buttons: [{ does: "make", label: "Create Backup Key" }] });
     expect(passkey).toMatchObject({ title: "Name your passkey", text: [], buttons: [{ does: "make", label: "Create Passkey" }] });
+  });
+
+  test("if that's where the passkey is, it warns them, and they can still save it there", () => {
+    const warning = (more: { naming?: typeof naming }) => screenOf({ at: "trouble", what: "samePlace", why: { to: "backup" }, over: true, ...more }, here);
+    const again = { does: "other", label: "Try Again", main: true } as const;
+    expect(warning({ naming })).toMatchObject({
+      title: "Your passkey is already there",
+      text: ["If you lose one, you’d lose both.", "Save your backup key somewhere else, like a security key or another password manager."],
+      buttons: [{ does: "anyway", label: "Save Anyway" }, again],
+    });
+    expect(warning({}).buttons).toEqual([again]); // it was saved, but what comes back is the passkey
+    expect(screenOf({ at: "ask", why: { to: "backup" }, make: true, press: false, anyway: true }, here)).toMatchObject({ title: "Save your backup key", text: [] });
   });
 
   test("the recovery file comes with what it's for, and Done asks if it hasn't been saved", () => {
