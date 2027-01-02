@@ -2259,12 +2259,58 @@ describe("a backup key", () => {
       for (let n = 0; n < 2; n++) {
         await page.press("Create Backup Key");
         expect(page.screen).toMatchObject({ title: "Your passkey is already there", x: "Close" });
+        expect(page.screen.buttons.map(({ label }) => label)).toEqual(n ? ["Try Again"] : ["Save Anyway", "Try Again"]); // the second one has been saved
         await page.press("Try Again");
         expect(page.screen.title).toBe("Name your backup key");
       }
       await page.press("Create Backup Key");
       expect(page.screen.title).toBe("Save your recovery file");
       expect(page.asked.filter((what) => what === "use")).toHaveLength(1); // the passkey isn't asked for again
+      expect(page.nots).toEqual([mine.id, mine.id, mine.id]);
+    });
+
+    test("or right where the passkey is, if they say so", async () => {
+      const page = open({ known: true });
+      page.passkeys.push(mine, spare);
+      page.creations.push(refusal("InvalidStateError"), refusal(), spare);
+      await setUp(page);
+      page.flow.type("Drawer");
+      await page.press("Create Backup Key");
+      const { screen } = page;
+      await page.press("Save Anyway");
+      expect(page.screen).toEqual(screen); // they closed the browser's window
+      expect(page.o.notes.backups()).toEqual([]);
+      await page.press("Save Anyway");
+      expect(page.screen.title).toBe("Save your recovery file");
+      expect(page.asked).toEqual(["use", "create", "create", "create", "use the new one"]);
+      expect([page.names, page.nots]).toEqual([["Drawer", "Drawer", "Drawer"], [mine.id, undefined, undefined]]); // now the browser may save it there
+      expect(page.o.notes.backups()).toEqual([spare.id]);
+      await page.press("Save");
+      expect((await keysIn(await decrypt(page.saved[0]!.blob, spare, () => {}).result, NS))!.masterPrk).toEqual(mine.masterPrk!);
+    });
+
+    test("and if that doesn't work either, it says so", async () => {
+      const page = open({ known: true });
+      page.passkeys.push(mine, mine);
+      const there = refusal("InvalidStateError");
+      page.creations.push(there, there, there, mine, there);
+      await setUp(page);
+      const anyway = async () => {
+        await page.press("Create Backup Key");
+        await page.press("Save Anyway");
+      };
+      await anyway();
+      expect(page.screen.title).toBe("Your passkey wasn’t saved");
+      await page.press("Try Again");
+      await anyway();
+      expect(page.screen).toMatchObject({ title: "Your passkey is already there", buttons: [{ label: "Try Again" }] }); // what came back is the passkey itself
+      expect(page.o.notes.backups()).toEqual([]);
+      await page.press("Try Again");
+      await anyway();
+      expect(page.screen).toMatchObject({ title: "Save your backup key", text: [], buttons: [], x: "Cancel" });
+      await page.press("Cancel");
+      expect(page.at).toBe("start");
+      expect(page.held).toEqual([]);
     });
 
     test("whoever changes their mind is back where they were, and nothing stays behind", async () => {
@@ -2337,16 +2383,19 @@ describe("a backup key", () => {
     });
 
     test("the passkey's keys don't wait for more than five minutes, unless the browser's window is open", async () => {
-      for (const then of ["nothing", "a press"]) {
+      for (const then of ["nothing", "Create Backup Key", "Save Anyway"]) {
         const page = open({ known: true });
         page.passkeys.push(mine);
+        page.creations.push(refusal("InvalidStateError"));
         await setUp(page);
+        if (then === "Save Anyway") await page.press("Create Backup Key");
+        const asked = [...page.asked];
         page.wait(6);
         if (then === "nothing") page.flow.tick();
-        else await page.press("Create Backup Key");
+        else await page.press(then);
         expect(page.at).toBe("backup");
         expect(page.held).toEqual([]);
-        expect(page.asked).toEqual(["use"]);
+        expect(page.asked).toEqual(asked);
       }
       let create = () => {};
       const page = open({
