@@ -42,9 +42,9 @@ export type Step =
   | { at: "name"; name: string; usual: string; from: Step; backup?: boolean }
   /**
    * The browser's passkey window is open. `press`: it may not open without a click, so there's a button. `only`: it's for the
-   * passkey that has just been created.
+   * passkey that has just been created. `anyway`: a backup key is going to where the passkey is, because they've said so.
    */
-  | { at: "ask"; why: Why; make: boolean; press: boolean; only?: NewPasskey; place?: Place }
+  | { at: "ask"; why: Why; make: boolean; press: boolean; only?: NewPasskey; place?: Place; anyway?: boolean }
   | { at: "shutout"; why: Why; only?: NewPasskey; place?: Place }
   | { at: "work"; doing: "reading" | "encrypting" | "decrypting" | "saving"; name: string; done: number; total: number; place?: Place }
   /**
@@ -65,13 +65,17 @@ export type Step =
   | { at: "opened"; by: File }
   /** The list of what it works on. */
   | { at: "works" }
-  /** `over`: closing it brings back what's under it. `file`: which one it is, where it isn't the one in line. */
-  | { at: "trouble"; what: Trouble; why: Why; over?: boolean; place?: Place; file?: string; site?: string };
+  /**
+   * `over`: closing it brings back what's under it. `file`: which one it is, where it isn't the one in line. `naming`: a backup key
+   * with this name was going to where the passkey is, so it isn't there yet. It can still go there, if they say so.
+   */
+  | { at: "trouble"; what: Trouble; why: Why; over?: boolean; place?: Place; file?: string; site?: string; naming?: Naming };
+type Naming = Extract<Step, { at: "name" }>;
 
 /** What a button does. The page takes care of the first ones itself. */
 export type Action =
   | "files" | "folder" | "copy" | "sendLink" | "leave"
-  | "use" | "other" | "create" | "make" | "save" | "send" | "retry" | "skip" | "setUp" | "works" | "close" | "restart"
+  | "use" | "other" | "create" | "make" | "anyway" | "save" | "send" | "retry" | "skip" | "setUp" | "works" | "close" | "restart"
   | Aside;
 /** What the menu has for the box. */
 type Aside = "link" | "backup" | "showCode" | "bring";
@@ -348,7 +352,8 @@ export class Flow {
         return ["encrypt", "link"].includes(to) ? this.askWhich() : void this.usePasskey(true);
       }
       case "create": return void this.newPasskey(step);
-      case "make": return void this.createPasskey();
+      case "make": return step.at === "name" ? void this.createPasskey(step) : undefined;
+      case "anyway": return step.at === "trouble" && step.naming ? void this.createPasskey(step.naming, true) : undefined;
       case "save":
         if (step.at === "sure") this.resume(this.before.pop()!); // whatever comes of it, that question is done with
         return void this.save();
@@ -792,11 +797,12 @@ export class Flow {
     this.show({ at: "name", name: typed?.backup === backup ? typed.name : usual, usual, from, backup });
   }
 
-  private async createPasskey(): Promise<void> {
+  /** `anyway`: a backup key may go to where the passkey is. Otherwise the browser is asked not to let it. */
+  private async createPasskey(naming: Naming, anyway = false): Promise<void> {
     const { step, why, main } = this, { notes } = this.o;
-    if (step.at !== "name") return;
-    const { usual, from } = step;
-    const name = stripBidi(step.name).trim() || usual;
+    const { usual, from } = naming;
+    const name = stripBidi(naming.name).trim() || usual;
+    const not = anyway ? undefined : main?.id;
     const quit = new AbortController();
     const run = this.begin(() => quit.abort());
     /** It exists now, whatever comes of it. So the next one gets another name. */
@@ -805,21 +811,21 @@ export class Flow {
       notes.setNumber(kind, this.nextNumber(kind));
       if (run === this.run) this.typed = null;
     };
-    this.show({ at: "ask", why, make: true, press: false, place: this.placeOfFile });
+    this.show({ at: "ask", why, make: true, press: false, place: this.placeOfFile, anyway });
     let made: NewPasskey | undefined;
     try {
-      made = await this.o.createPasskey(name, quit.signal, main?.id);
+      made = await this.o.createPasskey(name, quit.signal, not);
       exists();
-      if (main) notes.addBackup(made.id);
-      else notes.setUsed();
+      if (!main) notes.setUsed();
+      else if (made.id !== main.id) notes.addBackup(made.id); // or the passkey would be taken for a backup key from now on
       quit.signal.throwIfAborted(); // but nobody waits for it any more
     } catch (e) {
       if (e instanceof PasskeyWithoutPrf) exists();
       if (run !== this.run) return;
       this.stop = null;
       if (e instanceof PasskeyWithoutPrf) return this.trouble("passkeyNoPrf");
-      if (turnedDown(e)) return made ? this.resume(from) : this.askName(from);
-      if (main && (e as Error).name === "InvalidStateError") return this.trouble("samePlace");
+      if (turnedDown(e)) return made ? this.resume(from) : anyway ? this.show(step) : this.askName(from);
+      if (not && (e as Error).name === "InvalidStateError") return this.trouble("samePlace", { naming });
       console.error("FileKey: the passkey couldn't be created.", e);
       return this.trouble("notCreated");
     }
@@ -926,7 +932,7 @@ export class Flow {
       }
       const { main } = this;
       if (!main) return () => this.show({ at: "backup" }); // it was gone before the backup key came
-      // It's really the same one. A password manager may give that, whichever one it's asked for.
+      // It's really the same one. A password manager may give that, whichever one it's asked for. So saving it there anyway is no use.
       if (equalCT(main.staticPkRaw, keys.staticPkRaw)) return () => this.trouble("samePlace");
       const blob = await this.o.makeRecoveryFile(main, keys);
       signal.throwIfAborted();
@@ -968,7 +974,7 @@ export class Flow {
     this.changed();
   }
 
-  private trouble(what: Trouble, more: { file?: string } = {}): void {
+  private trouble(what: Trouble, more: { file?: string; naming?: Naming } = {}): void {
     this.show({
       at: "trouble", what, why: this.why, over: this.before.length > 0,
       place: this.placeOfFile,

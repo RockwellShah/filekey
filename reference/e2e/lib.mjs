@@ -222,9 +222,9 @@ export async function firstVisit(browser, filePath) {
   }
 }
 
-/** Someone who sets up a backup key, on a security key, and then loses their passkey. Returns a file that was encrypted before that,
- *  the recovery file, and what the backup key opened with the two of them. */
-export async function backupKey(browser, filePath) {
+/** Someone who sets up a backup key, on a security key, or with `anyway` right where their passkey is, and then loses their passkey.
+ *  Returns a file that was encrypted before that, the recovery file, and what the backup key opened with the two of them. */
+export async function backupKey(browser, filePath, anyway = false) {
   const { context, page, client, authenticatorId } = await newSession(browser);
   try {
     await gotoAndAuth(page, STAGING, { create: true });
@@ -233,13 +233,21 @@ export async function backupKey(browser, filePath) {
     await boxAt(page, ["backup"]);
     await page.click('#box [data-does="setUp"]');
     await boxAt(page, ["name"]);
-    await client.send("WebAuthn.addVirtualAuthenticator", { options: { ...VAUTH, transport: "usb" } });
-    await client.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId, enabled: false }); // so the new one goes to the other
+    const { credentials: [passkey] } = await client.send("WebAuthn.getCredentials", { authenticatorId });
+    if (!anyway) {
+      await client.send("WebAuthn.addVirtualAuthenticator", { options: { ...VAUTH, transport: "usb" } });
+      await client.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId, enabled: false }); // so the new one goes to the other
+    }
     await page.click('#box [data-does="make"]');
+    if (anyway) {
+      await boxAt(page, ["trouble"]); // the browser won't save it there, and the box says why
+      await page.click('#box [data-does="anyway"]');
+    }
     await boxAt(page, ["ready"]);
     const recoveryFile = await saveBox(page);
     await page.click('#box [data-does="close"]');
-    await client.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
+    if (anyway) await client.send("WebAuthn.removeCredential", { authenticatorId, credentialId: passkey.credentialId });
+    else await client.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
     await fromRecovery(page, '[data-does="bring"]');
     await boxAt(page, ["bring"]);
     await page.setInputFiles("#files", [encrypted, recoveryFile].map(({ name, bytes }) => ({ name, mimeType: "", buffer: bytes })));

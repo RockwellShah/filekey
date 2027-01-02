@@ -53,6 +53,7 @@ const FOLDER: Button = { does: "folder", label: "Choose Folder" };
 const WORKS: Button = { does: "works", label: "See What Works", main: true };
 const SKIP: Button = { does: "skip", label: "Skip This File" };
 const NEXT: Button = { does: "skip", label: "Next File", main: true };
+const ANYWAY: Button = { does: "anyway", label: "Save Anyway" };
 const RECOVERY_TOOL = { link: "recovery tool", href: "/recover.html", download: "filekey-offline-recovery.html" };
 
 const several = (place?: Place): place is Place => !!place && place.of > 1;
@@ -133,13 +134,13 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
       };
 
     case "ask": {
-      const { why, make, press, place } = step;
+      const { why, make, press, place, anyway } = step;
       return {
         icon: "key", x: "Cancel",
         ...("name" in why && !make
           ? { title: `${why.to === "encrypt" ? "Encrypt" : "Decrypt"} with your ${keyOf(why)}`, name: { name: why.name } }
           : make && why.to === "backup"
-          ? { title: "Save your backup key", text: ["on a security key, or in another password manager"] }
+          ? { title: "Save your backup key", text: anyway ? [] : ["on a security key, or in another password manager"] }
           : { title: make ? "Save your new passkey" : `Use your ${keyOf(why)}`, ...forWhat(why) }),
         part: placeOf(place),
         buttons: press ? [{ does: "use", label: isBackup(why) ? "Use My Backup Key" : "Use My Passkey", main: true }] : [],
@@ -327,7 +328,7 @@ export function screenOf(step: Step, { guest, touch, folders }: Where): Screen {
         case "samePlace":
           return say("Your passkey is already there",
             ["If you lose one, you’d lose both.", "Save your backup key somewhere else, like a security key or another password manager."],
-            [{ does: "other", label: "Try Again", main: true }]);
+            [...(step.naming ? [ANYWAY] : []), { does: "other", label: "Try Again", main: true }]);
         case "otherPasskey":
           return say("That’s a different passkey", ["Use the one that encrypts your files here."], [{ does: "use", label: "Try Again", main: true }]);
         case "notCreated":

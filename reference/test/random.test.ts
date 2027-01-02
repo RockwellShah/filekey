@@ -201,15 +201,15 @@ async function play(seed: number): Promise<string | null> {
     focused: () => soon("where the keyboard goes", lucky || maybe(0.85)),
     createPasskey: (name, signal, elsewhere) => {
       rule("it's called what the field says", name === (field.trim() || usual));
-      rule("a backup key goes somewhere else", elsewhere === (flow["goal"] === "backup" ? flow["main"]?.id : undefined));
-      const isUsual = name === usual;
+      const isUsual = name === usual, isBackup = flow["goal"] === "backup", anyway = done === "anyway";
+      rule("a backup key goes somewhere else, unless they say so", elsewhere === (isBackup && !anyway ? flow["main"]?.id : undefined) && (isBackup || !anyway));
       return passkey("create", signal, (yes, not, thrownAway) => {
-        if (!lucky && elsewhere && maybe(0.2)) return not(refusal("InvalidStateError"));
+        if (!lucky && elsewhere && maybe(0.5)) return not(refusal("InvalidStateError"));
         const why = !lucky && maybe(0.3) && no();
         if (isUsual && (!why || why instanceof PasskeyWithoutPrf)) taken.add(name);
         if (why) return not(why);
         unnoticed ||= thrownAway;
-        known ||= !elsewhere;
+        known ||= !isBackup;
         const id = `N${passkeys.length - 1}`;
         log.push(`  ${id}`);
         passkeys.push(id);
